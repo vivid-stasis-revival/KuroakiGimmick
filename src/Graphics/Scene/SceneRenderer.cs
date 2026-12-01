@@ -360,15 +360,6 @@ public sealed partial class SceneRenderer : IDisposable
         bool commonPost = session.NativeGimmick.Data?.UseCommonPostProcessing ?? true;
         bool postAfterApplicationProxy = nativeApplicationProxy && session.NativeGimmick.Data?.PostAfterApplicationProxy == true;
         bool unfilteredNativeProxy = nativeApplicationProxy && session.NativeGimmick.Data?.ApplicationProxyUsesUnfilteredSource == true;
-        bool nativeHudBeforePost = session.NativeGimmick.Data?.HudBeforePost == true &&
-            (session.NativeGimmick.Data.HudAfterPostWhenPositive is not { } hudSwitch || M(hudSwitch) <= 0);
-        if (nativeHudBeforePost && inspectionProxy == null)
-        {
-            canvas.Begin(scene, RenderWidth, RenderHeight, 320, 180);
-            gameUi.DrawGuiHud(session, time);
-            DrawComboParticles(session, time);
-            canvas.Flush();
-        }
         nativeGimmick.DrawSequenceSceneBackground(session, time);
         nativeGimmick.DrawStage(session, time, GimmickStages.BeforePost, notes);
         nativeGimmick.DrawComponents(GimmickComponentStage.BeforePost, session, time, scene, gameUi);
@@ -420,11 +411,8 @@ public sealed partial class SceneRenderer : IDisposable
         canvas.Begin(output, output.Texture.Width, output.Texture.Height, 320, 180);
         // o_combodisplay / judgement 属于固定 GUI，不进入 application proxy，也不跟 uialpha 淡出。
         nativeGimmick.DrawComponents(GimmickComponentStage.EarlyGui, session, time, output, gameUi);
-        if (!nativeHudBeforePost)
-        {
-            gameUi.DrawGuiHud(session, time);
-            DrawComboParticles(session, time);
-        }
+        gameUi.DrawGuiHud(session, time);
+        DrawComboParticles(session, time);
         if (session.NativeGimmick.Data != null)
         {
             nativeGimmick.DrawGui(session, time, notes, text => gameUi.DrawNativeText(session, time, text));
