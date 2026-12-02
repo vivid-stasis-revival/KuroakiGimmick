@@ -13,6 +13,13 @@ on:
       - 'src/Core/Editing/EditorDocument.cs'
       - 'src/Core/Projects/Session.ProjectFiles.cs'
       - 'src/Core/Projects/Session.cs'
+      - 'src/Core/Projects/ProjectPackage*'
+      - 'src/Core/Projects/ProjectSnapshot*'
+      - 'src/Core/Projects/ProjectWorkspace.cs'
+      - 'src/Core/Diagnostics/Project*'
+      - 'src/Core/Editing/EditorDocument.*.cs'
+      - 'src/Core/Projects/ProjectXzStream.cs'
+      - 'tests/ProjectPackage/**'
       - 'src/Core/Projects/ViewerSettings.cs'
       - 'src/Core/Audio/**'
       - 'src/UI/**'
@@ -46,6 +53,8 @@ jobs:
           dotnet-version: '10.0.x'
       - name: Rust unit tests
         run: cargo test --manifest-path rust/kg-native-core/Cargo.toml
+      - name: SGV TAR/XZ regression
+        run: dotnet run -c Release --project tests/ProjectPackage
       - name: Rust cdylib
         run: cargo build --release --manifest-path rust/kg-native-core/Cargo.toml
       - name: Compile existing C# UI + SDL renderer
@@ -53,6 +62,8 @@ jobs:
       - name: Copy native library for managed test
         shell: bash
         run: cp "rust/kg-native-core/target/release/${{ matrix.library }}" bin/Release/net10.0/
+      - name: SGV project migration, independent editing and export
+        run: dotnet run -c Release --no-build -- --sgv-test
       - name: Differential motion self-test (32,768 comparisons)
         shell: bash
         run: dotnet run -c Release --no-build -- --rust-bridge-test
@@ -90,6 +101,8 @@ jobs:
         shell: bash
         run: |
           cp rust/kg-native-core/target/release/libkg_native_core.dylib bin/Release/net10.0/osx-arm64/publish/
+          DYLD_LIBRARY_PATH="$PWD/bin/Release/net10.0/osx-arm64/publish" \
+            bin/Release/net10.0/osx-arm64/publish/KuroakiGimmick --sgv-test
           DYLD_LIBRARY_PATH="$PWD/bin/Release/net10.0/osx-arm64/publish" KG_RUST_BRIDGE=verify \
             bin/Release/net10.0/osx-arm64/publish/KuroakiGimmick --rust-bridge-test
           DYLD_LIBRARY_PATH="$PWD/bin/Release/net10.0/osx-arm64/publish" KG_RUST_ENGINE=verify \

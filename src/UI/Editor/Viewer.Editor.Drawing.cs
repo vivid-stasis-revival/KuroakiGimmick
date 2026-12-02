@@ -592,6 +592,7 @@ public sealed partial class Viewer
             {
                 var action = pendingDiscard;
                 pendingDiscard = null;
+                editor?.FinishRecovery();
                 editor = null;
                 action?.Invoke();
             }

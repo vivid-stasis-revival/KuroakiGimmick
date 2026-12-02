@@ -44,7 +44,7 @@ public sealed class VspDocument
         string root = SongFiles.Root(session.Project) ?? Path.GetDirectoryName(session.Images.Path ?? "") ?? Paths.Output;
         string source = session.Images.Path ?? Path.Combine(root, ChartExportInput.Stem(session.Project) + ".vsp");
         // ImagePathsRelativeToVsp 决定图片路径的解析基准是 VSP 自身目录还是歌曲目录，选错会把图片指到别处。
-        if (session.Project.ImagePathsRelativeToVsp && session.Images.Path != null) root = Path.GetDirectoryName(session.Images.Path)!;
+        if ((session.Project.Chart == null || session.Project.ImagePathsRelativeToVsp) && session.Images.Path != null) root = Path.GetDirectoryName(session.Images.Path)!;
         if (session.Project.Images != null && !File.Exists(source))
             throw new FileNotFoundException("Attached VSP is missing; refusing to replace it with an empty document.", source);
         if (File.Exists(source) && ChartLoadLimits.Exceeds(new FileInfo(source).Length, 16 * 1024 * 1024)) throw new InvalidDataException("VSP exceeds 16 MiB.");
@@ -84,6 +84,10 @@ public sealed class VspDocument
         foreach (var pair in staged) result[Path.GetFullPath(pair.Key)] = OriginalFileName(pair.Value);
         return result;
     }
+    /// <summary>冻结导入时确认过的暂存资源摘要，SGV 流式复制时核对同一批源数据。</summary>
+    internal Dictionary<string, string> OriginalResourceHashes() => staged.ToDictionary(
+        pair => Path.GetFullPath(pair.Key), pair => pair.Value.Sha256, StringComparer.Ordinal);
+
     static string OriginalFileName(ImageImportBatch.Image image)
     {
         string name = Path.GetFileName(image.OriginalPath);

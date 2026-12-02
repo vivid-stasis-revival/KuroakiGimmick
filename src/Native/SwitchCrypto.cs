@@ -7,6 +7,24 @@ namespace KuroakiGimmick.Native;
 // mono-nx 缺少 OpenSSL，素材摘要仍须与桌面导出的 SHA-256 一致。
 internal static class SwitchSha256
 {
+    /// <summary>向流式 TAR 校验提供 CryptoStream 所需的接口，复用现有纯托管 SHA-256。</summary>
+    public static System.Security.Cryptography.HashAlgorithm Create() => new StreamHash();
+
+    private sealed class StreamHash : System.Security.Cryptography.HashAlgorithm
+    {
+        private readonly SwitchIncrementalHash hash = SwitchIncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+
+        internal StreamHash() => HashSizeValue = 256;
+        public override void Initialize() => hash.Reset();
+        protected override void HashCore(byte[] data, int start, int count) => hash.AppendData(data, start, count);
+        protected override byte[] HashFinal() => hash.GetHashAndReset();
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) hash.Dispose();
+            base.Dispose(disposing);
+        }
+    }
+
     public static byte[] HashData(byte[] data)
     {
         using var hash = SwitchIncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
@@ -43,7 +61,7 @@ internal sealed class SwitchIncrementalHash : IDisposable
     SwitchIncrementalHash() => Reset();
     public static SwitchIncrementalHash CreateHash(System.Security.Cryptography.HashAlgorithmName name) =>
         name == System.Security.Cryptography.HashAlgorithmName.SHA256 ? new() : throw new NotSupportedException(name.Name);
-    void Reset()
+    internal void Reset()
     {
         uint[] initial = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
         initial.CopyTo(state, 0); length = 0; used = 0;

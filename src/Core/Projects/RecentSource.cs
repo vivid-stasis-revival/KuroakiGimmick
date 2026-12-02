@@ -50,13 +50,13 @@ public static class RecentSource
     }
 
     /// <summary>
-    /// 谱面与歌曲目录能还原成一首歌；.sgv.json 工程不算，它钉住的是自己的一组资源，不对应磁盘上的某个难度。
+    /// 谱面与歌曲目录能还原成一首歌；SGV 工程不算，它钉住的是自己的一组资源，不对应磁盘上的某个难度。
     /// 目录取 <see cref="SongFiles.PreferredChart"/> 选中的那张谱面，与点进去真正打开的是同一个难度。
     /// </summary>
     static bool TrySong(string path, out string directory, out string difficulty)
     {
         directory = difficulty = "";
-        if (path.EndsWith(".sgv.json", StringComparison.OrdinalIgnoreCase))
+        if (path.EndsWith(".sgv", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".sgv.json", StringComparison.OrdinalIgnoreCase))
         {
             return false;
         }
@@ -94,10 +94,11 @@ public static class RecentSource
         return level is { Length: > 0 } ? text + "  LV." + level : text;
     }
 
-    /// <summary>原来的文件名写法：工程去掉 .sgv.json 后缀，其余保留扩展名（目录给出目录名）。</summary>
+    /// <summary>原来的文件名写法：工程去掉 .sgv 或 .sgv.json 后缀，其余保留扩展名（目录给出目录名）。</summary>
     static string FileName(string path)
     {
         string name = Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
-        return name.EndsWith(".sgv.json", StringComparison.OrdinalIgnoreCase) ? name[..^9] : name;
+        return name.EndsWith(".sgv.json", StringComparison.OrdinalIgnoreCase) ? name[..^9] :
+            name.EndsWith(".sgv", StringComparison.OrdinalIgnoreCase) ? name[..^4] : name;
     }
 }

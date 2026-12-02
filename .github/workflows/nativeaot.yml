@@ -235,6 +235,10 @@ jobs:
             exit 1
           fi
 
+      - name: Verify SGV round trip in the published executable
+        shell: bash
+        run: 'artifacts/${{ matrix.rid }}/${{ matrix.executable }} --sgv-test'
+
       - name: Verify max-core render default and explicit user preferences
         shell: bash
         run: 'artifacts/${{ matrix.rid }}/${{ matrix.executable }} --render-workers-default-test'

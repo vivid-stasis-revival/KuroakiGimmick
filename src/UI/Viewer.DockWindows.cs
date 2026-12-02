@@ -253,7 +253,7 @@ public sealed partial class Viewer
 
     void PresentDockWindows()
     {
-        if (!DockingEnabled) return;
+        if (packageSave != null || !DockingEnabled) return;
         if (workspaceManager.Mode == WorkspaceMode.Editor && (!editorMode || editor == null)) return;
         foreach (var (id, identity) in dockWindowIds.ToArray())
         {

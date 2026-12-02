@@ -34,7 +34,32 @@ def sdl_source():
     metal = source / "src/gpu/metal/SDL_gpu_metal.m"
     if "Altered for K/G mobile" not in metal.read_text():
         subprocess.run(["patch", "-p1", "-i", str(ROOT / "platform/mobile/patches/SDL3-ios-simulator-metal.patch")], cwd=source, check=True)
+    delegate = source / "src/video/uikit/SDL_uikitappdelegate.m"
+    if "KGOpenSGV" not in delegate.read_text():
+        subprocess.run(["patch", "-p1", "-i", str(ROOT / "platform/mobile/patches/SDL3-ios-open-sgv.patch")], cwd=source, check=True)
     return source
+
+def project_codec(rid, destination, ndk):
+    """为当前 ABI 构建包含静态 liblzma 的 SGV 后端。"""
+    target = {"android-arm64": "aarch64-linux-android", "ios-arm64": "aarch64-apple-ios",
+              "iossimulator-arm64": "aarch64-apple-ios-sim"}[rid]
+    env = os.environ.copy()
+    crate = ROOT / "rust/kg-native-core"
+    kind, extension = ("cdylib", "so") if rid == "android-arm64" else ("staticlib", "a")
+    if rid == "android-arm64":
+        compiler = next((ndk / "toolchains/llvm/prebuilt").glob("*/bin/aarch64-linux-android26-clang"))
+        env.update(CC_aarch64_linux_android=str(compiler), AR_aarch64_linux_android=str(compiler.parent / "llvm-ar"),
+                   CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=str(compiler))
+    else:
+        env["IPHONEOS_DEPLOYMENT_TARGET"] = "15.0"
+    installed = subprocess.check_output(["rustup", "target", "list", "--installed"], text=True).splitlines()
+    if target not in installed:
+        run("rustup", "target", "add", target)
+    run("cargo", "rustc", "--locked", "--manifest-path", crate / "Cargo.toml", "--release", "--lib",
+        "--target", target, "--target-dir", crate / "target", "--crate-type", kind, env=env)
+    library = f"libkg_native_core.{extension}"
+    destination.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(crate / "target" / target / "release" / library, destination / library)
 
 def native(platform, source, jobs, sdk, ndk, java, simulator):
     rid = "android-arm64" if platform == "android" else ("iossimulator-arm64" if simulator else "ios-arm64")
@@ -57,6 +82,7 @@ def native(platform, source, jobs, sdk, ndk, java, simulator):
                  f"-DCMAKE_OSX_SYSROOT={'iphonesimulator' if simulator else 'iphoneos'}", "-DSDL_SHARED=OFF", "-DSDL_STATIC=ON"]
     run(*args)
     run("cmake", "--build", target, "-j", jobs)
+    project_codec(rid, target, ndk)
     return rid
 
 def main():

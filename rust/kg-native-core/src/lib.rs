@@ -4,6 +4,7 @@
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 mod audio;
+mod project_xz;
 mod chart;
 mod load_limits;
 mod source_ffi;

@@ -45,7 +45,7 @@ public sealed partial class Viewer
     bool MenuEnabled(MenuCommand command)
     {
         bool dialogFree = !Busy && !dialogOpen && pendingDiscard == null && !modalActive && !InlineActive && draggedTrackKey == null;
-        if (command == MenuCommand.Quit) return !dialogOpen;
+        if (command == MenuCommand.Quit) return !dialogOpen && packageSave == null;
         if (command == MenuCommand.Welcome) return dialogFree && !ImageGestureActive;
         if (command is MenuCommand.OpenFile or MenuCommand.OpenFolder)
             return dialogFree && !ImageGestureActive && (!UiBlockingOverlayVisible || StartupVisible);
@@ -96,8 +96,8 @@ public sealed partial class Viewer
         state.Add(draggedTrackKey);
         state.Add(Current.IsEmpty);
         state.Add(editorMode);
-        state.Add(editor?.CanUndo);
-        state.Add(editor?.CanRedo);
+        state.Add(packageSave == null && editor?.CanUndo == true);
+        state.Add(packageSave == null && editor?.CanRedo == true);
         state.Add(notes);
         state.Add(effects);
         state.Add(Current.Project.GameUiEnabled);

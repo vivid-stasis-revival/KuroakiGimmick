@@ -55,8 +55,10 @@ public sealed partial class Viewer
             Frame();
             Mouse(0x402, 24 + 250, 24 + 65);
             Frame();
-            Check(sourceMpfTab && sourceMpfFiles.Count == 2 && ActiveMpfSource?.Path == mpf, "MPF tab did not discover GLOBAL and missing referenced scripts");
+            Check(sourceMpfTab && sourceMpfFiles.Count == 2 && Path.GetFileName(ActiveMpfSource?.Path) == Path.GetFileName(mpf) && ActiveMpfSource!.Path != mpf, "MPF tab did not discover GLOBAL and missing referenced scripts");
+            string originalMpf = mpf;
             var draft = ActiveMpfSource!;
+            mpf = draft.Path;
             draft.Buffer.SelectAll();
             Type(script.Replace("0.2", "0.8"));
             Frame();
@@ -113,6 +115,7 @@ public sealed partial class Viewer
             SelectMpfSource(sourceMpfFiles.FindIndex(file => file.Path == mpf));
             Frame();
             Check(ActiveMpfSource!.Buffer.Text.EndsWith("// outside editor\n"), "reopen did not reload the external file");
+            Check(File.ReadAllText(originalMpf) == script, "saving MPF changed the original song");
             CloseSourceEditor();
             Console.WriteLine("PASS MPF source UI: tab, script switching, input, new-file Ctrl+S, explicit save, draft preservation, syntax/conflict errors and stale-build-safe preview reload");
         }

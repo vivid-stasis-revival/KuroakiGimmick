@@ -6,6 +6,8 @@ license = "WTFPL"
 description = "Kuroaki/Gimmick Optimization Engine: native chart, audio and note motion"
 
 [dependencies]
+# 编译随程序分发的 liblzma；不链接系统库，也不启用并行分块编码。
+liblzma = { version = "=0.4.9", default-features = false, features = ["static"] }
 symphonia = { version = "=0.5.4", default-features = false, features = ["ogg", "vorbis", "flac", "wav", "pcm", "mp3", "isomp4", "aac"] }
 
 [lib]

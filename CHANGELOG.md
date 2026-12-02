@@ -2,6 +2,12 @@
 
 版本以 `KuroakiGimmick.csproj` 为准。16.2 及更早的开发记录可通过 Git 历史查看。
 
+## 未发布
+
+- 新工程使用单文件 `.sgv`。打开旧工程后可以迁移 `.kuroaki/projects/` 的编辑源，保存后可独立搬移、重开和导出。
+- MPF 编辑使用私有工作文件。工程保存支持后台压缩、取消、读回验证和历史备份。设置新增「极限工程压缩」。
+- 新增 SGV 生命周期、资源选择、USTAR/PAX 安全边界和超大文件流式回归。见[格式说明](docs/SGV_V2.md)。
+
 ## v0.2.0 / 27.0
 
 - 内置 Shader 与图形管线改为启动预热：Canvas、场景、RoomFX、烟花、Greenleft、Proxy Guides 与编辑器时间轴在构造期创建固定 Shader；Basic 与实例化音符按 RGBA8/交换链格式预热实际混合组合。动态对象 Shader 仍按需创建并单独分类。

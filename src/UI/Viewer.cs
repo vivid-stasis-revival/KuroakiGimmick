@@ -69,11 +69,11 @@ public sealed partial class Viewer : IDisposable
     double rangeIn, rangeOut;
     double? resumePosition;
     int fps = 60, resolution = 1, diagnosticPage;
-    string message = L.Get("Open a .vsb/.vsc chart, .vsm or song folder.");
+    string message = L.Get("Open an SGV project, chart, VSM, VSP or song folder.");
     readonly Stopwatch uptime = Stopwatch.StartNew();
     double lastFrame, measuredFps = 60;
     /// <summary>任何图片加载、谱面导出、会话加载或仍在进行的视频导出都算忙；导出一旦完成、取消或出错就不再计入，由 Update 负责回收。</summary>
-    bool Busy => imageLoad != null || ChartExportBusy || loading != null || export is { Completed: false, Cancelled: false, Error: null };
+    bool Busy => packageSave != null || imageLoad != null || ChartExportBusy || loading != null || export is { Completed: false, Cancelled: false, Error: null };
     /// <summary>所有 GPU 资源（Canvas、字体、logo、Renderer）在窗口线程创建；silent 表示无音频、也不套用用户偏好。</summary>
     /// <param name="h">窗口和设备宿主。</param>
     /// <param name="session">提供谱面、时间轴及已加载资源的会话。</param>
@@ -134,9 +134,10 @@ public sealed partial class Viewer : IDisposable
     /// </summary>
     void UseSession(Session s, bool silent = false)
     {
-        if (applyPreferences && !silent && s.ProjectPath == null)
+        if (applyPreferences && !silent)
         {
-            preferences.Apply(s.Project);
+            if (s.Project.Version == 2) preferences.ApplyCalibration(s.Project);
+            else if (s.ProjectPath == null) preferences.Apply(s.Project);
         }
         Current = s;
         notes = s.Project.Notes;
@@ -158,7 +159,7 @@ public sealed partial class Viewer : IDisposable
         message = L.Format($"Loaded {s.NoteIndex.Count:N0} notes / {s.Chart.Mods.Count:N0} events.");
         if (s.IsEmpty)
         {
-            message = L.Get("Open a chart, .vsm or song folder to begin.");
+            message = L.Get("Open an SGV project, chart or song folder to begin.");
         }
         else if (s.Project.Chart == null)
         {
@@ -268,7 +269,7 @@ public sealed partial class Viewer : IDisposable
 #endif
 
     /// <summary>
-    /// 在后台线程解析文件，结果由 Update 取回。主文件选取优先级：.sgv.json 项目 > .vsb/.vsc 谱面 > 歌曲文件夹、info.json 或 .vsm
+    /// 在后台线程解析文件，结果由 Update 取回。主文件选取优先级：.sgv / .sgv.json 工程 > .vsb/.vsc 谱面 > 歌曲文件夹、info.json 或 .vsm
     /// （attach 模式下 .vsm 与 info.json 不作为主文件）；其余路径按顺序附加为资源。没有主文件时全部附加到当前会话。
     /// </summary>
     void LoadPaths(string[] paths, bool attach = false)
@@ -280,8 +281,10 @@ public sealed partial class Viewer : IDisposable
         }
         transport.SetPlaying(false);
         var old = Current;
-        var selected = paths.FirstOrDefault(p => p.EndsWith(".sgv.json",
-            StringComparison.OrdinalIgnoreCase)) ?? paths.FirstOrDefault(p => Path.GetExtension(p).ToLowerInvariant() is ".vsb" or ".vsc") ?? paths.FirstOrDefault(p => Directory.Exists(p) || (!attach && (p.EndsWith(".vsm", StringComparison.OrdinalIgnoreCase) || SongInfoFile(p))));
+        var selected = paths.FirstOrDefault(p => IsPackage(p) || p.EndsWith(".sgv.json", StringComparison.OrdinalIgnoreCase))
+            ?? paths.FirstOrDefault(p => Path.GetExtension(p).ToLowerInvariant() is ".vsb" or ".vsc")
+            ?? paths.FirstOrDefault(p => Directory.Exists(p) || (!attach &&
+                (Path.GetExtension(p).ToLowerInvariant() is ".vsm" or ".vsp" || SongInfoFile(p))));
         loading = Task.Run(() =>
         {
             var s = selected != null ? Session.Load(selected) : old;
@@ -361,7 +364,7 @@ public sealed partial class Viewer : IDisposable
     /// 打开原生文件对话框，同一时间只允许一个。回调期间只把路径复制出来（files 指针仅在回调内有效），
     /// result 与 dialogOpen 复位都经 actions 队列推迟到窗口线程；取消对话框时不调用 result。
     /// </summary>
-    void Dialog(bool save, string? location, Action<string[]> result, Action? cancelled = null, bool folder = false)
+    void Dialog(bool save, string? location, Action<string[]> result, Action? cancelled = null, bool folder = false, bool projectFiles = false)
     {
 #if KG_SWITCH
         var selectedPath = SwitchPlatform.PromptPath(save, location);
@@ -384,6 +387,8 @@ public sealed partial class Viewer : IDisposable
             return;
         }
         dialogOpen = true;
+        // SDL 文件过滤器必须在异步选择器返回前一直有效。
+        var filters = new DialogFilters(projectFiles, save, preferences.UseLegacyProject);
         dialog = (_, files, _) =>
         {
             var selected = new List<string>();
@@ -404,6 +409,7 @@ public sealed partial class Viewer : IDisposable
                     }
                 }
             }
+            filters.Dispose();
             var values = selected.ToArray();
             actions.Enqueue(() =>
             {
@@ -421,11 +427,11 @@ public sealed partial class Viewer : IDisposable
         }
         else if (save)
         {
-            Sdl.SDL_ShowSaveFileDialog(dialog, 0, host.Window, 0, 0, location);
+            Sdl.SDL_ShowSaveFileDialog(dialog, 0, host.Window, filters.Address, filters.Count, location);
         }
         else
         {
-            Sdl.SDL_ShowOpenFileDialog(dialog, 0, host.Window, 0, 0, location, true);
+            Sdl.SDL_ShowOpenFileDialog(dialog, 0, host.Window, filters.Address, filters.Count, location, true);
         }
 #endif
     }
@@ -436,44 +442,7 @@ public sealed partial class Viewer : IDisposable
         {
             return;
         }
-        Dialog(false, Path.GetDirectoryName(Current.Project.Chart ?? Current.Project.Gimmick), paths => LoadPaths(paths, attach));
-    }
-
-    /// <summary>编辑器打开时转交 SaveEditor。落盘前把 viewer 侧的 NOTES / FX 开关写回 project，保存的才是当前所见状态。</summary>
-    void SaveProject(bool saveAs = false)
-    {
-        if (editor != null)
-        {
-            SaveEditor(saveAs);
-            return;
-        }
-        if (Busy || Current.IsEmpty)
-        {
-            return;
-        }
-        var suggested = Current.ProjectPath ?? Path.Combine(Path.GetDirectoryName(Current.Project.Chart ?? Current.Project.Gimmick) ?? Paths.Output,
-            "project.sgv.json");
-        void SaveAt(string path)
-        {
-            try
-            {
-                if (!path.EndsWith(".sgv.json", StringComparison.OrdinalIgnoreCase))
-                {
-                    path += ".sgv.json";
-                }
-                Current.Project.Notes = notes;
-                Current.Project.PostProcessing = effects;
-                Current.Save(path);
-                RememberRecentSource(path);
-                message = L.Get("Project saved: ") + path;
-            }
-            catch (Exception ex)
-            {
-                message = L.Get("Save failed: ") + ex.Message;
-            }
-        }
-        if (!saveAs && Current.ProjectPath != null) SaveAt(Current.ProjectPath);
-        else Dialog(true, suggested, paths => SaveAt(paths[0]));
+        Dialog(false, Path.GetDirectoryName(Current.Project.Chart ?? Current.Project.Gimmick), paths => LoadPaths(paths, attach), projectFiles: !attach);
     }
 
     /// <summary>
@@ -621,6 +590,7 @@ public sealed partial class Viewer : IDisposable
         SaveSettings();
         macMenu?.Dispose();
         windowsMenu?.Dispose();
+        StopPackageSave();
         chartExportCancellation?.Cancel();
         CancelTouchInput();
         CancelImageGesture();

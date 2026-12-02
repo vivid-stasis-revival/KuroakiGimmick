@@ -59,7 +59,7 @@ kg_rust_publish() {
     fi
 
     echo "Building Rust Optimization Engine for $rid ($target)"
-    cargo build --manifest-path "$KG_RUST_ROOT/rust/kg-native-core/Cargo.toml" --release --target "$target" \
+    cargo build --locked --manifest-path "$KG_RUST_ROOT/rust/kg-native-core/Cargo.toml" --release --target "$target" \
         --target-dir "$KG_RUST_ROOT/rust/kg-native-core/target" || return 1
     source="$KG_RUST_ROOT/rust/kg-native-core/target/$target/release/$library"
     [ -s "$source" ] || { echo "Missing Rust native artifact: $source" >&2; return 1; }

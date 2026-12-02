@@ -113,7 +113,7 @@ Android、iOS/iPadOS 和 Nintendo Switch 的适配还处于实验阶段。相关
 
 脚本按固定 **60 Hz 预览时钟**预计算，拖动、倒放查看和并行导出复用同一结果。原游戏帧率可能不同，因此依赖“每帧加一”的脚本可能有差异。随机数使用脚本共享的确定性预览序列，不保证与 GameMaker 一致。判定/连击查询返回零值并提示离线基线；修改游戏判定、计分，以及依赖原游戏实例的 `call_callback_mod` 调用尚不模拟，会明确报告错误。脚本的解析深度、循环、累计内存和输出量有预览上限；不会执行任意文件操作或宿主代码。
 
-时间轴左侧的 **源码 → MPF** 可切换并直接编辑实际脚本；使用 **保存 MPF 并预览** 或 **Ctrl/Cmd+S** 保存当前文件并重建预览。输入时保留草稿，Ctrl/Cmd+Z/Y 撤销/重做草稿。保存前校验语法和外部文件冲突，旧版本备份到应用数据目录。VSM 已引用但缺少文件的脚本会提供新建草稿，只有显式保存才创建文件。MPF 文件保存独立于 VSM/VSP 的“应用源码”。
+时间轴左侧的 **源码 → MPF** 可切换并编辑工程工作副本里的脚本；使用 **保存 MPF 并预览** 或 **Ctrl/Cmd+S** 保存当前文件并重建预览。输入时保留草稿，Ctrl/Cmd+Z/Y 撤销/重做草稿。保存前校验语法和外部文件冲突，旧版本备份到应用数据目录。VSM 已引用但缺少文件的脚本会提供新建草稿，只有显式保存才创建文件。保存 MPF 后，再保存工程即可把脚本写入 SGV。
 
 兼容检查：`dotnet run -c Release -- --mpf-test`。测试使用合成脚本，不携带私有游戏代码。
 
@@ -286,19 +286,19 @@ dotnet run --project KuroakiGimmick.csproj -c Release --no-build
 
 ```bash
 dotnet run --project KuroakiGimmick.csproj -c Release --no-build -- \
-  --editor /path/to/project.sgv.json
+  --editor /path/to/project.sgv
 ```
 
 macOS：
 
 ```bash
-bash scripts/run-editor.command /path/to/project.sgv.json
+bash scripts/run-editor.command /path/to/project.sgv
 ```
 
 Windows PowerShell：
 
 ```powershell
-.\scripts\run-editor.ps1 -Project 'C:\Charts\project.sgv.json'
+.\scripts\run-editor.ps1 -Project 'C:\Charts\project.sgv'
 ```
 
 界面语言可在 SETTINGS / 设置 → Language 中选择跟随系统、中文或 English。
@@ -311,7 +311,7 @@ Windows PowerShell：
 
 1. **打开谱面或工程**：通过 OPEN CHART / VSM 导入 VSB、VSC、VSM、SGV 或歌曲目录，也可以拖入对应文件。需要额外素材时使用 `+ FILES / RESOURCES`。
 2. **编辑演出**：按 `Tab` 在 Viewer / Editor 之间切换；在时间轴中修改事件，并使用 IMAGES、TEXT、SCENE 检查图片、字幕和实际歌曲场景。
-3. **保存工程**：使用 SAVE / SAVE AS 保存 `.sgv.json`。SGV 可以引用外部资源，移动工程时请一并保留对应资源及相对路径。
+3. **保存工程**：使用 SAVE / SAVE AS 保存独立的 `.sgv` 工程包。打开旧版 `.sgv.json` 后可另存为新格式。包内保留当前难度的可编辑源文件，包括未触发的 MPF、剧情和已声明图片。详见[工程格式与恢复说明](docs/SGV_V2.md)。
 4. **检查并导出**：先用 REVIEW FILES 查看输出文件与警告，再执行 EXPORT COPY。默认不覆盖既有导出文件。
 
 ### 时间轴
@@ -642,7 +642,7 @@ dotnet run -c Release --no-build -- \
 
 ```bash
 dotnet run -c Release --no-build -- \
-  --snapshot /path/project.sgv.json \
+  --snapshot /path/project.sgv \
   --scene --time 45 \
   --out frame.ppm \
   --report frame.json --strict
@@ -652,7 +652,7 @@ dotnet run -c Release --no-build -- \
 
 ```bash
 dotnet run -c Release --no-build -- \
-  --render /path/project.sgv.json \
+  --render /path/project.sgv \
   --start 30 --end 45 \
   --fps 60 --width 1920 \
   --out clip.mp4 --strict

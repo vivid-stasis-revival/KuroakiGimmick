@@ -52,7 +52,7 @@ public static class ChartExport
     /// 校验并归一化输出内相对路径：拒绝绝对路径、. 与 ..、控制字符、Windows 非法字符、结尾空格或点，以及 CON/PRN/LPT1 等保留名。
     /// 目的是让同一份导出结果在 Windows/macOS/Linux 上都能原样解包。
     /// </summary>
-    static string Portable(string name)
+    internal static string Portable(string name)
     {
         name = name.Replace('\\', '/');
         if (string.IsNullOrWhiteSpace(name) || name.StartsWith('/') || name.Split('/').Any(p =>
@@ -256,6 +256,9 @@ public static class ChartExport
             if (sourceChart.Mods.Any(e => e.Name == EpisodeScript.ModName) && EpisodeScript.Find(input.Project, sourceChart) is { } story)
                 Dependency(story);
             var project = input.Project.Copy();
+            // 游戏目录附带的 JSON 仍使用外部文件引用协议。
+            project.Version = 1;
+            project.CreatedWith = null;
             project.Chart = Path.GetRelativePath(root, chart).Replace('\\', '/');
             project.MpfSourceRoot = ".";
             project.MpfSourceDifficulty = stem;

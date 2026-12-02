@@ -18,6 +18,11 @@ public sealed partial class Viewer
     {
         activePointer = mainPointer;
         activeWorkspaceWindow = workspaceWindows.Main;
+        if (packageSave != null)
+        {
+            HandlePackageSaveInput(e);
+            return;
+        }
         if (e.Type is 0x20E or 0x20F)
             workspaceWindows.Observe(e, LayoutOptions, out _);
         bool windowEvent = e.Type is >= 0x202 and <= 0x21B or >= 0x300 and <= 0x303 or
@@ -205,7 +210,7 @@ public sealed partial class Viewer
             case 22:
                 if (ctrl)
                 {
-                    SaveProject();
+                    SaveProject(shift);
                 }
                 break;
             case 12:
@@ -249,6 +254,32 @@ public sealed partial class Viewer
                 message = ex.Message;
             }
         }
+        if (packageSave != null)
+        {
+            UpdatePackageSave();
+            UpdateNativeMenuState();
+            return;
+        }
+#if KG_MOBILE
+        // 未保存确认、编辑手势或原生文件选择进行时继续保留系统投递的文件。
+        if (!Busy && !dialogOpen && pendingDiscard == null && !ImageGestureActive &&
+            editDrag == null && !InlineActive && (startup || !UiBlockingOverlayVisible))
+        {
+            try
+            {
+                if (MobilePlatform.TakeSharedProject(out var shared) && shared != null)
+                {
+                    if (startup) LoadFromStartup([shared]);
+                    else LoadPaths([shared]);
+                }
+            }
+            catch (Exception ex)
+            {
+                message = L.Get("Load failed: ") + ex.Message;
+                Sdl.SDL_ShowSimpleMessageBox(0x10, L.Get("SGV project"), message, host.Window);
+            }
+        }
+#endif
         // 后台解析完成后才在窗口线程切换会话；失败保留旧会话，只报错。resumePosition 无论成败都清空。
         if (loading is { IsCompleted: true })
         {

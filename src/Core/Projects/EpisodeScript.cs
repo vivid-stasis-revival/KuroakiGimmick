@@ -107,7 +107,10 @@ public sealed class EpisodeScript
         string? source = p.Chart ?? p.Gimmick ?? p.Images ?? p.Jacket;
         string? difficulty = source == null ? null : SongFiles.Difficulty(source);
         // `!story:` 落在 Chart.Metadata（read_mods_file 把任意 !key:value 存进 modsDefinition.data）。
-        return Resolve(directory, difficulty, chart.Metadata.GetValueOrDefault("story"));
+        string? story = chart.Metadata.GetValueOrDefault("story");
+        // VSB 内置的剧情字段也经过同一包内边界；源谱面保持原始字节。
+        if (p.Version == 2 && !string.IsNullOrEmpty(story)) ProjectSnapshotFiles.Name(story);
+        return Resolve(directory, difficulty, story);
     }
 
     /// <summary>解析一份剧本并给出静态诊断。文件损坏或没有可用步骤都只报诊断，不抛异常。</summary>

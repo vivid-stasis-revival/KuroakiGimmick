@@ -33,6 +33,7 @@
     <Compile Include="*.cs" />
     <ProjectReference Include="SdlBindings/SdlBindings.csproj" />
     <AndroidAsset Include="$(KGMobileAssets)/**/*" Link="Assets/%(RecursiveDir)%(Filename)%(Extension)" />
+    <AndroidNativeLibrary Include="$(KGRoot)/dist/mobile-native/android-arm64/libkg_native_core.so" Abi="arm64-v8a" />
     <AndroidNativeLibrary Include="$(KGRoot)/dist/mobile-native/android-arm64/libSDL3.so" Abi="arm64-v8a" />
     <AndroidResource Include="$(KGRoot)/Assets/App/Kuroaki.png" Link="Resources/drawable/kuroaki.png" />
   </ItemGroup>

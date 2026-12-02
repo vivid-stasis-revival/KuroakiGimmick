@@ -42,4 +42,7 @@
     <EmbeddedResource Remove="$(KGRoot)/Assets/**/*" />
     <EmbeddedResource Include="$(KGRoot)/Assets/tips.json" LogicalName="KuroakiGimmick.Tips.json" />
   </ItemGroup>
+  <ItemGroup>
+    <AssemblyMetadata Include="KGVersion" Value="$(Version)" />
+  </ItemGroup>
 </Project>

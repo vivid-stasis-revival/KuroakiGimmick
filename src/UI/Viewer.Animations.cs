@@ -18,7 +18,7 @@ public sealed partial class Viewer
     // 阻塞型覆盖层会让下方的工作区失效。轨道帮助被刻意排除在外：
     // 把它自己的可见性当作其悬停来源的输入会构成一个单帧反馈回路
     // （显示帮助 -> overlay=true -> 悬停来源被清空 -> 隐藏帮助 -> overlay=false -> 又显示）。
-    bool UiBlockingOverlayVisible => LayoutVisible || ImageImportVisible || WorkflowVisible || dialogOpen ||
+    bool UiBlockingOverlayVisible => packageSave != null || LayoutVisible || ImageImportVisible || WorkflowVisible || dialogOpen ||
         ReferenceVisible || settings || help || modalActive || menuOpen || pendingDiscard != null || UiClosingOverlay
         || InfoCardVisible || StartupVisible;
     /// <summary>含轨道帮助在内的"有东西挡着"判定；只用于抑制 seek、音量拖动这类工作区交互，不参与帮助自身的可见性计算。</summary>

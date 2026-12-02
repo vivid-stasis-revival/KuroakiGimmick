@@ -155,7 +155,7 @@ public sealed partial class Viewer
         if (Busy || Current.IsEmpty) return;
         try
         {
-            editor ??= new EditorDocument(Current);
+            editor ??= new EditorDocument(Current, enableCrashRecovery: true);
             if (persistRecentProjects && !editorMode) CaptureMainWindowForMode(WorkspaceMode.Viewer);
             editorMode = true;
             help = false;
@@ -375,56 +375,6 @@ public sealed partial class Viewer
             followWrote = beatStart;
         }
         else followWrote = null;
-    }
-    /// <summary>已保存或重新打开的工程直接覆盖；首次保存和另存为选择路径，歌曲源文件仍由伴生文件隔离。</summary>
-    void SaveEditor(bool saveAs = false, Action? after = null)
-    {
-        if (editor == null || Busy || ImageGestureActive) return;
-        if (!saveAs && editor.SavedProjectPath != null)
-        {
-            SaveEditorAt(editor.SavedProjectPath, after);
-            return;
-        }
-        string dir = Path.GetDirectoryName(Current.Project.Chart ?? Current.Project.Gimmick ?? Current.ProjectPath) ?? Paths.Output;
-        string filename = "edit_" + DateTime.Now.ToString("yyyyMMdd_HHmmss") + ".sgv.json";
-        Dialog(true, Path.Combine(dir, filename), paths => SaveEditorAt(paths[0], after));
-    }
-    /// <summary>Save 与 Save As 共用的成功提交点；只有 SaveCopy 真正完成才更新最近工程。</summary>
-    void SaveEditorAt(string path, Action? after = null, bool resolveImageNameConflicts = false)
-    {
-        if (editor is not { } document) return;
-        try
-        {
-            string saved = document.SaveCopy(path, resolveImageNameConflicts);
-            RememberRecentSource(saved);
-            // 保存之后再次挂载 / 重新加载时必须用刚写出的伴生文件，而不是导入时的 VSM 路径。
-            Current.Project.EditorMarkers = editor.Markers.ToList();
-            Current.Project.Gimmick = editor.Project.Gimmick;
-            Current.Project.WindowMotion = editor.Project.WindowMotion;
-            Current.Project.Images = editor.Project.Images;
-            Current.Project.TextFiles = editor.Project.TextFiles == null ? null : new(editor.Project.TextFiles);
-            Current.Project.ImagePathsRelativeToVsp = editor.Project.ImagePathsRelativeToVsp;
-            renderedRevision = -1;
-            message = L.Get("Saved editor project: ") + saved;
-            after?.Invoke();
-        }
-        catch (ImageSaveConflictException ex) when (!resolveImageNameConflicts)
-        {
-            imageSaveConflict = (ex.FileName, () =>
-            {
-                if (ReferenceEquals(editor, document)) SaveEditorAt(path, after, resolveImageNameConflicts: true);
-            }
-            );
-            transport.SetPlaying(false);
-            held = click = editorScrub = false;
-            workflowError = "";
-            workflow = displayedWorkflow = "save-image-conflict";
-            motion.Snap("workflow", 0);
-        }
-        catch (Exception ex)
-        {
-            message = L.Get("Save failed: ") + ex.Message;
-        }
     }
     /// <summary>返回 true 表示已拦截：有未保存修改时暂停播放并把动作挂起，等确认对话框决定是否真的丢弃。</summary>
     bool GuardUnsaved(Action discardAction)

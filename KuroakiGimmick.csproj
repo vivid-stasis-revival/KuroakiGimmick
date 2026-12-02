@@ -359,4 +359,8 @@
       <ResolvedFileToPublish Include="@(KenomaBakedStage)" RelativePath="Assets/KenomaShaders/%(KenomaBakedStage.Filename)%(KenomaBakedStage.Extension)" CopyToPublishDirectory="Always" ExcludeFromSingleFile="true" />
     </ItemGroup>
   </Target>
+  <Import Project="rust/kg-native-core/ProjectPackage.targets" />
+  <ItemGroup>
+    <AssemblyMetadata Include="KGVersion" Value="$(Version)" />
+  </ItemGroup>
 </Project>

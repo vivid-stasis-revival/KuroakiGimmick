@@ -1,0 +1,24 @@
+--- a/src/video/uikit/SDL_uikitappdelegate.m
++++ b/src/video/uikit/SDL_uikitappdelegate.m
+@@ -449,5 +449,10 @@
+ - (void)handleURL:(NSURL *)url
+ {
++    // 在 SDL 将 URL 转成路径之前，把携带安全作用域授权的原始 NSURL 交给工程导入器。
++    if (url.isFileURL && [url.pathExtension caseInsensitiveCompare:@"sgv"] == NSOrderedSame) {
++        [[NSNotificationCenter defaultCenter] postNotificationName:@"KGOpenSGV" object:url];
++        return;
++    }
+     const char *sourceApplicationCString = NULL;
+     NSURL *fileURL = url.filePathURL;
+     if (fileURL != nil) {
+@@ -665,5 +670,10 @@
+ - (void)sendDropFileForURL:(NSURL *)url fromSourceApplication:(NSString *)sourceApplication
+ {
++    // 在 SDL 将 URL 转成路径之前，把携带安全作用域授权的原始 NSURL 交给工程导入器。
++    if (url.isFileURL && [url.pathExtension caseInsensitiveCompare:@"sgv"] == NSOrderedSame) {
++        [[NSNotificationCenter defaultCenter] postNotificationName:@"KGOpenSGV" object:url];
++        return;
++    }
+     NSURL *fileURL = url.filePathURL;
+     const char *sourceApplicationCString = sourceApplication ? [sourceApplication UTF8String] : NULL;
+     if (fileURL != nil) {

@@ -7,6 +7,10 @@ namespace KuroakiGimmick.Core;
 
 internal static partial class ProjectBackups
 {
+    // 专项回归将工程数据定向至临时目录，避免写入真实用户的历史记录。
+    internal static readonly AsyncLocal<string?> TestStorage = new();
+    internal static string UserDirectory => TestStorage.Value ?? Paths.LogDirectory;
+
     static void EnsureHiddenRoot(string path)
     {
         string root = Path.Combine(Path.GetDirectoryName(path)!, ".kuroaki");
@@ -21,13 +25,14 @@ internal static partial class ProjectBackups
         string full = Path.GetFullPath(path);
         if (OperatingSystem.IsWindows()) full = full.ToUpperInvariant();
         string id = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(full)))[..24];
-        return Path.Combine(Paths.LogDirectory, "ProjectHistory", id);
+        return Path.Combine(UserDirectory, "ProjectHistory", id);
     }
     internal static string Folder(string path) => Path.Combine(StorageRoot(path), "backup", Path.GetFileName(path));
 
     internal static IEnumerable<string> Files(string path)
     {
         if (File.Exists(path)) yield return path;
+        if (path.EndsWith(".sgv", StringComparison.OrdinalIgnoreCase)) yield break;
         string working = WorkingFolder(path);
         if (Directory.Exists(working))
             foreach (string file in Directory.EnumerateFiles(working, "*", SearchOption.AllDirectories)) yield return file;
@@ -155,6 +160,45 @@ internal static partial class ProjectBackups
         finally
         {
             if (Directory.Exists(temporary)) Directory.Delete(temporary, true);
+        }
+    }
+
+    /// <summary>按块复制并计算包指纹，允许取消较大的覆盖备份或文件校验。</summary>
+    internal static string CopyAndHash(Stream source, Stream? destination, CancellationToken token)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        byte[] buffer = new byte[128 * 1024];
+        int count;
+        while ((count = source.Read(buffer)) != 0)
+        {
+            token.ThrowIfCancellationRequested();
+            hash.AppendData(buffer, 0, count);
+            destination?.Write(buffer, 0, count);
+        }
+        return Convert.ToHexString(hash.GetHashAndReset());
+    }
+
+    /// <summary>单文件工程直接备份已提交的包，校验上一版指纹后才发布备份目录。</summary>
+    internal static void CreatePackage(string path, string? expected, CancellationToken token)
+    {
+        if (expected == null) return;
+        string root = Folder(path), name = DateTime.UtcNow.ToString("yyyyMMddTHHmmssfffffff") + "-" + Guid.NewGuid().ToString("N");
+        string staging = Directory.CreateDirectory(Path.Combine(root, ".tmp-" + name)).FullName;
+        try
+        {
+            using var source = File.OpenRead(path);
+            using (var copy = File.Create(Path.Combine(staging, Path.GetFileName(path))))
+            {
+                if (CopyAndHash(source, copy, token) != expected)
+                    throw new IOException("Project changed during backup: " + path);
+                copy.Flush(true);
+            }
+            token.ThrowIfCancellationRequested();
+            Directory.Move(staging, Path.Combine(root, name));
+        }
+        finally
+        {
+            if (Directory.Exists(staging)) Directory.Delete(staging, true);
         }
     }
 

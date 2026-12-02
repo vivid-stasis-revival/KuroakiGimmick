@@ -11,6 +11,12 @@ public sealed class ViewerProject
 {
     /// <summary>工程文件的格式版本，默认 1。</summary>
     public int Version { get; set; } = 1;
+    /// <summary>运行期持有的独占工作目录和打开时的包指纹，仅用于保存冲突检测。</summary>
+    internal string? PackageDirectory { get; set; }
+    internal string? PackageHash { get; set; }
+    /// <summary>首次创建 SGV V2 时使用的 K/G 版本，另存工程继承该值。</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? CreatedWith { get; set; }
     /// <summary>仅编辑器使用的书签，存在工程文件里而不是游戏文件里。</summary>
     public List<Editing.TimelineMarker> EditorMarkers { get; set; } = [];
     /// <summary>时间轴行的显示顺序；使用稳定轨道键，不改变 VSM 源行或事件执行顺序。</summary>

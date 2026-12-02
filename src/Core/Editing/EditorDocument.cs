@@ -11,12 +11,18 @@ namespace KuroakiGimmick.Core.Editing;
 /// <summary>
 /// 编辑会话持有的是源文档（VSM 文本、cgmk JSON、VSP 文本、文本轨源串），不是渲染器对象——这里没有任何 GPU 资源，
 /// 与 Session/SceneRenderer 的分层不能合并。一次提交的操作对应一次撤销单位；viewer 的显示设置不算编辑内容，不进撤销栈。
-/// 保存永远写出编辑器伴生文件（*.editor.vsm / *.editor_cgmk_config.json / *.editor.vsp），绝不覆盖导入进来的原始 VSM。
+/// 保存 SGV 会发布独立资源快照；旧版 JSON 的显式保存调用仍可写出编辑器伴生文件。
 /// </summary>
 public sealed partial class EditorDocument
 {
     /// <summary>一次撤销点的全量快照。Lines 是不可变 record 数组，未改动的行在快照间共享，不会真的复制整份文本。</summary>
     sealed record Snapshot(VsmDocument.Line[] Lines, string Windows, TimelineMarker[] Markers, string ImageText, string TextSources, string[] TrackOrder, string Label);
+    /// <summary>会话已解析的歌曲根目录曲绘（包含 Plaudite 的根目录回退），不含共享安装素材。</summary>
+    internal string[] SongJacketNames { get; }
+    /// <summary>原版剧情与插段实际从本歌曲目录加载的音频路径，保留相对名称供工作副本继续解析。</summary>
+    internal string[] SongPerformanceAudio { get; }
+    /// <summary>实际选中的原版对象依赖的自定义资源清单，SGV 收集前据此提示。</summary>
+    internal string? CustomResourcePack { get; }
     readonly List<Snapshot> undo = [], redo = [];
     /// <summary>上次保存时各伴生文件的 SHA-256。再次保存前比对，用来发现文件在编辑器之外被改过。</summary>
     readonly Dictionary<string, string> savedHashes = new(StringComparer.Ordinal);
@@ -28,11 +34,11 @@ public sealed partial class EditorDocument
     /// <summary>工程时间轴上的编辑器书签。</summary>
     public IReadOnlyList<TimelineMarker> Markers => markers;
     /// <summary>本次编辑会话导入的资源路径。</summary>
-    public string[] ImportedPaths { get; }
+    public string[] ImportedPaths { get; private set; }
     /// <summary>用于保留源行和修改演出事件的文档。</summary>
-    public VsmDocument Vsm { get; }
+    public VsmDocument Vsm { get; private set; }
     /// <summary>与当前 VSP 文本同步的可编辑图片文档。</summary>
-    public VspDocument Images { get; }
+    public VspDocument Images { get; private set; }
     /// <summary>当前可编辑的窗口动作配置。</summary>
     public WindowMotionConfig Windows { get; private set; }
     /// <summary>当前编辑会话持有的工程配置。</summary>
@@ -57,7 +63,7 @@ public sealed partial class EditorDocument
                     || Images.Text != cleanImages || TextSnapshot() != cleanTexts || !Project.EditorTrackOrder.SequenceEqual(cleanTrackOrder);
                 dirtyRevision = Revision;
             }
-            return cachedDirty;
+            return cachedDirty || packageResourceChanged;
         }
     }
     bool VsmTextChanged()
@@ -82,9 +88,24 @@ public sealed partial class EditorDocument
     /// </summary>
     /// <param name="session">提供谱面、时间轴及已加载资源的会话。</param>
     /// <exception cref="InvalidDataException">窗口配置或其关联文件无法用于编辑。</exception>
-    public EditorDocument(Session session)
+    public EditorDocument(Session session) : this(session, false) { }
+
+    /// <summary>交互编辑器启用本机草稿，离线转换和临时文档可跳过草稿发布。</summary>
+    internal EditorDocument(Session session, bool enableCrashRecovery)
     {
+        recoveryEnabled = enableCrashRecovery;
         Project = session.Project.Copy();
+        CustomResourcePack = session.NativeGimmick.Data?.ResourcePack;
+        string? songDirectory = SongFiles.Root(Project);
+        SongPerformanceAudio = songDirectory == null ? [] : session.NativeGimmick.Resources
+            .Where(pair => pair.Key.StartsWith("audio/", StringComparison.Ordinal) ||
+                pair.Key.StartsWith("interlude-audio/", StringComparison.Ordinal))
+            .Select(pair => Path.GetRelativePath(songDirectory, pair.Value).Replace('\\', '/'))
+            .Where(name => !Path.IsPathRooted(name) && !name.StartsWith("../", StringComparison.Ordinal))
+            .Distinct(StringComparer.Ordinal).ToArray();
+        SongJacketNames = session.Jackets.Files.Values.Where(file =>
+            Path.GetDirectoryName(file) == SongFiles.Root(Project)).Select(file => Path.GetFileName(file)!).ToArray();
+        OriginalSongRoot = Project.Chart == null ? Project.MpfSourceRoot ?? SongFiles.Root(Project) : SongFiles.Root(Project);
         Project.EditorTrackOrder = Project.EditorTrackOrder.Where(k => !string.IsNullOrWhiteSpace(k) && !k.Any(char.IsControl)).Distinct(StringComparer.Ordinal).ToList();
         cleanTrackOrder = Project.EditorTrackOrder.ToArray();
         ImportedPaths = new[] { Project.Chart, Project.Gimmick, Project.WindowMotion, Project.Images, Project.Audio, Project.Jacket, session.ProjectPath }
@@ -119,6 +140,11 @@ public sealed partial class EditorDocument
         if (session.ProjectPath is { } projectPath)
         {
             SavedProjectPath = Path.GetFullPath(projectPath);
+            if (SavedProjectPath.EndsWith(".sgv", StringComparison.OrdinalIgnoreCase))
+            {
+                if (Project.PackageHash != null) savedHashes[SavedProjectPath] = Project.PackageHash;
+                return;
+            }
             try
             {
                 ProjectBackups.MigrateHistory(SavedProjectPath);
@@ -189,6 +215,7 @@ public sealed partial class EditorDocument
         redo.Clear();
         if (vsmChanged) VsmRevision++;
         Revision++;
+        QueueRecovery();
     }
     /// <summary>撤销：先把当前状态压进重做栈再回滚，标签跟着操作走，这样重做菜单显示的是同一次操作的名字。</summary>
     public void Undo()
@@ -198,6 +225,7 @@ public sealed partial class EditorDocument
         undo.RemoveAt(undo.Count - 1);
         redo.Add(Capture(last.Label));
         Restore(last);
+        QueueRecovery();
     }
     /// <summary>重做：与 Undo 完全对称，两边共用同一套快照，反复撤销/重做不会丢信息。</summary>
     public void Redo()
@@ -207,6 +235,7 @@ public sealed partial class EditorDocument
         redo.RemoveAt(redo.Count - 1);
         undo.Add(Capture(last.Label));
         Restore(last);
+        QueueRecovery();
     }
     /// <summary>在某一拍打标记，单位是拍。同一拍（容差 1e-9）已有标记就复用它的 Id，不制造重合的两个标记。</summary>
     /// <param name="beat">书签所在拍。</param>
@@ -301,7 +330,65 @@ public sealed partial class EditorDocument
     public string SaveCopy(string path, bool resolveImageNameConflicts = false)
     {
         path = Path.GetFullPath(path);
-        if (!path.EndsWith(".sgv.json", StringComparison.OrdinalIgnoreCase)) path += ".sgv.json";
+        if (!path.EndsWith(".sgv.json", StringComparison.OrdinalIgnoreCase))
+            return SavePackage(path, resolveImageNameConflicts: resolveImageNameConflicts).ProjectPath!;
+        return SaveLegacyCopy(path, resolveImageNameConflicts, Project);
+    }
+
+    /// <summary>旧版工程继续引用歌曲源文件。解包缓存与独立 MPF 草稿须先转为持久的工程伴生文件。</summary>
+    internal string SaveLegacyCopy(string path, bool resolveImageNameConflicts, ViewerProject settings)
+    {
+        path = Path.GetFullPath(path);
+        string working = ProjectBackups.WorkingFolder(path);
+        if (ChartExport.Inside(path, Path.Combine(ProjectBackups.UserDirectory, "ProjectWorkspaces")))
+            throw new IOException("Choose a permanent destination outside the project workspace.");
+        string persistent = Path.Combine(working, "sources-" + Guid.NewGuid().ToString("N"));
+        var moved = new Dictionary<string, string>(StringComparer.Ordinal);
+        var p = settings.Copy();
+        p.MpfSourceRoot = Project.MpfSourceRoot;
+        p.MpfSourceDifficulty = Project.MpfSourceDifficulty;
+        string? song = Project.PackageDirectory == null ? null : Path.Combine(Project.PackageDirectory, "song");
+        string? mpf = p.MpfSourceRoot;
+        bool published = false;
+        try
+        {
+            void CopyTree(string from, string to)
+            {
+                if ((File.GetAttributes(from) & FileAttributes.ReparsePoint) != 0)
+                    throw new IOException("Linked project resource: " + from);
+                moved[from] = to;
+                if (Directory.Exists(from))
+                {
+                    Directory.CreateDirectory(to);
+                    foreach (var entry in Directory.EnumerateFileSystemEntries(from))
+                        CopyTree(entry, Path.Combine(to, Path.GetFileName(entry)));
+                }
+                else File.Copy(from, to);
+            }
+            if (song != null) CopyTree(song, Path.Combine(persistent, "song"));
+            if (privateMpf && mpf != null && !moved.ContainsKey(mpf) &&
+                ChartExport.Inside(mpf, Path.Combine(ProjectBackups.UserDirectory, "ProjectWorkspaces")))
+                CopyTree(mpf, Path.Combine(persistent, "mpf"));
+            string? Durable(string? value) => value == null ? null : moved.GetValueOrDefault(value, value);
+            p.Chart = Durable(p.Chart);
+            p.Audio = Durable(p.Audio);
+            p.Jacket = Durable(p.Jacket);
+            p.MpfSourceRoot = Durable(mpf);
+            p.PackageDirectory = p.PackageHash = null;
+            string result = WriteLegacyCopy(path, resolveImageNameConflicts, p, moved);
+            published = true;
+            OriginalSongRoot = Durable(OriginalSongRoot);
+            return result;
+        }
+        finally
+        {
+            if (!published && Directory.Exists(persistent) && !File.Exists(path))
+                Directory.Delete(persistent, true);
+        }
+    }
+
+    string WriteLegacyCopy(string path, bool resolveImageNameConflicts, ViewerProject p, Dictionary<string, string> relocated)
+    {
         string dir = Path.GetDirectoryName(path)!;
         Directory.CreateDirectory(dir);
         string stem = Path.GetFileName(path)[..^9];
@@ -309,8 +396,9 @@ public sealed partial class EditorDocument
         string vsmPath = Path.Combine(working, stem + ".editor.vsm");
         string windowsPath = Path.Combine(working, stem + ".editor_cgmk_config.json");
         var outputWindows = CompiledWindows().AsInlineGameConfig();
-        var p = Project.Copy();
         MpfScriptSources.Preserve(p);
+        p.Version = 1;
+        p.CreatedWith = null;
         p.EditorMarkers = markers.ToList();
         p.Gimmick = vsmPath;
         p.WindowMotion = windowsPath;
@@ -327,7 +415,6 @@ public sealed partial class EditorDocument
             if (!savedHashes.TryGetValue(file, out var hash) || Hash(file) != hash)
                 throw new IOException("Legacy companion changed or belongs to another project. Use Save As: " + file);
         }
-        var relocated = new Dictionary<string, string>(StringComparer.Ordinal);
         string legacyAssets = Path.Combine(dir, stem + ".editor-assets") + Path.DirectorySeparatorChar;
         foreach (string file in ProjectBackups.LegacyFiles(path).Where(f => f.StartsWith(legacyAssets, StringComparison.Ordinal)))
         {
@@ -409,7 +496,7 @@ public sealed partial class EditorDocument
         cleanTexts = TextSnapshot();
         cleanTrackOrder = Project.EditorTrackOrder.ToArray();
         dirtyRevision = Revision;
-        cachedDirty = false;
+        cachedDirty = packageResourceChanged = false;
         try
         {
             ProjectBackups.ArchiveLegacy(path);
@@ -419,8 +506,13 @@ public sealed partial class EditorDocument
             Console.Error.WriteLine("[save migration] " + ex.Message);
         }
         ProjectBackups.Prune(path);
+        FinishRecovery();
         return path;
     }
     /// <summary>整文件 SHA-256，只用来判断文件是否被编辑器之外改动过，不参与任何安全判定。</summary>
-    static string Hash(string path) => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
+    static string Hash(string path, CancellationToken token = default)
+    {
+        using var stream = File.OpenRead(path);
+        return ProjectBackups.CopyAndHash(stream, null, token);
+    }
 }

@@ -51,7 +51,8 @@ public sealed class FilesProvider : DocumentsProvider
         string relative = Path.GetRelativePath(BaseDirectory, path);
         row.Add(Document.ColumnDocumentId, "root:" + (relative == "." ? "" : relative));
         row.Add(Document.ColumnDisplayName, path == BaseDirectory ? "Kuroaki/Gimmick" : Path.GetFileName(path));
-        row.Add(Document.ColumnMimeType, directory ? Document.MimeTypeDir : "application/octet-stream");
+        row.Add(Document.ColumnMimeType, directory ? Document.MimeTypeDir :
+            path.EndsWith(".sgv", StringComparison.OrdinalIgnoreCase) ? Native.MobilePlatform.ProjectMimeType : "application/octet-stream");
         row.Add(Document.ColumnSize, directory ? 0L : new FileInfo(path).Length);
         row.Add(Document.ColumnFlags, 0);
     }

@@ -1,0 +1,16 @@
+<Project>
+  <!-- 普通 dotnet run 和回归测试也需要 SGV 编解码后端；跨 RID 发布沿用已有的目标平台分发脚本。 -->
+  <PropertyGroup Condition="'$(KuroakiSwitch)' != 'true' and '$(KuroakiShaderBaker)' != 'true' and ('$(RuntimeIdentifier)' == '' or '$(RuntimeIdentifier)' == '$(NETCoreSdkRuntimeIdentifier)')">
+    <SgvCrateDirectory>$(MSBuildThisFileDirectory)</SgvCrateDirectory>
+    <SgvLibraryName Condition="$([MSBuild]::IsOSPlatform('Windows'))">kg_native_core.dll</SgvLibraryName>
+    <SgvLibraryName Condition="$([MSBuild]::IsOSPlatform('OSX'))">libkg_native_core.dylib</SgvLibraryName>
+    <SgvLibraryName Condition="'$(SgvLibraryName)' == ''">libkg_native_core.so</SgvLibraryName>
+    <SgvNativeLibrary>$(SgvCrateDirectory)target/release/$(SgvLibraryName)</SgvNativeLibrary>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(SgvNativeLibrary)' != ''">
+    <Content Include="$(SgvNativeLibrary)" Link="$(SgvLibraryName)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+  </ItemGroup>
+  <Target Name="BuildSgvCodec" BeforeTargets="PrepareForBuild" Condition="'$(SgvNativeLibrary)' != ''">
+    <Exec WorkingDirectory="$(SgvCrateDirectory)" Command="cargo build --locked --release --target-dir target" />
+  </Target>
+</Project>

@@ -56,6 +56,10 @@ public sealed class ViewerSettings
     public string CalculationEngine { get; set; } = "optimization";
     /// <summary>音频解码引擎偏好，默认 optimization。</summary>
     public string AudioEngine { get; set; } = "optimization";
+    /// <summary>在本机保存 SGV 时，比较多组压缩参数并保留体积最小的有效结果。</summary>
+    public bool ExtremeProjectCompression { get; set; } = false;
+    /// <summary>保存为引用外部文件的 V1 工程清单。</summary>
+    public bool UseLegacyProject { get; set; }
     /// <summary>是否允许并行加载资源。</summary>
     public bool ParallelLoading { get; set; } = true;
     /// <summary>是否启用解码音频缓存。</summary>
@@ -157,7 +161,7 @@ public sealed class ViewerSettings
     public double AudioDelayMs { get; set; }
     /// <summary>画面呈现的默认校准延迟，单位为毫秒。</summary>
     public double VisualDelayMs { get; set; }
-    /// <summary>设备本地最近打开的工程、谱面或歌曲文件夹；不属于任何 .sgv.json 工程。</summary>
+    /// <summary>设备本地最近打开的工程、谱面或歌曲文件夹；不属于任何 SGV 工程。</summary>
     public List<string> RecentProjects { get; set; } = [];
     /// <summary>设备本地的导出目录；不同导出类型各自记忆，不写入工程。</summary>
     public Dictionary<string, string> ExportDirectories { get; set; } = new();
@@ -208,7 +212,7 @@ public sealed class ViewerSettings
         {
             string full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
             if (!full.EndsWith(".sgv.json", StringComparison.OrdinalIgnoreCase) &&
-                Path.GetExtension(full).ToLowerInvariant() is not (".vsb" or ".vsc") && !Directory.Exists(full)) return false;
+                Path.GetExtension(full).ToLowerInvariant() is not (".sgv" or ".vsb" or ".vsc" or ".vsm" or ".vsp") && !Directory.Exists(full)) return false;
             NormalizeRecentProjects();
             RecentProjects.RemoveAll(p => RecentPathComparer.Equals(p, full));
             RecentProjects.Insert(0, full);
@@ -285,6 +289,12 @@ public sealed class ViewerSettings
         p.GameUiCombo = GameUiCombo >= 0 && GameUiCombo < ComboModes.Length ? GameUiCombo : 1;
         p.GameUiJudgement = GameUiJudgement >= 0 && GameUiJudgement < JudgementModes.Length ? GameUiJudgement : 1;
         p.PreviewVolume = double.IsFinite(PreviewVolume) ? Math.Clamp(PreviewVolume, 0, 1) : .8;
+        ApplyCalibration(p);
+    }
+
+    /// <summary>应用本机音画校准；打开 V2 时单独调用，保留包中作者设置的呈现参数。</summary>
+    internal void ApplyCalibration(ViewerProject p)
+    {
         p.AudioDelayMs = double.IsFinite(AudioDelayMs) ? Math.Clamp(AudioDelayMs, -2000, 2000) : 0;
         p.VisualDelayMs = double.IsFinite(VisualDelayMs) ? Math.Clamp(VisualDelayMs, -2000, 2000) : 0;
     }

@@ -24,6 +24,12 @@ public sealed partial class Viewer
         sourceLeft = 0;
         sourceMpfFiles.Clear();
         workflowError = sourceMpfStatus = "";
+        try { sourceOwner.EnsureEditableMpfSources(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            workflowError = ex.Message;
+            return;
+        }
         var sources = MpfScriptSources.Resolve(sourceOwner.Project);
         foreach (var (name, path) in sources.Files.OrderBy(pair => pair.Key, StringComparer.Ordinal))
             sourceMpfFiles.Add((name, path));
@@ -78,7 +84,11 @@ public sealed partial class Viewer
         }
         try
         {
-            if (file.Save(historyRoot)) editorResourceRevision++;
+            if (file.Save(historyRoot))
+            {
+                editorResourceRevision++;
+                editor.MarkPackageResourceChanged();
+            }
             workflowError = "";
             sourceMpfStatus = L.Get("MPF saved. Preview will rebuild; VSM/VSP drafts are unchanged.");
             message = sourceMpfStatus;

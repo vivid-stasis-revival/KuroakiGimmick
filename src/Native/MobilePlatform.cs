@@ -10,6 +10,32 @@ internal static class MobilePlatform
 {
     internal static string Root { get; private set; } = "";
     internal static string Assets { get; private set; } = "";
+    /// <summary>通过系统分享面板发送当前已提交的 SGV 文件。</summary>
+    internal static Action<string> ShareProject { get; set; } = null!;
+    static readonly System.Collections.Concurrent.ConcurrentQueue<Task<string>> openingProjects = new();
+
+    static Task lastImport = Task.CompletedTask;
+    /// <summary>系统可能在 SDL 窗口出现前交付文件。顺序复制大型工程并保留完成结果，单次失败不会阻塞后续投递。</summary>
+    internal static void ImportSharedProject(Func<string> copy)
+    {
+        lock (openingProjects)
+        {
+            var task = lastImport.ContinueWith(_ => copy(), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+            openingProjects.Enqueue(task);
+            lastImport = task;
+        }
+    }
+
+    /// <summary>窗口线程只取已经复制完毕的文件，失败通过任务异常返回给界面。</summary>
+    internal static bool TakeSharedProject(out string? path)
+    {
+        path = null;
+        if (!openingProjects.TryPeek(out var first) || !first.IsCompleted || !openingProjects.TryDequeue(out var task)) return false;
+        path = task.GetAwaiter().GetResult();
+        return true;
+    }
+
+    internal const string ProjectMimeType = "application/vnd.kuroaki.sgv";
     internal static Action<bool, string?, bool, Action<string[]>> PickFiles { get; private set; } = null!;
 #if KG_IOS
     internal static Action<Host, KuroakiGimmick.UI.Viewer> StartFrameLoop { get; set; } = null!;

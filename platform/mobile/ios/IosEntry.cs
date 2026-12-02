@@ -30,7 +30,27 @@ internal static class IosEntry
     static extern bool SDL_SetiOSAnimationCallback(nint window, int interval, FrameCallback? callback, nint userdata);
     [DllImport("__Internal", CallingConvention = CallingConvention.Cdecl)]
     static extern void SDL_SetiOSEventPump([MarshalAs(UnmanagedType.I1)] bool enabled);
-    static int Main(string[] args) => SDL_RunApp(0, 0, entry, 0);
+    static int Main(string[] args)
+    {
+        // 在 UIApplicationMain 之前注册：冷启动和运行中打开文件共用相同的 NSURL 处理逻辑。
+        using var openProject = new NSString("KGOpenSGV");
+        using var observer = NSNotificationCenter.DefaultCenter.AddObserver(openProject, notification =>
+        {
+            if (notification.Object is not NSUrl url || !url.IsFileUrl) return;
+            bool scoped = url.StartAccessingSecurityScopedResource();
+            MobilePlatform.ImportSharedProject(() =>
+            {
+                try
+                {
+                    string documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+                    string batch = Directory.CreateDirectory(Path.Combine(documents, "Imports", Guid.NewGuid().ToString("N"))).FullName;
+                    return CopySelection(url, batch, sharedProject: true);
+                }
+                finally { if (scoped) url.StopAccessingSecurityScopedResource(); }
+            });
+        });
+        return SDL_RunApp(0, 0, entry, 0);
+    }
 
     [ObjCRuntime.MonoPInvokeCallback(typeof(MainFunction))]
     static int Run(int argc, nint argv)
@@ -44,6 +64,7 @@ internal static class IosEntry
             Console.Error.WriteLine($"[{DateTimeOffset.Now:O}] iOS startup");
             MobilePlatform.Configure(root, bundled, Pick);
             MobilePlatform.StartFrameLoop = StartFrames;
+            MobilePlatform.ShareProject = ShareProject;
             string installed = MobileAssetPack.Ready(bundled) ? bundled : Path.Combine(root, "Assets");
             while (!MobileAssetPack.Ready(installed))
             {
@@ -144,6 +165,23 @@ internal static class IosEntry
         if (pointer != 0) ObjCRuntime.Runtime.GetNSObject<UIWindow>(pointer)?.MakeKeyAndVisible();
     }
 
+    /// <summary>把磁盘文件 URL 交给系统分享面板；iPad 上显式指定弹出框锚点。</summary>
+    static void ShareProject(string path)
+    {
+        UIApplication.SharedApplication.BeginInvokeOnMainThread(() =>
+        {
+            var presenter = DialogPresenter();
+            var sheet = new UIActivityViewController([NSUrl.FromFilename(path)], null);
+            if (sheet.PopoverPresentationController is { } popover && presenter.View is { } view)
+            {
+                popover.SourceView = view;
+                popover.SourceRect = new CoreGraphics.CGRect(view.Bounds.GetMidX(), view.Bounds.GetMidY(), 1, 1);
+            }
+            sheet.CompletionWithItemsHandler = (_, _, _, _) => CloseDialogWindow();
+            presenter.PresentViewController(sheet, true, null);
+        });
+    }
+
     static void Pick(bool save, string? suggested, bool folder, Action<string[]> completion)
     {
         UIApplication.SharedApplication.BeginInvokeOnMainThread(() =>
@@ -155,7 +193,7 @@ internal static class IosEntry
                 alert.AddTextField(field =>
 {
     nameInput = field;
-    field.Text = Path.GetFileName(suggested ?? "project.sgv.json");
+    field.Text = Path.GetFileName(suggested ?? "project.sgv");
 });
                 alert.AddAction(UIAlertAction.Create("Cancel", UIAlertActionStyle.Cancel, _ =>
 {
@@ -237,9 +275,9 @@ internal static class IosEntry
             presenter.BeginInvokeOnMainThread(() => presenter.PresentViewController(picker, true, null));
         });
     }
-    static string CopySelection(NSUrl url, string batch)
+    static string CopySelection(NSUrl url, string batch, bool sharedProject = false)
     {
-        bool scoped = url.StartAccessingSecurityScopedResource();
+        bool scoped = !sharedProject && url.StartAccessingSecurityScopedResource();
         try
         {
             using var coordinator = new NSFileCoordinator();
@@ -252,6 +290,8 @@ internal static class IosEntry
                     string source = readable.Path ?? throw new IOException("The selected document has no file path.");
                     string name = Path.GetFileName(source.TrimEnd('/'));
                     if (string.IsNullOrEmpty(name) || name is "." or "..") throw new IOException("Invalid document name.");
+                    if (sharedProject && (Directory.Exists(source) || !name.EndsWith(".sgv", StringComparison.OrdinalIgnoreCase)))
+                        throw new InvalidDataException("Select an SGV project file.");
                     string target = Path.Combine(batch, name);
                     if (File.Exists(target) || Directory.Exists(target)) throw new IOException("Duplicate document name: " + name);
                     try

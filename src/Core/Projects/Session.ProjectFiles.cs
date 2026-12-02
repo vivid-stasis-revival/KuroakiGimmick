@@ -23,10 +23,25 @@ public sealed partial class Session
     {
         projectPath = null;
         path = Path.GetFullPath(path);
+        if (path.EndsWith(".sgv", StringComparison.OrdinalIgnoreCase))
+        {
+            projectPath = path;
+            return ProjectWorkspace.Open(path);
+        }
+        if (path.EndsWith(".recovery.sgv.json", StringComparison.OrdinalIgnoreCase)) return Editing.EditorDocument.Recover(path);
         if (path.EndsWith(".sgv.json", StringComparison.OrdinalIgnoreCase))
         {
-            var p = AppJson.Deserialize<ViewerProject>(File.ReadAllText(path),
+            using var input = File.OpenRead(path);
+            var p = AppJson.Deserialize<ViewerProject>(input,
                 ViewerProject.Json) ?? throw new InvalidDataException("Empty project.");
+            // 用户可以显式打开中断保存遗留的工作清单，再另存为独立工程。
+            if (p.Version == 2 && Path.GetFileName(path) == "project.sgv.json")
+            {
+                var recovered = ProjectSnapshot.ReadManifest(Path.GetDirectoryName(path)!);
+                // 清单目录可能属于另一份打开的工程。首次编辑 MPF 时仍须创建私有副本。
+                recovered.PackageDirectory = null;
+                return recovered;
+            }
             if (p.Version != 1)
             {
                 throw new InvalidDataException($"Unsupported project version {p.Version}.");
@@ -117,12 +132,16 @@ public sealed partial class Session
         return new(p, ProjectPath);
     }
 
-    /// <summary>仅保存项目引用与设置，不复制或修改外部歌曲素材。</summary>
+    /// <summary>保存工程并返回应继续使用的会话。SGV 使用独立工作目录，显式旧版 JSON 路径使用引用保存。</summary>
     /// <param name="path">工程文件的保存路径。</param>
-    public void Save(string path)
+    public Session Save(string path)
     {
         path = Path.GetFullPath(path);
+        if (!path.EndsWith(".sgv.json", StringComparison.OrdinalIgnoreCase))
+            return new Editing.EditorDocument(this).SavePackage(path);
         var p = Project.Copy();
+        p.Version = 1;
+        p.CreatedWith = null;
         string dir = Path.GetDirectoryName(Path.GetFullPath(path))!;
         Directory.CreateDirectory(dir);
         // 写回相对路径，工程连同素材整体搬目录后仍能打开；这里只改写引用，磁盘上的歌曲素材一个字节都不动。
@@ -145,5 +164,6 @@ public sealed partial class Session
         });
         ProjectPath = path;
         ProjectBackups.Prune(path);
+        return this;
     }
 }

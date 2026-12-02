@@ -10,6 +10,23 @@
   <key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
   <key>UIRequiresFullScreen</key><true/>
   <key>UILaunchScreen</key><dict/>
+  <key>CFBundleDocumentTypes</key>
+  <array><dict>
+    <key>CFBundleTypeName</key><string>Kuroaki/Gimmick Project</string>
+    <key>CFBundleTypeRole</key><string>Editor</string>
+    <key>LSHandlerRank</key><string>Owner</string>
+    <key>LSItemContentTypes</key><array><string>io.github.kuroakigimmick.sgv</string></array>
+  </dict></array>
+  <key>UTExportedTypeDeclarations</key>
+  <array><dict>
+    <key>UTTypeIdentifier</key><string>io.github.kuroakigimmick.sgv</string>
+    <key>UTTypeDescription</key><string>Kuroaki/Gimmick Project</string>
+    <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+    <key>UTTypeTagSpecification</key><dict>
+      <key>public.filename-extension</key><array><string>sgv</string></array>
+      <key>public.mime-type</key><string>application/vnd.kuroaki.sgv</string>
+    </dict>
+  </dict></array>
   <key>UIFileSharingEnabled</key><true/>
   <key>LSSupportsOpeningDocumentsInPlace</key><true/>
   <key>UIApplicationSupportsIndirectInputEvents</key><true/>

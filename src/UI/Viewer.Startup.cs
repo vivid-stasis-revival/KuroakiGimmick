@@ -11,6 +11,33 @@ public sealed partial class Viewer
 {
     bool startup, startupInput, startupLoadPending;
     int startupScroll;
+    bool showingRecovery;
+    readonly Dictionary<string, string> recoveryTitles = [];
+    IReadOnlyList<string> StartupPaths => showingRecovery ? recoveryPaths : preferences.RecentProjects;
+    List<string> recoveryPaths = [];
+
+    /// <summary>进入欢迎页时刷新可恢复的本机草稿，仅查看名称和最后修改时间。</summary>
+    void RefreshRecoveryList()
+    {
+        showingRecovery = false;
+        recoveryPaths.Clear();
+        recoveryTitles.Clear();
+        var folder = new DirectoryInfo(Path.Combine(ProjectBackups.UserDirectory, "ProjectRecovery"));
+        try
+        {
+            if (!folder.Exists) return;
+            foreach (var file in folder.EnumerateFiles("*.recovery.sgv.json").OrderByDescending(file => file.LastWriteTimeUtc))
+            {
+                recoveryPaths.Add(file.FullName);
+                recoveryTitles[file.FullName] = file.LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss");
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine(ex.Message);
+        }
+    }
+
     string? startupTip;
     bool startupTipVisible;
 
@@ -75,7 +102,7 @@ public sealed partial class Viewer
         if (Busy || dialogOpen) return;
         startup = false;
         held = click = false;
-        Dialog(false, null, paths => LoadFromStartup(paths), cancelled: () => startup = true, folder: folder);
+        Dialog(false, null, paths => LoadFromStartup(paths), cancelled: () => startup = true, folder: folder, projectFiles: !folder);
     }
 
     void FinishStartupLoad(bool loaded)
@@ -115,7 +142,7 @@ public sealed partial class Viewer
         }
         if (e.Type == 0x403 && startup)
         {
-            startupScroll = Math.Clamp(startupScroll - (int)Math.Sign(e.WheelY), 0, Math.Max(0, preferences.RecentProjects.Count - 1));
+            startupScroll = Math.Clamp(startupScroll - (int)Math.Sign(e.WheelY), 0, Math.Max(0, StartupPaths.Count - 1));
         }
         if (e.Type == 0x300 && e.Repeat == 0 && startup)
         {
@@ -140,6 +167,7 @@ public sealed partial class Viewer
         if (!startupTipVisible)
         {
             RefreshStartupTip();
+            RefreshRecoveryList();
             startupTipVisible = true;
         }
         Canvas.Clip(null);
@@ -169,7 +197,7 @@ public sealed partial class Viewer
             }
             if (Button(L.Get("OPEN SONG FOLDER"), new(left, card.Y + 212, split - left - 24, 35), enabled: !Busy))
                 BeginStartupDialog(folder: true);
-            Text(L.Get("Projects, charts and folders appear in Recent."), left, card.Y + 263, 11, muted,
+            Text(L.Get("Open .sgv or legacy .sgv.json projects."), left, card.Y + 263, 11, muted,
                 max: split - left - 25);
             if (startupLoadPending || message.StartsWith(L.Get("Load failed: "), StringComparison.Ordinal))
                 Text(message, left, card.Y + 301, 11, red, max: split - left - 25);
@@ -182,8 +210,14 @@ public sealed partial class Viewer
             }
 
             Canvas.Fill(new(split, card.Y + 126, 1, card.H - 154), line);
-            Label(L.Get("RECENTLY OPENED"), right, card.Y + 128);
-            var recent = preferences.RecentProjects;
+            Label(L.Get(showingRecovery ? "Recovery drafts" : "RECENTLY OPENED"), right, card.Y + 128);
+            if (recoveryPaths.Count > 0 && Button(L.Get(showingRecovery ? "RECENTLY OPENED" : "Recover edits"),
+                new(card.X + card.W - 165, card.Y + 115, 137, 30), enabled: !Busy))
+            {
+                showingRecovery = !showingRecovery;
+                startupScroll = 0;
+            }
+            var recent = StartupPaths;
             int visibleRows = Math.Max(1, (int)((card.H - 234) / 48));
             startupScroll = Math.Clamp(startupScroll, 0, Math.Max(0, recent.Count - visibleRows));
             if (recent.Count == 0)
@@ -199,7 +233,7 @@ public sealed partial class Viewer
                     click = false;
                     LoadFromStartup([path]);
                 }
-                string name = RecentTitle(path);
+                string name = showingRecovery ? recoveryTitles[path] : RecentTitle(path);
                 float textWidth = rightWidth - (exists ? 22 : 95);
                 Text(name, right + 11, y + 5, 14, exists ? white : muted, max: textWidth);
                 Text(path, right + 11, y + 25, 10, muted, max: textWidth);
@@ -361,19 +395,45 @@ public sealed partial class Viewer
         OpenEditor();
         if (!editorMode || editor == null) throw new Exception("Opening the editor after a recent load failed.");
         string saveDir = Path.Combine(Path.GetTempPath(), "kuroaki-startup-save-" + Guid.NewGuid().ToString("N"));
+        var previousStorage = ProjectBackups.TestStorage.Value;
+        ProjectBackups.TestStorage.Value = Path.Combine(saveDir, "user");
         try
         {
-            string saved = Path.Combine(saveDir, "new-project.sgv.json");
+            string saved = Path.Combine(saveDir, "new-project.sgv");
+            editor.Mark(15);
             SaveEditorAt(saved);
+            Handle(new Sdl.Event { Type = 0x300, Scan = 41 });
+            Draw(1440, 940);
+            if (packageSave == null || !SpinWait.SpinUntil(() => packageSave.IsCompleted, TimeSpan.FromSeconds(30)))
+                throw new TimeoutException("SGV cancellation did not finish.");
+            Update();
+            if (!editor.Dirty || File.Exists(saved) || preferences.RecentProjects[0] == saved)
+                throw new Exception("Cancelling SGV save discarded an edit or published a project.");
+            SaveEditorAt(saved);
+            if (packageSave == null || !packageSave.Wait(TimeSpan.FromMinutes(2)))
+                throw new TimeoutException("SGV save did not complete.");
+            Update();
             if (!File.Exists(saved) || preferences.RecentProjects[0] != saved)
                 throw new Exception("Editor Save As did not add its project to recents: " + message);
             if (settingsPath != null && ViewerSettings.Load(settingsPath).RecentProjects.FirstOrDefault() != saved)
                 throw new Exception("Editor Save As recent entry did not persist.");
+            if (Current.ProjectPath != saved || RecentTitle(saved) != "new-project")
+                throw new Exception("Saving did not bind the workspace and recent title to the SGV.");
+            UseSession(Session.Empty(), silent: true);
+            editorMode = false;
+            ResetEditorForLoad();
+            startup = true;
+            LoadFromStartup([saved]);
+            if (loading == null || !loading.Wait(TimeSpan.FromSeconds(30))) throw new TimeoutException("SGV reopen timed out.");
+            Update();
+            if (Current.Project.Version != 2 || Current.ProjectPath != saved || startup)
+                throw new Exception("Welcome could not reopen the saved package.");
         }
         finally
         {
+            ProjectBackups.TestStorage.Value = previousStorage;
             if (Directory.Exists(saveDir)) Directory.Delete(saveDir, true);
         }
-        Console.WriteLine("Startup overlay, chart/folder history, missing path, input blocking, recent load, viewer entry, editor entry and Save As passed.");
+        Console.WriteLine("Startup overlay, chart/folder history, missing path, input blocking, recent load, viewer entry, editor entry, SGV save cancellation, Save As and package reopen passed.");
     }
 }

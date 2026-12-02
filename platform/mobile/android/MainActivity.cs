@@ -11,9 +11,15 @@ namespace KuroakiGimmick.Mobile;
 
 /// <summary>准备 Android 应用资源，协调系统文件选择器，并从 SDLActivity 启动预览。</summary>
 [Activity(Name = "io.github.kuroakigimmick.mobile.MainActivity", Label = "Kuroaki/Gimmick", MainLauncher = true,
-    Exported = true, ScreenOrientation = ScreenOrientation.SensorLandscape,
+    Exported = true, LaunchMode = LaunchMode.SingleTask, ScreenOrientation = ScreenOrientation.SensorLandscape,
     ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.ScreenLayout |
         ConfigChanges.KeyboardHidden | ConfigChanges.Keyboard | ConfigChanges.UiMode | ConfigChanges.SmallestScreenSize)]
+[IntentFilter([Intent.ActionView], Categories = [Intent.CategoryDefault, Intent.CategoryBrowsable],
+    DataScheme = "content", DataMimeTypes = [MobilePlatform.ProjectMimeType, "application/octet-stream"])]
+[IntentFilter([Intent.ActionView], Categories = [Intent.CategoryDefault, Intent.CategoryBrowsable],
+    DataScheme = "content", DataHost = "*", DataPathPattern = @".*\\.sgv", DataMimeType = "*/*")]
+[IntentFilter([Intent.ActionSend], Categories = [Intent.CategoryDefault],
+    DataMimeTypes = [MobilePlatform.ProjectMimeType, "application/octet-stream"])]
 public sealed class MainActivity : Org.Libsdl.App.SDLActivity
 {
     const int PickRequest = 711;
@@ -38,8 +44,41 @@ public sealed class MainActivity : Org.Libsdl.App.SDLActivity
             CopyAssets("", assetsRoot);
             File.WriteAllText(marker, version);
         }
+        var incoming = Intent;
+        if (incoming?.Action is Intent.ActionSend or Intent.ActionView)
+        {
+            // SDLActivity 会把 content URI 的路径片段伪装成本地文件发送给 SDL，先接管本次投递。
+            Intent = new Intent(this, typeof(MainActivity));
+            if (savedInstanceState == null) ReceiveProject(incoming);
+        }
         base.OnCreate(savedInstanceState);
     }
+    /// <inheritdoc/>
+    protected override void OnNewIntent(Intent? intent)
+    {
+        base.OnNewIntent(intent);
+        if (intent?.Action is Intent.ActionSend or Intent.ActionView) ReceiveProject(intent);
+    }
+
+    /// <summary>用发送方授予的 content URI 读取 SGV，保留独立本机副本后交给正常工程入口。</summary>
+    void ReceiveProject(Intent incoming)
+    {
+        var uri = incoming.Data;
+        if (incoming.Action == Intent.ActionSend)
+        {
+            uri = incoming.ClipData is { ItemCount: > 0 } clips ? clips.GetItemAt(0)?.Uri : null;
+            uri ??= OperatingSystem.IsAndroidVersionAtLeast(33)
+                ? incoming.GetParcelableExtra(Intent.ExtraStream!, Java.Lang.Class.FromType(typeof(Android.Net.Uri))) as Android.Net.Uri
+                : incoming.GetParcelableExtra(Intent.ExtraStream!) as Android.Net.Uri;
+        }
+        if (uri?.Scheme != "content") return;
+        MobilePlatform.ImportSharedProject(() =>
+        {
+            string batch = Directory.CreateDirectory(Path.Combine(root, "Imports", Guid.NewGuid().ToString("N"))).FullName;
+            return CopyDocument(uri, batch, folder: false, projectOnly: true);
+        });
+    }
+
     /// <inheritdoc/>
     protected override void Main()
     {
@@ -95,6 +134,7 @@ public sealed class MainActivity : Org.Libsdl.App.SDLActivity
                 }
             }
             MobilePlatform.Configure(root, installed, Pick);
+            MobilePlatform.ShareProject = ShareProject;
             Program.RunMobile(MobilePlatform.LaunchArguments());
         }
         catch (Exception ex)
@@ -102,6 +142,21 @@ public sealed class MainActivity : Org.Libsdl.App.SDLActivity
             Android.Util.Log.Error("Kuroaki", ex.ToString());
         }
     }
+    /// <summary>授予接收方临时只读文档 URI 权限，分享时无需复制大型工程。</summary>
+    void ShareProject(string path)
+    {
+        string relative = Path.GetRelativePath(root, path);
+        if (Path.IsPathRooted(relative) || relative == ".." || relative.StartsWith("../", StringComparison.Ordinal))
+            throw new IOException("Project is outside the shared Documents directory.");
+        var uri = DocumentsContract.BuildDocumentUri("io.github.kuroakigimmick.mobile.documents", "root:" + relative);
+        var intent = new Intent(Intent.ActionSend);
+        intent.SetType(MobilePlatform.ProjectMimeType);
+        intent.PutExtra(Intent.ExtraStream, uri);
+        intent.ClipData = ClipData.NewRawUri(Path.GetFileName(path), uri);
+        intent.AddFlags(ActivityFlags.GrantReadUriPermission);
+        RunOnUiThread(() => StartActivity(Intent.CreateChooser(intent, (string?)null)));
+    }
+
     void CopyAssets(string source, string destination)
     {
         var children = Assets!.List(source) ?? [];
@@ -124,7 +179,7 @@ public sealed class MainActivity : Org.Libsdl.App.SDLActivity
         {
             if (save)
             {
-                var input = new Android.Widget.EditText(this) { Text = Path.GetFileName(suggested ?? "project.sgv.json") };
+                var input = new Android.Widget.EditText(this) { Text = Path.GetFileName(suggested ?? "project.sgv") };
                 input.SetSingleLine(true);
                 var alert = new AlertDialog.Builder(this)!.SetTitle("Save to Exports")!
                     .SetMessage("Open Kuroaki/Gimmick → Exports in the system Files app to copy or share the result.")!
@@ -271,7 +326,7 @@ public sealed class MainActivity : Org.Libsdl.App.SDLActivity
         });
     }
 
-    string CopyDocument(Android.Net.Uri uri, string parent, bool folder)
+    string CopyDocument(Android.Net.Uri uri, string parent, bool folder, bool projectOnly = false)
     {
         if (folder)
         {
@@ -292,6 +347,8 @@ public sealed class MainActivity : Org.Libsdl.App.SDLActivity
         string name = "import";
         using (var cursor = ContentResolver!.Query(uri, [IOpenableColumns.DisplayName], null, null, null))
             if (cursor?.MoveToFirst() == true) name = Path.GetFileName(cursor.GetString(0) ?? name);
+        if (projectOnly && !name.EndsWith(".sgv", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Select an SGV project file.");
         string target = Path.Combine(parent, SafeName(name));
         if (File.Exists(target) || Directory.Exists(target))
             throw new IOException("Duplicate document name: " + name + ". Import the containing folders separately.");

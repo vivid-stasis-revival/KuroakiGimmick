@@ -9,7 +9,9 @@ namespace KuroakiGimmick.Core;
 public static class Paths
 {
     /// <summary>稳定版本的应用版本号。</summary>
-    public const string Version = "0.2.0";
+    public static string Version { get; } = typeof(Paths).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+        .FirstOrDefault(attribute => attribute.Key == "KGVersion")?.Value
+        ?? typeof(Paths).Assembly.GetName().Version!.ToString(3);
     /// <summary>稳定版本的构建编号。</summary>
     public const string BuildNumber = "27.0";
     /// <summary>无程序集构建标识时使用的稳定版显示文本。</summary>

@@ -18,6 +18,10 @@ Android 使用 SDL 主循环；iOS 把绘制交给 UIKit 的逐帧回调。
 - Android：系统文件选择器侧栏 → Kuroaki/Gimmick，可复制或分享导出文件、日志；应用目录通过只读 DocumentsProvider 暴露。
 - 日志在 `UserData/mobile.log` 和 `UserData/viewer.log`。
 
+### SGV 工程文件
+
+Android 和 iOS 都可以从应用内的系统选择器导入 `.sgv`。在 Android 的文件管理器选「打开方式」或分享文件时也可以选择 Kuroaki/Gimmick；在 iOS 的「文件」中打开 SGV，或在分享面板中选择 Kuroaki/Gimmick。应用先将获得授权的文件复制到自己的 Imports 目录。当前工程有未保存编辑时，按应用内打开工程的相同流程确认。要把工程发给其他应用，先保存，然后在导出面板中选择「分享已保存的 SGV」。
+
 ## 当前边界
 
 预览音频支持 Ogg/Vorbis。MP3/FLAC/M4A 等依赖桌面 FFmpeg 的路径和 MP4 导出未启用。

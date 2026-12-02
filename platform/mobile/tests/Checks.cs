@@ -68,8 +68,27 @@ internal static class Checks
         }
         Console.WriteLine("Resource ZIP checks passed: valid install, empty/wrong-platform rejection, backup preservation, traversal and staging cleanup.");
     }
+    /// <summary>冷启动前收到的工程、执行中的复制、失败及后续打开请求保持原顺序。</summary>
+    static void CheckSharedProjects()
+    {
+        using var firstCopy = new ManualResetEventSlim();
+        MobilePlatform.ImportSharedProject(() => { firstCopy.Wait(); return "first.sgv"; });
+        MobilePlatform.ImportSharedProject(() => throw new IOException("Test copy failed."));
+        MobilePlatform.ImportSharedProject(() => "second.sgv");
+        Assert(!MobilePlatform.TakeSharedProject(out _), "Incomplete shared project became visible.");
+        firstCopy.Set();
+        string? path = null;
+        bool Take() => MobilePlatform.TakeSharedProject(out path);
+        Assert(SpinWait.SpinUntil(Take, 5000) && path == "first.sgv", "Cold-start project was lost.");
+        Reject(() => SpinWait.SpinUntil(Take, 5000), "Failed copy became a valid project.");
+        Assert(SpinWait.SpinUntil(Take, 5000) && path == "second.sgv", "A failed copy blocked the next shared project.");
+        Assert(!MobilePlatform.TakeSharedProject(out _), "Duplicate project delivery.");
+        Console.WriteLine("PASS mobile SGV inbox: cold start, streaming copy completion, order, failure and next delivery.");
+    }
     static int Main(string[] args)
     {
+        CheckSharedProjects();
+        if (args.SequenceEqual(["--shared-projects"])) return 0;
         string root = Path.Combine(Path.GetTempPath(), "kg-mobile-checks-" + Guid.NewGuid().ToString("N"));
         string original = Environment.CurrentDirectory;
         try

@@ -41,7 +41,7 @@ internal static class Program
         // 这一串是所有无人值守模式（自测、检查、导出、截图）。cli 为真时失败只写 stderr，不弹消息框卡住脚本。
         bool cli = args.Any(a => a is "--bake-mobile-shaders" or "--bake-switch-shaders" or "--inspect" or "--render" or "--snapshot" or "--card" or "--smoke-ui" or "--smoke-touch-ui" or "--smoke-workspace-memory" or "--smoke-startup" or "--smoke-mac-menu" or "--smoke-windows-menu" or "--smoke-proxy-guides" or "--proxy-pick-test" or "--reference-layout-test" or "--gimmick-definition-test" or "--smoke-text-ui" or "--smoke-i18n" or "--rust-engine-test" or "--rust-timeline-test" or "--rust-bridge-test" or "--rust-audio-test");
         string startupLanguage = UiLanguage.SystemLanguage;
-        cli |= args.Contains("--large-chart-test") || args.Contains("--chart-size-test") || args.Contains("--mpf-test") || args.Contains("--smoke-size-warning") || args.Contains("--parallel-export-test") || args.Contains("--render-workers-default-test") || args.Contains("--hom-preview-test") || args.Contains("--dock-layout-test") || args.Contains("--smoke-dock-window");
+        cli |= args.Contains("--sgv-crash-fixture") || args.Contains("--sgv-test") || args.Contains("--large-chart-test") || args.Contains("--chart-size-test") || args.Contains("--mpf-test") || args.Contains("--smoke-size-warning") || args.Contains("--parallel-export-test") || args.Contains("--render-workers-default-test") || args.Contains("--hom-preview-test") || args.Contains("--dock-layout-test") || args.Contains("--smoke-dock-window");
         try
         {
             // 2. 优先处理 shader 烘焙、自检等可在工程装配之前完成的命令。
@@ -84,6 +84,14 @@ internal static class Program
                 LargeChartLoadingChecks.Run();
                 DensePreviewChecks.Run();
                 return 0;
+            }
+#if !KG_MOBILE && !KG_SWITCH
+            if (args is ["--sgv-crash-fixture", var fixture]) return ProjectLifecycleChecks.RunCrashFixture(fixture);
+#endif
+            if (args.Contains("--sgv-test"))
+            {
+                ProjectCollectionChecks.Run();
+                return ProjectLifecycleChecks.Run();
             }
             if (args.Contains("--mpf-test"))
             {
@@ -555,12 +563,12 @@ internal static class Program
 
     const string Usage = """
 
-    KuroakiGimmick [chart.vsb | chart.vsc | gimmick.vsm | song-folder | project.sgv.json]
+    KuroakiGimmick [chart.vsb | chart.vsc | gimmick.vsm | images.vsp | song-folder | project.sgv | legacy.sgv.json]
     KuroakiGimmick --inspect chart.vsb [--vsm file.vsm] [--vsp file.vsp]
-    KuroakiGimmick --render project.sgv.json --out clip.mp4
+    KuroakiGimmick --render project.sgv --out clip.mp4
                         [--start 30] [--end 45] [--fps 60] [--width 1920]
                         [--no-notes] [--no-fx]
-    KuroakiGimmick --snapshot project.sgv.json --time 45 --out ui.ppm [--scene]
+    KuroakiGimmick --snapshot project.sgv --time 45 --out ui.ppm [--scene]
     Info card:  --card chart.vsb --out card.png [--width 1280|1920|2560|3840]
                         (16:9 PNG for the chart's difficulty; default follows Settings)
     UI language: --language auto|zh-CN|en (also available in Settings)
@@ -588,7 +596,7 @@ internal static class Program
     Rust engine/timeline/audio tests require a matching kg_native_core sidecar library.
     KuroakiGimmick --manual [--reference vsm.row.57]
     KuroakiGimmick --manual --reference vsm.row.57 --snapshot --out reference.ppm
-    KuroakiGimmick /path/project.sgv.json --smoke-text-ui --time 0 --out text-ui.ppm
+    KuroakiGimmick /path/project.sgv --smoke-text-ui --time 0 --out text-ui.ppm
     Add --strict to snapshot/render to exit 2 on resource/renderer diagnostics.
     Add --overwrite to allow replacing existing exports (also available in Settings).
     Snapshot: --report frame.json writes the post-render report, including shader errors.

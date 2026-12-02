@@ -37,11 +37,13 @@ __pycache__/
 *.py[cod]
 
 # Local-only test projects and measurement logs.
-/tests/
+/tests/*
+!/tests/ProjectPackage/
 
 # RustBridge artifacts
 /rust/**/target/
 /rust/**/Cargo.lock
+!/rust/kg-native-core/Cargo.lock
 
 # Platform output and signing material (never commit keys).
 **/bin/

@@ -93,7 +93,7 @@ public sealed record ChartExportInput(ViewerProject Project, string? Images, str
     /// <returns>导出文件采用的基础名称。</returns>
     public static string Stem(ViewerProject p)
     {
-        string name = SongFiles.Difficulty(p.Chart ?? p.Gimmick ?? "ENCORE.vsm");
+        string name = SongFiles.Difficulty(p.Chart ?? p.Gimmick ?? p.Images ?? "ENCORE.vsm");
         if (name.EndsWith(".editor", StringComparison.OrdinalIgnoreCase)) name = name[..^7];
         return name;
     }

@@ -266,10 +266,30 @@ public sealed partial class Viewer
                 SaveSettings();
             }
         }
-#if !KG_MOBILE && !KG_SWITCH
-        if (r.H >= 220)
+        if (r.H >= 148)
         {
-            float rowY = r.Y + 132, buttonsX = r.X + MathF.Min(180, r.W * .3f);
+            Text(L.Get("Extreme Project Compression"), sx, y + 68, 12, white, max: toggleX - sx - 8);
+            if (Button(L.Get(preferences.ExtremeProjectCompression ? "ON" : "OFF"), new(toggleX, y + 63, 70, 28),
+                enabled: !preferences.UseLegacyProject, active: preferences.ExtremeProjectCompression, key: "settings-project-compression"))
+            {
+                preferences.ExtremeProjectCompression = !preferences.ExtremeProjectCompression;
+                SaveSettings();
+            }
+        }
+        if (r.H >= 180)
+        {
+            Text(L.Get("Use Legacy Project"), sx, y + 100, 12, white, max: toggleX - sx - 8);
+            if (Button(L.Get(preferences.UseLegacyProject ? "ON" : "OFF"), new(toggleX, y + 95, 70, 28),
+                active: preferences.UseLegacyProject, key: "settings-legacy-project"))
+            {
+                preferences.UseLegacyProject = !preferences.UseLegacyProject;
+                SaveSettings();
+            }
+        }
+#if !KG_MOBILE && !KG_SWITCH
+        if (r.H >= 250)
+        {
+            float rowY = r.Y + 184, buttonsX = r.X + MathF.Min(180, r.W * .3f);
             float controlsWidth = MathF.Min(280, r.X + r.W - 16 - buttonsX);
             int workers = ViewerSettings.ValidRenderWorkers(preferences.VideoRenderWorkers);
             int maximum = ExportOptions.MaxRenderWorkers;

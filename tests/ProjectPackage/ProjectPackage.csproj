@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <Content Include="../../examples/generic-gimmick/FINALE.vsc;../../examples/generic-gimmick/FINALE.vsm;../../Assets/App/Kuroaki.png" Link="fixtures/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Compile Include="../../src/Core/Projects/ProjectPackageArchive.cs;../../src/Core/Projects/ProjectPackageTar.cs;../../src/Core/Projects/ProjectXzStream.cs" />
+  </ItemGroup>
+  <Import Project="../../rust/kg-native-core/ProjectPackage.targets" />
+</Project>

@@ -53,3 +53,7 @@ Mobile builds compile official SDL 3.4.18 (zlib license). Switch Full AOT packag
 ## FFmpeg desktop CI bundle
 
 The desktop Release ZIP ships the FFmpeg CLI as a separate child-process executable. Kuroaki/Gimmick calls it using `ProcessStartInfo`; this is not a link against libavcodec, libavformat or other FFmpeg shared libraries. The Windows/Linux GPL builds come from [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds/releases/tag/autobuild-2026-09-30-13-08); the Apple Silicon GPL build comes from [vanloctech/ffmpeg-macos](https://github.com/vanloctech/ffmpeg-macos/releases/tag/ffmpeg-2026.06.11). The packaged `FFMPEG-BUILDINFO.txt` records exact asset URLs and verified SHA-256 checksums. Corresponding build recipes and upstream source references are available in those repositories. If redistributing the binaries independently, preserve the GPL license notices and ensure the exact corresponding source and any patches remain available under the applicable license.
+
+SGV project compression includes liblzma from XZ Utils (0BSD) and the liblzma-rs
+Rust bindings (MIT). Both are statically linked into the distributed native backend.
+See ThirdParty/liblzma-0BSD.txt and ThirdParty/liblzma-rs-MIT.txt.

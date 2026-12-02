@@ -89,7 +89,7 @@ public sealed partial class Viewer
     }
 
     /// <summary>
-    /// 只有多于一个难度时才值得占据左栏那一行。已打开 .sgv.json 工程时不提供切换：
+    /// 只有多于一个难度时才值得占据左栏那一行。已打开 SGV 工程时不提供切换：
     /// 工程钉住了自己的谱面、图片、字幕与标记，换难度等于丢掉它们。
     /// </summary>
     bool DifficultyBarVisible => difficulties.Length > 1 && Current.ProjectPath == null;

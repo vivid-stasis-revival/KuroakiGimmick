@@ -171,6 +171,8 @@ public sealed partial class Viewer
                 preferences.SplitOverlappingTimelineClips = true;
                 preferences.UnlimitedChartSize = false;
                 preferences.AlwaysFollow = false;
+                preferences.ExtremeProjectCompression = false;
+                preferences.UseLegacyProject = false;
                 preferences.OverwriteExports = false;
                 preferences.VideoRenderWorkers = ExportOptions.MaxRenderWorkers;
                 preferences.StackLimit = true;

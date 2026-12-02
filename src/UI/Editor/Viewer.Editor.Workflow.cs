@@ -509,6 +509,11 @@ public sealed partial class Viewer
             Text(L.Get(preferences.OverwriteExports ? "Choose an export type, then select an output path." : "Choose an export type, then select a NEW output path."), box.X + 24, y, 16, white, max: box.W - 48);
             Text(L.Get(preferences.OverwriteExports ? "Chart Folder: matching files are replaced; other files are kept." : "Chart Folder: enter a new folder name in the save dialog."), box.X + 24, y + 38, 14, muted, max: box.W - 48);
             Text(L.Get("Source files are never overwritten. Unsaved edits are included."), box.X + 24, y + 70, 14, muted, max: box.W - 48);
+#if KG_MOBILE
+            var package = Current.ProjectPath;
+            if (WorkflowButton(L.Get("Share saved SGV"), new(box.X + 24, y + 111, 210, 36), enabled: IsPackage(package)))
+                MobilePlatform.ShareProject(package!);
+#endif
         }
         if (ChartExportBusy) Text(message, box.X + 24, box.Y + box.H - 78, 13, white, max: box.W - 48);
         if (WorkflowButton(L.Get("EXPORT"), new(box.X + 24, box.Y + box.H - 49, box.W * .52f, 33), primary: true, enabled: chartExportPlan != null)) WriteChartExport();

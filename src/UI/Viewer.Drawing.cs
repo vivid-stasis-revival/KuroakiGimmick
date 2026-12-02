@@ -54,6 +54,11 @@ public sealed partial class Viewer
             uiTarget?.Dispose();
             uiTarget = new(host.Gpu, pw, ph, linear: true);
         }
+        if (packageSave != null)
+        {
+            DrawPackageSave(w, h, pw, ph);
+            return;
+        }
         double now = uptime.Elapsed.TotalSeconds, delta = now - lastFrame;
         lastFrame = now;
         if (delta > 0)
@@ -196,7 +201,7 @@ public sealed partial class Viewer
         float lx = area.X, lw = area.W, dy = area.Y - 91 - viewerSourceScroll;
         Canvas.Clip(area);
         Label(L.Get("01 / SOURCES"), lx, dy + 102);
-        if (Button(L.Get("OPEN CHART / VSM"), new(lx, dy + 128, lw, 38), primary: true, enabled: !Busy))
+        if (Button(L.Get("OPEN PROJECT / CHART"), new(lx, dy + 128, lw, 38), primary: true, enabled: !Busy))
         {
             ChooseOpen();
         }

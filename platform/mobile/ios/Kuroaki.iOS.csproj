@@ -23,6 +23,9 @@
   <ItemGroup>
     <Compile Include="*.cs" />
     <BundleResource Include="$(KGMobileAssets)/**/*" Link="Assets/%(RecursiveDir)%(Filename)%(Extension)" />
+    <NativeReference Include="$(KGRoot)/dist/mobile-native/$(RuntimeIdentifier)/libkg_native_core.a">
+      <Kind>Static</Kind><ForceLoad>true</ForceLoad>
+    </NativeReference>
     <NativeReference Include="$(KGRoot)/dist/mobile-native/$(RuntimeIdentifier)/libSDL3.a">
       <Kind>Static</Kind>
       <ForceLoad>true</ForceLoad>
