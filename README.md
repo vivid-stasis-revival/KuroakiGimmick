@@ -12,7 +12,7 @@
 ![Engine](https://img.shields.io/badge/engine-C%23_%2B_Rust-b5a3e8?style=flat-square)
 ![Language](https://img.shields.io/badge/UI-中文_%2F_English-e8a4bd?style=flat-square)
 
-[下载正式版](https://github.com/vivid-stasis-revival/KuroakiGimmick/releases/latest) · [全部版本与 Nightly](https://github.com/vivid-stasis-revival/KuroakiGimmick/releases) · [更新日志](CHANGELOG.md) · [问题反馈](https://github.com/vivid-stasis-revival/KuroakiGimmick/issues) · [k/g交流群](https://qm.qq.com/q/FvPPOa77Kq)
+[下载正式版](https://github.com/vivid-stasis-revival/KuroakiGimmick/releases/latest) · [全部版本与 Nightly](https://github.com/vivid-stasis-revival/KuroakiGimmick/releases) · [更新日志](CHANGELOG.md) · [问题反馈](https://github.com/vivid-stasis-revival/KuroakiGimmick/issues) · [k/g交流群](https://qm.qq.com/q/FvPPOa77Kq)(1126160423)
 
 ---
 
@@ -141,10 +141,6 @@ Nightly 用于提供最近的功能、兼容性改进和 Bug 修复。
 
 相关版本：
 
-- [v0.1.5 / 18.5](https://github.com/vivid-stasis-revival/KuroakiGimmick/releases/tag/v0.1.5-18.5)
-- [v0.1.5 / 18.4](https://github.com/vivid-stasis-revival/KuroakiGimmick/releases/tag/v0.1.5-18.4)
-- [v0.1.5 / 18.3](https://github.com/vivid-stasis-revival/KuroakiGimmick/releases/tag/v0.1.5-18.3)
-- [v0.1.5 / 18.2.1](https://github.com/vivid-stasis-revival/KuroakiGimmick/releases/tag/v0.1.5-18.2.1)
 - [全部版本与 Nightly](https://github.com/vivid-stasis-revival/KuroakiGimmick/releases)
 
 程序版本、构建号和提交 SHA 应分别检查。
