@@ -18,7 +18,6 @@ internal static class IosEntry
     static UITextField? nameInput;
     static UIWindow? dialogWindow;
     static UIDocumentPickerViewController? documentPicker;
-    static bool importingAssets;
     static Host? host;
     static KuroakiGimmick.UI.Viewer? viewer;
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
@@ -66,30 +65,10 @@ internal static class IosEntry
             MobilePlatform.StartFrameLoop = StartFrames;
             MobilePlatform.ShareProject = ShareProject;
             string installed = MobileAssetPack.Ready(bundled) ? bundled : Path.Combine(root, "Assets");
-            while (!MobileAssetPack.Ready(installed))
+            if (!MobileAssetPack.Ready(installed))
             {
-                bool finished = false;
-                string[] selected = [];
-                importingAssets = true;
-                Pick(false, null, false, values =>
-{
-    selected = values;
-    Volatile.Write(ref finished, true);
-});
-                // THREADING: 编辑器帧回调尚未安装，主线程在等待选择结果期间继续处理 UIKit 事件。
-                while (!Volatile.Read(ref finished))
-                    NSRunLoop.Current.RunUntil(NSDate.FromTimeIntervalSinceNow(0.02));
-                importingAssets = false;
-                if (selected.Length == 0) return 0;
-                try
-                {
-                    installed = MobileAssetPack.Install(selected[0], root);
-                }
-                catch (Exception ex)
-                {
-                    Console.Error.WriteLine(ex);
-                    Sdl.SDL_ShowSimpleMessageBox(0x10, "Resource pack import failed", ex.Message, 0);
-                }
+                if (InstallStartupAssets(root) is not { } imported) return 0;
+                installed = imported;
             }
             MobilePlatform.Configure(root, installed, Pick);
             MobilePlatform.InstallShaders(installed);
@@ -101,6 +80,66 @@ internal static class IosEntry
             if (!Sdl.SDL_ShowSimpleMessageBox(0x10, "Kuroaki/Gimmick", ex.Message + "\n\nSee UserData/mobile.log for details.", 0))
                 Console.Error.WriteLine("Startup message box: " + Sdl.Error);
             return 1;
+        }
+    }
+
+    // SDL has not created the editor window yet. Drive UIKit while Files makes
+    // a sandbox copy and while the worker validates/extracts the ZIP.
+    static string? InstallStartupAssets(string root)
+    {
+        var presenter = DialogPresenter();
+        using var status = new UILabel(presenter.View!.Bounds)
+        {
+            AutoresizingMask = UIViewAutoresizing.FlexibleWidth | UIViewAutoresizing.FlexibleHeight,
+            TextAlignment = UITextAlignment.Center, Lines = 0, Text = "请选择素材 ZIP"
+        };
+        presenter.View.AddSubview(status);
+        static void Pump() => NSRunLoop.Current.RunUntil(NSDate.FromTimeIntervalSinceNow(0.03));
+        try
+        {
+            while (true)
+            {
+                using var picker = new UIDocumentPickerViewController([UTTypes.Zip], asCopy: true)
+                {
+                    AllowsMultipleSelection = false, ModalPresentationStyle = UIModalPresentationStyle.FullScreen
+                };
+                var selection = new TaskCompletionSource<NSUrl?>();
+                picker.WasCancelled += (_, _) => selection.TrySetResult(null);
+                picker.DidPickDocumentAtUrls += (_, e) => selection.TrySetResult(e.Urls.FirstOrDefault());
+                presenter.PresentViewController(picker, true, null);
+                while (!selection.Task.IsCompleted) Pump();
+                var url = selection.Task.Result;
+                if (url == null) return null;
+                // UIKit dismisses the picker itself. Do not gate import on a
+                // second DismissViewController completion that may never fire.
+                try
+                {
+                    var path = url.Path ?? throw new IOException("所选文件没有本地路径。");
+                    status.Text = "正在验证并安装素材包…";
+                    Console.Error.WriteLine("Startup ZIP selected; installing sandbox copy.");
+                    var install = Task.Run(() => MobileAssetPack.Install(path, root));
+                    while (!install.IsCompleted) Pump();
+                    return install.GetAwaiter().GetResult();
+                }
+                catch (Exception ex)
+                {
+                    Console.Error.WriteLine(ex);
+                    status.Text = "素材安装失败：" + ex.Message;
+                    while (presenter.PresentedViewController != null) Pump();
+                    using var alert = UIAlertController.Create("素材安装失败", ex.Message, UIAlertControllerStyle.Alert);
+                    bool? retry = null;
+                    alert.AddAction(UIAlertAction.Create("重新选择", UIAlertActionStyle.Default, _ => retry = true));
+                    alert.AddAction(UIAlertAction.Create("取消", UIAlertActionStyle.Cancel, _ => retry = false));
+                    presenter.PresentViewController(alert, true, null);
+                    while (retry == null || presenter.PresentedViewController != null) Pump();
+                    if (retry == false) return null;
+                }
+            }
+        }
+        finally
+        {
+            status.RemoveFromSuperview();
+            CloseDialogWindow();
         }
     }
 
@@ -221,11 +260,10 @@ internal static class IosEntry
                 presenter.BeginInvokeOnMainThread(() => presenter.PresentViewController(alert, true, null));
                 return;
             }
-            bool assets = importingAssets;
             var picker = new UIDocumentPickerViewController(
-                new[] { folder ? UTTypes.Folder : assets ? UTTypes.Zip : UTTypes.Item }, asCopy: false)
+                new[] { folder ? UTTypes.Folder : UTTypes.Item }, asCopy: false)
             {
-                AllowsMultipleSelection = !folder && !assets,
+                AllowsMultipleSelection = !folder,
                 ModalPresentationStyle = UIModalPresentationStyle.FullScreen
             };
             documentPicker = picker; // LIFETIME: 保持托管事件桥可达，直到选择器关闭。
@@ -257,12 +295,11 @@ internal static class IosEntry
                         string batch = Path.Combine(MobilePlatform.Root, "Imports", Guid.NewGuid().ToString("N"));
                         Directory.CreateDirectory(batch);
                         foreach (var url in urls) paths.Add(CopySelection(url, batch));
-                        if (!assets)
-                            for (int i = 0; i < paths.Count; i++)
-                            {
-                                if (Directory.Exists(paths[i])) MobilePlatform.InstallShaders(paths[i]);
-                                paths[i] = MobilePlatform.ExpandImport(paths[i]);
-                            }
+                        for (int i = 0; i < paths.Count; i++)
+                        {
+                            if (Directory.Exists(paths[i])) MobilePlatform.InstallShaders(paths[i]);
+                            paths[i] = MobilePlatform.ExpandImport(paths[i]);
+                        }
                         Finish(paths.ToArray());
                     }
                     catch (Exception ex)

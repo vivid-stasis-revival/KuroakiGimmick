@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -56,12 +57,28 @@ def mobile_shaderc(rid, target, toolchain, jobs):
     android = rid == "android-arm64"
     name = "shaderc_shared" if android else "shaderc_combined"
     run("cmake", "-S", deps / crate / "build", "-B", build, "-G", "Ninja", *toolchain,
+        # shaderc's static target defaults to hidden C symbols. Mono resolves
+        # __Internal via dyld, so force default visibility on the public C ABI.
+        *([] if android else ["-DCMAKE_CXX_FLAGS=-DSHADERC_SHAREDLIB -DSHADERC_IMPLEMENTATION"]),
         "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_POLICY_VERSION_MINIMUM=3.5",
         "-DCMAKE_POSITION_INDEPENDENT_CODE=ON", "-DENABLE_GLSLANG_BINARIES=OFF",
         "-DSHADERC_SKIP_TESTS=ON", "-DSPIRV_SKIP_EXECUTABLES=ON", "-DSPIRV_WERROR=OFF")
     run("cmake", "--build", build, "--target", name, "-j", jobs)
     library = "lib" + name + (".so" if android else ".a")
     shutil.copy2(build / "shaderc/libshaderc" / library, target / library)
+
+def audit_ios_shaderc(executable):
+    # Check dyld exports, not the archive/global symbol table: private externs
+    # can survive static linking yet remain invisible to __Internal lookups.
+    bindings = (ROOT / "src/Native/ShaderTools.cs").read_text()
+    required = set(re.findall(r"extern\s+\w+\s+(shaderc_\w+)\(", bindings))
+    # Used exclusively by the desktop HLSL validation command, trimmed on iOS.
+    required.discard("shaderc_compile_options_set_source_language")
+    exports = subprocess.check_output(["xcrun", "dyld_info", "-exports", executable], text=True)
+    exported = set(re.findall(r"\b_(shaderc_\w+)\b", exports))
+    if not required or required - exported:
+        raise RuntimeError("Missing iOS shaderc ABI: " + ", ".join(sorted(required - exported)))
+    print(f"Verified {len(required)} shaderc exports in {executable.name}")
 
 def project_codec(rid, destination, ndk):
     """为当前 ABI 构建包含静态 liblzma 的 SGV 后端。"""
@@ -186,7 +203,8 @@ def main():
         if platform == "android":
             build_args += ["-t:SignAndroidPackage", f"-p:AndroidSdkDirectory={args.android_sdk}", f"-p:JavaSdkDirectory={args.java}"]
         else:
-            build_args += [f"-p:RuntimeIdentifier={rid}", "-p:EnableCodeSigning=false"]
+            # Project references with distinct iOS globals share desktop library outputs.
+            build_args += ["-m:1", f"-p:RuntimeIdentifier={rid}", "-p:EnableCodeSigning=false"]
             if args.simulator: build_args += ["-p:EnableCodeSigning=true", "-p:CodesignKey=-"]
         run(*build_args)
         build_dir = project.parent / "bin/Release" / f"net10.0-{'android' if platform == 'android' else 'ios'}" / rid
@@ -201,6 +219,7 @@ def main():
         else:
             output = args.output / "KuroakiGimmick-iOS-arm64-r1-unsigned.ipa"
             app = build_dir / "KuroakiGimmick.app"
+            audit_ios_shaderc(app / "KuroakiGimmick")
             run(args.baker_dotnet, "run", "--project", ROOT / "platform/mobile/tools/AotAudit/AotAudit.csproj", "-c", "Release", "--", app)
             if (app / "embedded.mobileprovision").exists() or (app / "_CodeSignature").exists():
                 raise RuntimeError("Expected unsigned iOS application")
