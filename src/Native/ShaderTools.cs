@@ -2,13 +2,18 @@ using System.Runtime.InteropServices;
 
 namespace KuroakiGimmick.Native;
 
-// 来自 shaderc.h 与 spirv_cross_c.h 的最小 C ABI 面。原生二进制是固定版本的 NuGet runtime 资产，
-// 覆盖 macOS 与 Windows 的 arm64/x64。
+// 来自 shaderc.h 与 spirv_cross_c.h 的最小 C ABI 面。桌面使用 NuGet 原生库，
+// Android 随包加载 shaderc，iOS 从应用静态链接的符号解析它。
 // 本文件只做签名镜像：参数顺序、指针类型、调用约定都照抄头文件，不要为了"好用"改签名。
 // 注意 D3DCompile 用的是 StdCall，与上面 shaderc/SPIRV-Cross 的 Cdecl 不同，这是各自 ABI 的要求。
 internal static unsafe class ShaderTools
 {
-    const string Shaderc = "shaderc_shared", Cross = "spirv-cross";
+#if KG_IOS
+    const string Shaderc = "__Internal";
+#else
+    const string Shaderc = "shaderc_shared";
+#endif
+    const string Cross = "spirv-cross";
     [DllImport(Shaderc, CallingConvention = CallingConvention.Cdecl)]
     internal static extern nint shaderc_compiler_initialize();
     [DllImport(Shaderc, CallingConvention = CallingConvention.Cdecl)]

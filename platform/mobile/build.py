@@ -39,6 +39,30 @@ def sdl_source():
         subprocess.run(["patch", "-p1", "-i", str(ROOT / "platform/mobile/patches/SDL3-ios-open-sgv.patch")], cwd=source, check=True)
     return source
 
+def mobile_shaderc(rid, target, toolchain, jobs):
+    # This crate bundles matching shaderc, glslang, SPIRV-Headers and SPIRV-Tools
+    # sources; building only the library avoids host executables on the device.
+    deps = ROOT / "dist/mobile-deps"
+    crate = "shaderc-sys-0.10.1"
+    archive = deps / (crate + ".crate")
+    if not archive.exists():
+        urllib.request.urlretrieve(f"https://static.crates.io/crates/shaderc-sys/{archive.name}", archive)
+    if hashlib.sha256(archive.read_bytes()).hexdigest() != "bdceb85b2c6d2c27b95ffe2d341063dfded0aca8046f7f60c544bbeaeaf8bcae":
+        raise RuntimeError("shaderc source archive checksum mismatch")
+    if not (deps / crate).exists():
+        with tarfile.open(archive) as tar:
+            tar.extractall(deps, filter="data")
+    build = target / "shaderc-build"
+    android = rid == "android-arm64"
+    name = "shaderc_shared" if android else "shaderc_combined"
+    run("cmake", "-S", deps / crate / "build", "-B", build, "-G", "Ninja", *toolchain,
+        "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_POLICY_VERSION_MINIMUM=3.5",
+        "-DCMAKE_POSITION_INDEPENDENT_CODE=ON", "-DENABLE_GLSLANG_BINARIES=OFF",
+        "-DSHADERC_SKIP_TESTS=ON", "-DSPIRV_SKIP_EXECUTABLES=ON", "-DSPIRV_WERROR=OFF")
+    run("cmake", "--build", build, "--target", name, "-j", jobs)
+    library = "lib" + name + (".so" if android else ".a")
+    shutil.copy2(build / "shaderc/libshaderc" / library, target / library)
+
 def project_codec(rid, destination, ndk):
     """为当前 ABI 构建包含静态 liblzma 的 SGV 后端。"""
     target = {"android-arm64": "aarch64-linux-android", "ios-arm64": "aarch64-apple-ios",
@@ -67,8 +91,9 @@ def native(platform, source, jobs, sdk, ndk, java, simulator):
     args = ["cmake", "-S", source, "-B", target, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release",
             "-DSDL_TESTS=OFF", "-DSDL_TEST_LIBRARY=OFF", "-DSDL_EXAMPLES=OFF"]
     if platform == "android":
-        args += [f"-DCMAKE_TOOLCHAIN_FILE={ndk}/build/cmake/android.toolchain.cmake", "-DANDROID_ABI=arm64-v8a",
-                 "-DANDROID_PLATFORM=android-26", "-DSDL_SHARED=ON", "-DSDL_STATIC=OFF"]
+        toolchain = [f"-DCMAKE_TOOLCHAIN_FILE={ndk}/build/cmake/android.toolchain.cmake", "-DANDROID_ABI=arm64-v8a",
+                 "-DANDROID_PLATFORM=android-26"]
+        args += ["-DSDL_SHARED=ON", "-DSDL_STATIC=OFF"]
         jar_root = ROOT / "dist/mobile-native/android"
         classes = jar_root / "java"
         if classes.exists(): shutil.rmtree(classes)
@@ -78,9 +103,12 @@ def native(platform, source, jobs, sdk, ndk, java, simulator):
             *sorted((source / "android-project/app/src/main/java/org/libsdl/app").glob("*.java")))
         run(java / "bin/jar", "cf", jar_root / "SDL3.jar", "-C", classes, ".")
     else:
-        args += ["-DCMAKE_SYSTEM_NAME=iOS", "-DCMAKE_OSX_ARCHITECTURES=arm64", "-DCMAKE_OSX_DEPLOYMENT_TARGET=15.0",
-                 f"-DCMAKE_OSX_SYSROOT={'iphonesimulator' if simulator else 'iphoneos'}", "-DSDL_SHARED=OFF", "-DSDL_STATIC=ON"]
-    run(*args)
+        toolchain = ["-DCMAKE_SYSTEM_NAME=iOS", "-DCMAKE_OSX_ARCHITECTURES=arm64", "-DCMAKE_OSX_DEPLOYMENT_TARGET=15.0",
+                 f"-DCMAKE_OSX_SYSROOT={'iphonesimulator' if simulator else 'iphoneos'}"]
+        args += ["-DSDL_SHARED=OFF", "-DSDL_STATIC=ON"]
+    mobile_shaderc(rid, target, toolchain +
+                   (["-DANDROID_STL=c++_static", "-DCMAKE_SHARED_LINKER_FLAGS=-s"] if platform == "android" else []), jobs)
+    run(*args, *toolchain)
     run("cmake", "--build", target, "-j", jobs)
     project_codec(rid, target, ndk)
     return rid

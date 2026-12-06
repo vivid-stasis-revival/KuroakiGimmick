@@ -8,7 +8,7 @@ namespace KuroakiGimmick.Graphics;
 public sealed partial class NativeGimmickRenderer
 {
     Shader starcrashNoteMix;
-    const string StarcrashMixFragment = """
+    internal const string StarcrashMixFragment = """
         #version 330 core
         in vec2 v_vTexcoord;in vec4 v_vColour;
         uniform sampler2D gm_BaseTexture,normalTexture;

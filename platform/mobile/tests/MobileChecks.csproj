@@ -8,6 +8,7 @@
   <Import Project="../Kuroaki.Mobile.props" />
   <ItemGroup>
     <Compile Include="Checks.cs" />
+    <PackageReference Include="Silk.NET.Shaderc.Native" Version="2.23.0" />
     <PackageReference Include="SDL3-CS.MacOS" Version="3.4.16" />
   </ItemGroup>
 </Project>

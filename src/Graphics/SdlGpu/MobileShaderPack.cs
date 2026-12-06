@@ -7,13 +7,13 @@ namespace KuroakiGimmick.Graphics;
 
 internal static class MobileShaderPack
 {
-    internal static ShaderCompiler.Compiled Load(string source, bool vertex, GpuShaderFormat format)
+    internal static ShaderCompiler.Compiled? LoadIfPresent(string source, bool vertex, GpuShaderFormat format)
     {
         string path = Path.Combine(Paths.Assets, "MobileShaders", SwitchShaderPack.Key(source, vertex) + ".kgms");
 #if KG_MOBILE
         if (!File.Exists(path)) path = Path.Combine(KuroakiGimmick.Native.MobilePlatform.Root, "MobileShaders", SwitchShaderPack.Key(source, vertex) + ".kgms");
 #endif
-        if (!File.Exists(path)) throw new InvalidOperationException("Missing mobile shader " + Path.GetFileName(path) + ". Bake the song's shaders on desktop before importing it.");
+        if (!File.Exists(path)) return null;
         using var input = File.OpenRead(path);
         var compiled = ShaderPack.Read(input, ShaderPackKind.Mobile, source, vertex, (PackedShaderFormat)format);
         return new(compiled.Code, compiled.Entry, compiled.Uniforms, compiled.Samplers, compiled.NativeSource, format);
@@ -36,7 +36,8 @@ internal static class MobileShaderPack
             (Canvas.NoteInstanceVertexSource, true), (Canvas.NoteInstanceFragmentSource, false),
             (SceneRenderer.ProxyGuideVertexSource, true), (SceneRenderer.ProxyGuideFragmentSource, false),
             (CustomGimmickRenderer.FireworkCutoutSource, false), (CustomGimmickRenderer.FireworkCompositeSource, false),
-            (NoteSkin.GreenleftStraightSource, false),
+            (NoteSkin.GreenleftStraightSource, false), (NativeGimmickRenderer.RoomLayerCompositeFragment, false),
+            (NativeGimmickRenderer.StarcrashMixFragment, false),
             (Canvas.BasicFragmentSource, false), (SceneRenderer.CompositeFragmentSource, false),
             (CustomEffects.CombineFragmentSource, false), (CustomEffects.PosterizeFragmentSource, false)
         };

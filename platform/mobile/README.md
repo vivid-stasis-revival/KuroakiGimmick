@@ -27,12 +27,12 @@ Android 和 iOS 都可以从应用内的系统选择器导入 `.sgv`。在 Andro
 预览音频支持 Ogg/Vorbis。MP3/FLAC/M4A 等依赖桌面 FFmpeg 的路径和 MP4 导出未启用。
 LIVE 多窗口改用现有虚拟桌面预览。沿用当前分支的单指编辑与双指手势逻辑；未新增手机专用布局或全部键盘快捷键的虚拟按键。手势仍需平台复验。
 进入后台会暂停播放并停止 GPU 提交；回到前台后手动继续播放。
-公开 CI 包不包含游戏素材，首次启动请安装独立资源包，见 `INSTALL-ASSETS.md` / `docs/EXTERNAL_ASSETS.md`。随包仅包含公共内置 shader。自定义歌曲新增 shader 时，先在桌面 bake 对应平台的缓存，再和歌曲一起打包导入。
+公开 CI 包不包含游戏素材，首次启动请安装独立资源包，见 `INSTALL-ASSETS.md` / `docs/EXTERNAL_ASSETS.md`。随包仅包含公共内置 shader。缺少预烘焙阶段时，应用直接编译 GLSL，无需回桌面处理。
 实机的音频、性能、长谱面内存以及各厂商 Vulkan 驱动仍需测试；模拟器结果不等于实机结果。
 
 ## 构建
 
-在仓库根目录执行。需要 Mac、Xcode 26.2、Python 3.12+、CMake、Ninja、Java 21、Android SDK 36、NDK 29.0.14206865，以及用于 shader baker 的 .NET 9 runtime。
+在仓库根目录执行。需要 Mac、Xcode 26.2、Python 3.12+、CMake、Ninja、Java 21、Android SDK 36、NDK 29.0.14206865，以及用于 shader baker 的 .NET 10 SDK。
 本项目使用 SDL 3.4.18 官方源码，下载时核对 SHA-256。只为 iOS 模拟器修正 GPU family 检查，补丁保存在 `patches/SDL3-ios-simulator-metal.patch`；真机仍使用原检查。
 
 ```bash
@@ -53,16 +53,12 @@ python3 platform/mobile/build.py ios --simulator --output dist/KG-Mobile-simulat
 
 ## 自定义 shader
 
-```bash
-dotnet dist/mobile-baker/KuroakiGimmick.dll --bake-mobile-shaders portable /path/to/Song/KenomaShaders /path/to/Song
-dotnet dist/mobile-baker/KuroakiGimmick.dll --bake-mobile-shaders portable /path/to/Song/KenomaShaders /path/to/Song
-```
-
-导入会挑选本平台的 `.kgms` 放入可写缓存。缓存校验格式、原始 shader 源码、uniform/sampler 布局和 payload；缺失或过期缓存报错，手机不调用桌面 shaderc/SPIRV-Cross。
+直接导入包含 GLSL 源码的歌曲。Android 用随包的 shaderc 编译为 SPIR-V；iOS 用静态链接的 shaderc 编译，再由 SDL_shadercross 转成 Metal 着色器。首次使用需要编译，同一进程内相同源码、阶段与格式会复用结果。预烘焙包仍可用于缩短启动时间；无效 GLSL 会报告编译错误。
 
 ## 验证
 
 ```bash
+dotnet run --project platform/mobile/tests/MobileChecks.csproj -c Release -r osx-arm64 -p:KuroakiExternalAssets=true -- --shader-fallback
 dotnet run --project platform/mobile/tests/MobileChecks.csproj -c Release -p:KuroakiExternalAssets=true -- "$PWD/dist/mobile-assets" "$PWD/Assets"
 ```
 

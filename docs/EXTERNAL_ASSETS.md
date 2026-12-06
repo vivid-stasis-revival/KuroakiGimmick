@@ -10,7 +10,7 @@ Desktop CI Release archives (Windows x64, macOS ARM64, Linux x64) include a chec
 - Android: on first launch choose your Android resource ZIP using the system file picker. The app validates and installs it to its private `Documents/Assets` directory. Existing resources are preserved under `Assets-previous-*` when replaced. Cancelling closes the initial setup. No storage-wide permission is required.
 - iOS / iPadOS: the IPA is unsigned and requires the user's signing/installation method. Before creating the editor, the app opens the system Files picker. Select the iOS resource ZIP (containing `Assets/KenomaShaders`); the app copies and installs it in its Documents directory. Cancel exits startup. The app also exposes Documents via Finder file sharing.
 
-Desktop, Android and iOS share one portable `Assets/KenomaShaders` pack. The stages are SPIR-V; the runtime converts them to MSL/DXIL for the active backend. `MobileShaders` and `SwitchShaders` are legacy paths and are no longer generated. Shader caches are tied to shader source; regenerate after shader changes. Custom songs may need their shaders baked as well.
+Desktop, Android and iOS share one portable `Assets/KenomaShaders` pack. The stages are SPIR-V; the runtime converts them to MSL/DXIL for the active backend. `MobileShaders` and `SwitchShaders` are legacy paths and are no longer generated. Shader caches are tied to shader source; regenerate after shader changes. Android and iOS compile missing stages from GLSL on-device. Baking is optional for custom songs.
 
 ## Definition compatibility
 

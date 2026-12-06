@@ -15,6 +15,7 @@ public sealed partial class NativeGimmickRenderer : IDisposable
     private readonly Target background;
     private readonly Target filtered;
     private readonly Target mask;
+    internal const string RoomLayerCompositeFragment = "#version 330 core\nin vec2 v_vTexcoord;in vec4 v_vColour;uniform sampler2D gm_BaseTexture;out vec4 fragColor;void main(){vec4 c=texture(gm_BaseTexture,v_vTexcoord);if(c.a>0.)c.rgb/=c.a;fragColor=c*v_vColour;}";
     private readonly Shader roomLayerComposite;
     private NativeGimmickProfile? current;
     private GimmickDrawScheduler? scheduler;
@@ -41,8 +42,7 @@ public sealed partial class NativeGimmickRenderer : IDisposable
         background = new(canvas.Gpu, 320, 180);
         filtered = new(canvas.Gpu, 320, 180);
         mask = new(canvas.Gpu, 320, 180);
-        roomLayerComposite = new(canvas.Gpu, Canvas.VertexSource,
-            "#version 330 core\nin vec2 v_vTexcoord;in vec4 v_vColour;uniform sampler2D gm_BaseTexture;out vec4 fragColor;void main(){vec4 c=texture(gm_BaseTexture,v_vTexcoord);if(c.a>0.)c.rgb/=c.a;fragColor=c*v_vColour;}");
+        roomLayerComposite = new(canvas.Gpu, Canvas.VertexSource, RoomLayerCompositeFragment);
         starcrashNoteMix = new(canvas.Gpu, Canvas.VertexSource, StarcrashMixFragment);
     }
 

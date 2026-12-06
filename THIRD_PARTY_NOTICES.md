@@ -7,7 +7,7 @@
 |---|---|---|
 | .NET | Target .NET 8; historical input records Runtime 8.0.30 / SDK 8.0.424; preview.7 not compiled here | MIT; bundled runtime includes LICENSE.txt and ThirdPartyNotices.txt |
 | SDL3 native packages | SDL3-CS 3.4.16 | zlib SDL; MIT package wrapper; notices under ThirdParty |
-| Shaderc native | Silk.NET.Shaderc.Native 2.23.0 | Apache-2.0; shaderc, glslang, SPIRV-Tools and SPIRV-Headers notices under ThirdParty |
+| Shaderc native | Silk.NET.Shaderc.Native 2.23.0 (desktop); shaderc-sys 0.10.1 bundled sources (Android/iOS) | Apache-2.0; shaderc, glslang, SPIRV-Tools and SPIRV-Headers notices under ThirdParty |
 | SPIRV-Cross native | Silk.NET.SPIRV.Cross.Native 2.23.0 | Apache-2.0 / MIT; included license |
 | Silk.NET native packaging | 2.23.0 | MIT; included license |
 | Symphonia | 0.5.4 facade; enabled 0.5.x codec/container components resolved by Cargo | MPL-2.0; original Rust source is unmodified; source and license references in ThirdParty/Symphonia-NOTICE.txt |

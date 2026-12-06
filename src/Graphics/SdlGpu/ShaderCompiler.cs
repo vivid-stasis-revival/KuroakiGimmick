@@ -56,10 +56,19 @@ internal static unsafe partial class ShaderCompiler
         }
 
 #if KG_MOBILE
-        var packed = MobileShaderPack.Load(source, vertex, format);
-        cache[key] = packed;
-        return packed;
-#elif KG_SWITCH
+        if (format is not (GpuShaderFormat.SpirV or GpuShaderFormat.Msl))
+            throw new PlatformNotSupportedException($"Unsupported mobile shader format: {format}");
+        try
+        {
+            if (MobileShaderPack.LoadIfPresent(source, vertex, format) is { } packed)
+                return cache[key] = packed;
+        }
+        catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException)
+        {
+            Console.Error.WriteLine($"Ignoring invalid legacy mobile shader: {ex.Message}");
+        }
+#endif
+#if KG_SWITCH
         if (format != GpuShaderFormat.SpirV)
             throw new PlatformNotSupportedException("Switch requires SPIR-V.");
         var packed = SwitchShaderPack.Load(source, vertex);

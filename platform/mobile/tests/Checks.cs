@@ -25,7 +25,7 @@ internal static class Checks
         }
         throw new Exception(message);
     }
-    static void CheckResourcePack(string resources, string baked, string root)
+    static void CheckResourcePack(string resources, string root)
     {
         string input = Path.Combine(root, "pack-input", "Assets");
         foreach (string name in new[] { "Brand", "Notes", "NoteSkinFull" })
@@ -39,15 +39,7 @@ internal static class Checks
                 File.Copy(file, target);
             }
         }
-        string shaders = Path.Combine(input, "MobileShaders");
-        Directory.CreateDirectory(shaders);
-        Assert(!MobileAssetPack.Ready(input), "Empty shader directory accepted.");
-        foreach (string file in Directory.EnumerateFiles(Path.Combine(baked, "ios", "MobileShaders"), "*.kgms"))
-            File.Copy(file, Path.Combine(shaders, Path.GetFileName(file)));
-        Assert(!MobileAssetPack.Ready(input), "iOS resource pack accepted on Android host check.");
-        foreach (string file in Directory.EnumerateFiles(Path.Combine(baked, "android", "MobileShaders"), "*.kgms"))
-            File.Copy(file, Path.Combine(shaders, Path.GetFileName(file)), true);
-        Assert(MobileAssetPack.Ready(input), "Valid Android resource pack rejected.");
+        Assert(MobileAssetPack.Ready(input), "Resource pack without baked shaders rejected.");
         string zip = Path.Combine(root, "resource-pack.zip");
         ZipFile.CreateFromDirectory(Path.GetDirectoryName(input)!, zip);
         string destination = Path.Combine(root, "install");
@@ -66,7 +58,7 @@ internal static class Checks
             Assert(MobileAssetPack.Ready(installed), "Failed import damaged working resources.");
             Assert(Directory.GetDirectories(destination, "AssetImport-*").Length == 0, "Failed import left staging directories.");
         }
-        Console.WriteLine("Resource ZIP checks passed: valid install, empty/wrong-platform rejection, backup preservation, traversal and staging cleanup.");
+        Console.WriteLine("Resource ZIP checks passed: pack-free install, backup preservation, traversal and staging cleanup.");
     }
     /// <summary>冷启动前收到的工程、执行中的复制、失败及后续打开请求保持原顺序。</summary>
     static void CheckSharedProjects()
@@ -97,10 +89,28 @@ internal static class Checks
             Assert(!KuroakiGimmick.Core.ChartLoadLimits.Unlimited, "Mobile honored a desktop-only unlimited setting.");
             KuroakiGimmick.Core.OptimizationEngineSettings.Apply(new());
             Assert(!typeof(Checks).Assembly.GetManifestResourceNames().Any(n => n.Contains("Assets.Gimmicks") || n.EndsWith("VsmReference.json") || n.EndsWith("JacketCatalog.json")), "Private resources were embedded in external-assets build.");
-            if (args.Length > 1) CheckResourcePack(args[1], args[0], root);
+            if (args.Length > 1) CheckResourcePack(args[1], root);
             string assets = Path.Combine(root, "Assets");
             Directory.CreateDirectory(assets);
             MobilePlatform.Configure(root, assets, (_, _, _, complete) => complete([]));
+            if (args.SequenceEqual(["--shader-fallback"]))
+            {
+                const string fragment = "uniform vec4 tint; out vec4 fragColor; void main(){fragColor=tint;}";
+                foreach (var format in new[] { GpuShaderFormat.SpirV, GpuShaderFormat.Msl })
+                {
+                    foreach (var src in new[] { NativeGimmickRenderer.RoomLayerCompositeFragment, NativeGimmickRenderer.StarcrashMixFragment })
+                        Assert(ShaderCompiler.Compile(src, false, format).Samplers.Length > 0, "Startup stage lost samplers.");
+                    var shader = ShaderCompiler.Compile(fragment, false, format);
+                    Assert(shader.Uniforms.Single().Name == "tint", "Fallback lost uniform layout.");
+                    Assert(format == GpuShaderFormat.SpirV ? BitConverter.ToUInt32(shader.Code) == 0x07230203 :
+                        shader.Code[^1] == 0 && System.Text.Encoding.UTF8.GetString(shader.Code).Contains(shader.Entry),
+                        "Wrong shader payload.");
+                    Assert(ReferenceEquals(shader, ShaderCompiler.Compile(fragment, false, format)), "Fallback cache missed.");
+                }
+                Reject(() => ShaderCompiler.Compile("not GLSL", false, GpuShaderFormat.SpirV), "Invalid GLSL accepted.");
+                Console.WriteLine("No-pack mobile shader fallback passed (SPIR-V and MSL).");
+                return 0;
+            }
             Assert(MobilePlatform.SavePath("test.vsm", "chart") == Path.Combine(root, "Exports", "chart.vsm"), "Default extension or save directory changed.");
             foreach (string invalid in new[] { "../escape.json", "../..", "/tmp/escape", "a\\b.json", ".", "..", "" })
                 Reject(() => MobilePlatform.SavePath(null, invalid), "Save path escaped the sandbox.");
@@ -142,12 +152,12 @@ internal static class Checks
                     var format = (GpuShaderFormat)reader.ReadUInt32();
                     bool vertex = reader.ReadBoolean();
                     string source = reader.ReadString();
-                    var compiled = MobileShaderPack.Load(source, vertex, format);
+                    var compiled = MobileShaderPack.LoadIfPresent(source, vertex, format) ?? throw new Exception("Pack not found.");
                     Assert(compiled.Code.Length > 0 && compiled.Entry.Length > 0, "Empty shader payload.");
                     Assert(compiled.Uniforms.Select((u, i) => u.Offset == i * 16).All(x => x), "Uniform ABI changed.");
-                    Reject(() => MobileShaderPack.Load(source, vertex, format == GpuShaderFormat.Msl ? GpuShaderFormat.SpirV : GpuShaderFormat.Msl), "Cross-platform shader accepted.");
+                    Reject(() => MobileShaderPack.LoadIfPresent(source, vertex, format == GpuShaderFormat.Msl ? GpuShaderFormat.SpirV : GpuShaderFormat.Msl), "Cross-platform shader accepted.");
                     File.AppendAllText(copy, "trailing data");
-                    Reject(() => MobileShaderPack.Load(source, vertex, format), "Trailing shader corruption accepted.");
+                    Reject(() => MobileShaderPack.LoadIfPresent(source, vertex, format), "Trailing shader corruption accepted.");
                     checkedPacks++;
                 }
             }

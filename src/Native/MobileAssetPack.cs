@@ -14,16 +14,7 @@ internal static class MobileAssetPack
         try
         {
             _ = NoteSkinProfile.Load(directory);
-            string portable = Path.Combine(directory,"KenomaShaders");
-            if (Directory.Exists(portable) && Directory.EnumerateFiles(portable,"*.ksp").Any()) return true;
-            string shaders = Path.Combine(directory, "MobileShaders");
-            if (!Directory.Exists(shaders)) return false;
-            uint format = OperatingSystem.IsIOS() ? (uint)Sdl.GpuShaderFormat.Msl : (uint)Sdl.GpuShaderFormat.SpirV;
-            return Directory.EnumerateFiles(shaders, "*.kgms").Any(file =>
-            {
-                using var reader = new BinaryReader(File.OpenRead(file));
-                return reader.BaseStream.Length >= 12 && reader.ReadInt32() == 0x48534D4B && reader.ReadInt32() == 1 && reader.ReadUInt32() == format;
-            });
+            return true; // Shader packs accelerate startup but are not required.
         }
         catch (Exception e) when (e is IOException or InvalidOperationException or System.Text.Json.JsonException) { return false; }
     }
@@ -46,8 +37,6 @@ internal static class MobileAssetPack
             archive.ExtractToDirectory(staging);
             string assets = Directory.Exists(Path.Combine(staging, "Assets")) ? Path.Combine(staging, "Assets") : staging;
             if (!Ready(assets)) throw new InvalidDataException("ZIP must contain Assets/Brand and a complete note skin.");
-            if (!Directory.Exists(Path.Combine(assets, "MobileShaders")) && !Directory.Exists(Path.Combine(assets,"KenomaShaders")))
-                throw new InvalidDataException("Use a resource pack prepared with Assets/KenomaShaders.");
             // 保留已有的不完整或用户自行创建的目录，以免丢失其中的文件。
             string backup = destination + "-previous-" + Guid.NewGuid().ToString("N");
             bool hadPrevious = Directory.Exists(destination);
