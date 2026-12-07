@@ -371,14 +371,17 @@ public sealed partial class SceneRenderer : IDisposable
         else if (!postAfterApplicationProxy && session.NativeGimmick.Data is { } nativeDefinition
             && (nativeDefinition.PostModes.Count > 0 || nativeDefinition.PostPasses.Count > 0))
         {
-            if (commonPost)
+            if (commonPost && unfilteredNativeProxy)
             {
-                customEffects.Render(output, scene.Texture, session, time, (postOutput, input) =>
-                {
-                    if (unfilteredNativeProxy) CaptureNativeProxySource(input);
-                    nativeGimmick.RenderPost(postOutput, input, session, time);
-                });
+                // This proxy taps the completed common room image, not the native object shader.
+                // Quantize once before the fork, then feed the same snapshot to both consumers.
+                var snapshot = NativeProxySourceTarget(scene.Texture);
+                customEffects.Render(snapshot, scene.Texture, session, time, (target, input) => canvas.Pass(target, input, canvas.Basic));
+                nativeGimmick.RenderPost(output, snapshot.Texture, session, time);
             }
+            else if (commonPost)
+                customEffects.Render(output, scene.Texture, session, time,
+                    (target, input) => nativeGimmick.RenderPost(target, input, session, time));
             else
             {
                 if (unfilteredNativeProxy) CaptureNativeProxySource(scene.Texture);
@@ -388,11 +391,10 @@ public sealed partial class SceneRenderer : IDisposable
         else if (commonPost)
         {
             if (session.NativeGimmick.Data != null && session.Chart.ObjectName is not ("obj_base_gimmick" or "obj_custom_gimmick"))
-                customEffects.Render(output, scene.Texture, session, time, (target, input) =>
-                {
-                    if (unfilteredNativeProxy) CaptureNativeProxySource(input);
-                    canvas.Pass(target, input, canvas.Basic);
-                });
+            {
+                customEffects.Render(output, scene.Texture, session, time, (target, input) => canvas.Pass(target, input, canvas.Basic));
+                if (unfilteredNativeProxy) CaptureNativeProxySource(output.Texture);
+            }
             else customEffects.Render(output, scene.Texture, session, time);
         }
         else

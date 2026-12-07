@@ -7,7 +7,7 @@ namespace KuroakiGimmick.Graphics;
 public sealed partial class SceneRenderer
 {
     Target? nativeProxySource;
-    void CaptureNativeProxySource(Texture input)
+    Target NativeProxySourceTarget(Texture input)
     {
         nativeProxySource ??= new(canvas.Gpu, input.Width, input.Height);
         if (nativeProxySource.Texture.Width != input.Width || nativeProxySource.Texture.Height != input.Height)
@@ -15,8 +15,9 @@ public sealed partial class SceneRenderer
             canvas.Flush();
             nativeProxySource.Resize(input.Width, input.Height);
         }
-        canvas.Pass(nativeProxySource, input, canvas.Basic);
+        return nativeProxySource;
     }
+    void CaptureNativeProxySource(Texture input) => canvas.Pass(NativeProxySourceTarget(input), input, canvas.Basic);
     /// <summary>位于房间 FX 前方的普通 Draw 覆盖层仍在 application surface 内。基础 Draw GUI 采样整张 surface，歌词等原版 GUI 覆盖层随后绘制。</summary>
     void DrawNativeAfterEffects(Session session, double time, bool notes, Target output, bool applicationProxy, bool nativePost)
     {

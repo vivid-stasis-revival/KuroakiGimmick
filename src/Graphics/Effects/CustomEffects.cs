@@ -1,6 +1,7 @@
 // 管理房间滤镜、背景和后处理链所用的 shader 与中间目标。
 
 using KuroakiGimmick.Core;
+using KenomaGMK.Runtime.Effects;
 
 namespace KuroakiGimmick.Graphics;
 
@@ -401,13 +402,13 @@ public sealed class CustomEffects : IDisposable
 
     /// <summary>
     /// 公共后处理链。房间 profile 没提供对应图层时，才用内置的 underwater/posterize/FX_red/FX_hue 兜底。
-    /// finalPass 非空时由调用方接管最后一遍，本方法不再绘制 main。
+    /// finalPass 替代 main；CGMK 公共与回退量化位于场景 shader 后，原生房间按深度量化。
     /// </summary>
     /// <param name="output">接收绘制结果的目标。</param>
     /// <param name="input">作为输入画面的纹理。</param>
     /// <param name="session">提供谱面、时间轴及已加载资源的会话。</param>
     /// <param name="time">采样时刻，单位为秒。</param>
-    /// <param name="finalPass">是否为最终合成阶段。</param>
+    /// <param name="finalPass">可选的场景 shader 替代回调，不包含后续 GUI。</param>
     public void Render(Target output, Texture input, Session session, double time, Action<Target, Texture>? finalPass = null)
     {
         Prepare(session);
@@ -440,11 +441,12 @@ public sealed class CustomEffects : IDisposable
             });
             input = distorted.Texture;
         }
-        if (session.Fx.Find("FX_posterize") == null && M("fx_posterize_vis") != 0)
-        {
-            canvas.Pass(quantized, input, posterize, s => s.Float("levels", M("fx_posterize")));
-            input = quantized.Texture;
-        }
+        var roomPoster = session.Fx.Find(CommonPostOrder.PosterizeLayer);
+        bool custom = session.Chart.ObjectName == "obj_custom_gimmick";
+        bool Active(GameFxProfile.Layer l) => RoomFxState.IsForegroundActive(l, custom,
+            session.NonBaseFxEnabled, session.NativeGimmick.UseNativeColorControls, M);
+        var placement = CommonPostOrder.ResolvePosterize(custom, roomPoster == null ? null : roomPoster.Depth < 0 && Active(roomPoster),
+            roomPoster == null ? M("fx_posterize_vis") : 0);
         // ping-pong 的核心：输出永远取当前输入之外的那一块。Canvas.Pass 不允许一遍里同时读写同一张纹理，
         // 把 fxA/fxB 并成一个目标就会踩这条禁令。
         Target Next() => input == fxA.Texture ? fxB : fxA;
@@ -472,13 +474,11 @@ public sealed class CustomEffects : IDisposable
             {
                 continue;
             }
-            bool custom = session.Chart.ObjectName == "obj_custom_gimmick";
-            bool active = RoomFxState.IsForegroundActive(layer, custom, session.NonBaseFxEnabled, session.NativeGimmick.UseNativeColorControls, M);
             if (!tintDrawn && layer.Depth < -2400)
             {
                 Tint();
             }
-            if (!active)
+            if (layer == roomPoster ? placement != CommonPostOrder.PosterizePass.AtRoomDepth : !Active(layer))
             {
                 continue;
             }
@@ -524,11 +524,21 @@ public sealed class CustomEffects : IDisposable
         {
             Tint();
         }
-        if (finalPass != null)
-        {
-            finalPass(output, input);
-            return;
-        }
+        // The scene shader (or native replacement) may blend colours again. Finish it first.
+        // quantized is private, resized with this chain, and never a room ping-pong input.
+        var shaderTarget = placement is CommonPostOrder.PosterizePass.AfterShaderRoom or CommonPostOrder.PosterizePass.AfterShaderFallback
+            ? quantized : output;
+        if (finalPass != null) finalPass(shaderTarget, input);
+        else RunMain(shaderTarget, input, time, M);
+
+        if (placement == CommonPostOrder.PosterizePass.AfterShaderRoom)
+            RunLayer(output, quantized.Texture, roomPoster!, session, time);
+        else if (placement == CommonPostOrder.PosterizePass.AfterShaderFallback)
+            canvas.Pass(output, quantized.Texture, posterize, s => s.Float("levels", M("fx_posterize")));
+    }
+
+    void RunMain(Target output, Texture input, double time, Func<string, double> M)
+    {
         Bind(noise, 1);
         canvas.Pass(output, input, main, s =>
         {
