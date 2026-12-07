@@ -6,6 +6,7 @@ public sealed partial class EditorDocument
     bool packageResourceChanged, privateMpf;
     internal void MarkPackageResourceChanged()
     {
+        packageResourceRevision++;
         packageResourceChanged = true;
         QueueRecovery();
     }

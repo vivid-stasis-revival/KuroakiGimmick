@@ -172,7 +172,7 @@ public sealed partial class Viewer
                 preferences.UnlimitedChartSize = false;
                 preferences.AlwaysFollow = false;
                 preferences.ExtremeProjectCompression = false;
-                preferences.UseLegacyProject = false;
+                preferences.UseLegacyProject = true;
                 preferences.OverwriteExports = false;
                 preferences.VideoRenderWorkers = ExportOptions.MaxRenderWorkers;
                 preferences.StackLimit = true;

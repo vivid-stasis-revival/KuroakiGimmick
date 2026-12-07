@@ -231,7 +231,17 @@ internal static class ProjectPackageTar
     }
 
     /// <summary>验证 TAR 校验和、长度、类型、路径及尾部。root 为空时只做验证，不创建文件。</summary>
-    internal static void Read(Stream tar, string? root, CancellationToken token, Action<long>? progress = null)
+    internal static void Read(Stream tar, string? root, CancellationToken token, Action<long>? progress = null) =>
+        ReadCore(tar, root, token, progress, null);
+
+    // A preview may stop after the requested metadata. Extraction and integrity verification
+    // always use Read(), which consumes the complete archive and validates its trailer.
+    internal static void ReadMetadata(Stream tar, CancellationToken token, Func<string, long, bool> select,
+        Func<string, byte[], bool> accept) =>
+        ReadCore(tar, null, token, null, (name, size) => select(name, size) ? bytes => accept(name, bytes) : null);
+
+    static void ReadCore(Stream tar, string? root, CancellationToken token, Action<long>? progress,
+        Func<string, long, Func<byte[], bool>?>? metadata)
     {
         var header = new byte[Block];
         var buffer = new byte[128 * 1024];
@@ -307,6 +317,8 @@ internal static class ProjectPackageTar
                 string? output = root == null ? null : Path.Combine(root, name);
                 if (output != null) Directory.CreateDirectory(directory ? output : Path.GetDirectoryName(output)!);
                 using var file = output == null || directory ? null : new FileStream(output, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                var accept = directory ? null : metadata?.Invoke(name, size);
+                using var selected = accept == null ? null : new MemoryStream(checked((int)size));
                 long left = size;
                 while (left > 0)
                 {
@@ -314,9 +326,11 @@ internal static class ProjectPackageTar
                     int count = (int)Math.Min(left, buffer.Length);
                     tar.ReadExactly(buffer, 0, count);
                     file?.Write(buffer, 0, count);
+                    selected?.Write(buffer, 0, count);
                     left -= count;
                     progress?.Invoke(total - left);
                 }
+                if (selected != null && accept!(selected.GetBuffer())) return;
             }
             int pad = Padding(size);
             tar.ReadExactly(buffer, 0, pad);

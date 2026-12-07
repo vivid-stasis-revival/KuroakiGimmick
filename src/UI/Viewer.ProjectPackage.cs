@@ -10,11 +10,14 @@ namespace KuroakiGimmick.UI;
 public sealed partial class Viewer
 {
     Task<Session>? packageSave;
+    EditorDocument? packageOwner, packageWriter;
+    string? packageSettingsAtStart;
     CancellationTokenSource? packageCancellation;
+    bool exportingPackage;
     Action? packageSaved;
     Action? packageRetry;
     readonly object packageProgressLock = new();
-    (string Stage, double Fraction) packageProgress;
+    int packagePercent;
     Rect cancelPackageButton;
 
     /// <summary>只把已提交的 V2 容器作为可直接覆盖的工程。</summary>
@@ -34,7 +37,7 @@ public sealed partial class Viewer
     /// <summary>首次保存与 V1 迁移均选取新包的位置。</summary>
     void SaveEditor(bool saveAs = false, Action? after = null)
     {
-        if (Busy || Current.IsEmpty || ImageGestureActive) return;
+        if (packageSave != null || Busy || Current.IsEmpty || ImageGestureActive) return;
         string? currentPath = editor?.SavedProjectPath ?? Current.ProjectPath;
         bool legacy = preferences.UseLegacyProject;
         if (!saveAs && currentPath != null && (legacy ? currentPath.EndsWith(".sgv.json", StringComparison.OrdinalIgnoreCase) : IsPackage(currentPath)))
@@ -58,9 +61,9 @@ public sealed partial class Viewer
     }
 
     /// <summary>冻结当前文档并在工作线程收集、压缩和验证，窗口线程继续绘制取消按钮。</summary>
-    void SaveEditorAt(string path, Action? after = null, bool resolveImageNameConflicts = false)
+    void SaveEditorAt(string path, Action? after = null, bool resolveImageNameConflicts = false, bool exportPack = false)
     {
-        if (Busy || Current.IsEmpty) return;
+        if (packageSave != null || Busy || Current.IsEmpty) return;
         if (drawingWorkspaceFrame)
         {
             // 即时模式的当前帧仍在枚举编辑数据。下一次 Update 再交给工作线程。
@@ -69,45 +72,82 @@ public sealed partial class Viewer
             actions.Enqueue(() =>
             {
                 if (ReferenceEquals(editor, owner) && ReferenceEquals(Current, source))
-                    SaveEditorAt(path, after, resolveImageNameConflicts);
+                    SaveEditorAt(path, after, resolveImageNameConflicts, exportPack);
             });
             return;
         }
-        bool legacy = preferences.UseLegacyProject;
-        path = SaveName(path, legacy);
+        bool legacy = !exportPack && preferences.UseLegacyProject;
+        path = Path.GetFullPath(SaveName(path, legacy));
+        if (exportPack && (string.Equals(path, editor?.SavedProjectPath, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(path, Current.ProjectPath, StringComparison.OrdinalIgnoreCase)))
+        {
+            message = L.Get("Choose an export path different from the open project.");
+            return;
+        }
+        bool overwriteExport = preferences.OverwriteExports;
         var session = Current;
-        var document = editor;
+        EditorDocument document;
         var settings = Current.Project.Copy();
         settings.Notes = notes;
         settings.PostProcessing = effects;
         bool extreme = preferences.ExtremeProjectCompression;
+        EditorDocument writer;
+        try
+        {
+            document = editor ??= new EditorDocument(session, enableCrashRecovery: true);
+            writer = document.ForkForSave(freezeMpf: !legacy);
+        }
+        catch (Exception ex) { message = L.Get("Save failed: ") + ex.Message; return; }
+        exportingPackage = exportPack;
+        packageOwner = document;
+        packageWriter = writer;
+        packageSettingsAtStart = AppJson.Serialize(Current.Project, ViewerProject.Json);
         packageCancellation = legacy ? null : new();
         var token = packageCancellation?.Token ?? default;
-        transport.SetPlaying(false);
-        click = held = false;
         packageSaved = after;
-        packageRetry = resolveImageNameConflicts ? null : () => SaveEditorAt(path, after, true);
+        packageRetry = resolveImageNameConflicts ? null : () => SaveEditorAt(path, after, true, exportPack);
+        cancelPackageButton = default;
         ReportPackageProgress("Collect", 0);
         packageSave = Task.Run(() =>
         {
-            var source = document ?? new EditorDocument(session);
-            if (legacy) return Session.Load(source.SaveLegacyCopy(path, resolveImageNameConflicts, settings));
-            return source.SavePackage(path, extreme, ReportPackageProgress, token, resolveImageNameConflicts, settings);
+            try
+            {
+                if (legacy) return Session.Load(writer.SaveLegacyCopy(path, resolveImageNameConflicts, settings));
+                if (exportPack) writer.PreparePackExportDestination(path, overwriteExport, token);
+                var packed = writer.SavePackage(path, extreme, ReportPackageProgress, token, resolveImageNameConflicts, settings);
+                if (exportPack) ProjectWorkspace.RemoveUnopened(Path.GetDirectoryName(packed.Project.PackageDirectory!)!);
+                return packed;
+            }
+            finally { writer.ReleaseSaveFiles(); }
         });
     }
 
     /// <summary>每帧只读取最新进度，避免为每个压缩缓冲区向 SDL 队列投递消息。</summary>
     void ReportPackageProgress(string stage, double fraction)
     {
-        lock (packageProgressLock) packageProgress = (stage, Math.Clamp(fraction, 0, 1));
+        // Collect and archive have separate budgets; do not show completion before commit.
+        fraction = Math.Clamp(fraction, 0, 1);
+        int percent = stage switch
+        {
+            "Collect" => (int)(10 * fraction),
+            "Compress" or "Verify" => 10 + (int)(89 * fraction),
+            "Commit" => 99,
+            _ => 0
+        };
+        lock (packageProgressLock) packagePercent = percent;
     }
 
     /// <summary>安全提交后才重绑播放会话并更新最近工程。编辑器继续持有自己的撤销历史。</summary>
     void UpdatePackageSave()
     {
         if (packageSave is not { IsCompleted: true } task) return;
+        bool exportPack = exportingPackage;
+        exportingPackage = false;
         var after = packageSaved;
         var retry = packageRetry;
+        var owner = packageOwner!;
+        var writer = packageWriter!;
+        packageOwner = packageWriter = null;
         packageSave = null;
         packageSaved = packageRetry = null;
         packageCancellation?.Dispose();
@@ -115,29 +155,40 @@ public sealed partial class Viewer
         try
         {
             var saved = task.GetAwaiter().GetResult();
-            double position = transport.Position;
-            // 已在运行的预览构建仍持有老工作目录，完成后只能回收，不可覆盖新会话。
-            if (editorBuild != null) retiredImageReaders.Add(editorBuild);
-            editorBuild = null;
-            compilingDocument = null;
-            UseSession(saved);
-            transport.Seek(position);
-            renderedRevision = editor?.Revision ?? -1;
-            renderedResourceRevision = editorResourceRevision;
-            layoutRevision = -1;
-            windowTimelineConfig = null;
+            if (exportPack)
+            {
+                message = L.Get("Export complete: ") + saved.ProjectPath;
+                return; // A distribution copy is not the active document or its clean baseline.
+            }
             RememberRecentSource(saved.ProjectPath);
+            if (!ReferenceEquals(editor, owner)) return;
+            bool sameSettings = packageSettingsAtStart == AppJson.Serialize(Current.Project, ViewerProject.Json);
+            bool rebound = owner.AcceptBackgroundSave(writer, sameSettings && !ImageGestureActive &&
+                editDrag == null && workflow != "source" && !InlineActive);
+            if (rebound)
+            {
+                if (editorBuild != null) retiredImageReaders.Add(editorBuild);
+                editorBuild = null;
+                compilingDocument = null;
+                // Do not reload the transport, pause playback, reset selection, or move the playhead.
+                Current = saved;
+                renderedRevision = owner.Revision;
+                renderedResourceRevision = editorResourceRevision;
+                layoutRevision = -1;
+                windowTimelineConfig = null;
+            }
+            else Current.BindPublishedPath(saved.ProjectPath!);
             // 对象名可通过本机共享目录解析到用户覆盖的定义；在保存反馈中标出这项安装依赖。
             message = saved.NativeGimmick.DefinitionSource == "shared"
                 ? L.Get("Playback uses the installed object definition and its resources: ") + saved.NativeGimmick.Manifest
                 : L.Get("Project saved: ") + saved.ProjectPath;
-            after?.Invoke();
+            if (rebound && !owner.Dirty) after?.Invoke();
         }
         catch (OperationCanceledException)
         {
             message = L.Get("Project save cancelled.");
         }
-        catch (ImageSaveConflictException ex) when (retry != null)
+        catch (ImageSaveConflictException ex) when (retry != null && ReferenceEquals(owner, editor))
         {
             imageSaveConflict = (ex.FileName, retry);
             workflowError = "";
@@ -154,55 +205,41 @@ public sealed partial class Viewer
         }
     }
 
-    /// <summary>保存期间只接受取消请求，阻止拖放、快捷键和独立停靠窗口改变正在收集的文档。</summary>
-    void HandlePackageSaveInput(Sdl.Event e)
+    // Only the small cancel control consumes pointer input; normal keyboard shortcuts,
+    // including Escape in a source draft or an active drag, still belong to the editor.
+    bool HandlePackageSaveInput(Sdl.Event e)
     {
-        if (e.Type == 0x100 || (e.WindowID == ActiveUiWindowId && e.Type == Sdl.WindowCloseRequested) ||
-            (e.Type == 0x300 && e.Scan == 41))
-        {
-            packageCancellation?.Cancel();
-            return;
-        }
+        if (packageCancellation == null || UiBlockingOverlayVisible) return false;
         if (e.Type == Sdl.FingerDown && (e.FingerWindowID == 0 || e.FingerWindowID == ActiveUiWindowId))
         {
             var touch = ReadTouchContact(e).Ui;
-            if (cancelPackageButton.Contains(touch.X, touch.Y)) packageCancellation?.Cancel();
+            if (!cancelPackageButton.Contains(touch.X, touch.Y)) return false;
         }
-        if (e.Type == 0x401 && e.Button == 1 && (e.WindowID == 0 || e.WindowID == ActiveUiWindowId))
+        else if (e.Type == 0x401 && e.Button == 1 && (e.WindowID == 0 || e.WindowID == ActiveUiWindowId))
         {
             var point = LogicalInput(e);
-            if (cancelPackageButton.Contains(point.X, point.Y)) packageCancellation?.Cancel();
+            if (!cancelPackageButton.Contains(point.X, point.Y)) return false;
         }
+        else return false;
+        packageCancellation.Cancel();
+        return true;
     }
 
-    /// <summary>使用上一帧为背景，在活动任务返回之前不再读取编辑器的可变数据。</summary>
-    void DrawPackageSave(int w, int h, int pw, int ph)
+    void DrawPackageSaveStatus(float x, float y, float width)
     {
-        Canvas.Begin(null, pw, ph, w, h, bg);
-        Canvas.Quad(UiTarget.Texture, new(0, 0, w, h), Color.White);
-        Canvas.Fill(new(0, 0, w, h), Color.Hex(0, .82f));
-        float width = Math.Min(490, w - 24);
-        var card = new Rect((w - width) / 2, (h - 176) / 2, width, 176);
-        Canvas.Fill(card, panel);
-        Canvas.Border(card, soft);
-        (string stage, double fraction) progress;
-        lock (packageProgressLock) progress = packageProgress;
-        Text(L.Get(packageCancellation == null ? "Saving legacy project" : "Saving SGV project"), card.X + 22, card.Y + 16, 17, white, bold: true);
-        if (packageCancellation == null)
+        bool cancelling = packageCancellation?.IsCancellationRequested == true;
+        int percent;
+        lock (packageProgressLock) percent = packagePercent;
+        string label = packageCancellation == null ? L.Get("Saving legacy project") :
+            $"{L.Get(cancelling ? "Cancelling..." : exportingPackage ? "Exporting SGV Pack" : "Saving SGV project")} {percent}%";
+        float labelWidth = fonts.Measure(label, 11);
+        Text(label, x, y, 11, soft, max: width);
+        cancelPackageButton = default;
+        if (packageCancellation != null && !cancelling && labelWidth + 30 <= width)
         {
-            cancelPackageButton = default;
-            Canvas.Flush();
-            return;
+            cancelPackageButton = new(x + labelWidth + 4, y - 7, 26, 26);
+            Text("×", cancelPackageButton.X + 7, y - 1, 13, muted);
         }
-        bool cancelling = packageCancellation.IsCancellationRequested;
-        Text(L.Get(cancelling ? "Cancelling..." : progress.stage), card.X + 22, card.Y + 56, 13, muted, max: width - 100);
-        Text(progress.fraction.ToString("P0"), card.X + width - 68, card.Y + 56, 12, white, true);
-        float bar = width - 44;
-        Canvas.Fill(new(card.X + 22, card.Y + 85, bar, 4), line);
-        Canvas.Fill(new(card.X + 22, card.Y + 85, (float)progress.fraction * bar, 4), soft);
-        cancelPackageButton = new(card.X + 22, card.Y + 110, width - 44, 36);
-        Button(L.Get("CANCEL"), cancelPackageButton, enabled: !cancelling);
-        Canvas.Flush();
     }
 
     /// <summary>退出应用前等待工作线程退出，避免关闭时回收它仍需读取的导入资源。</summary>

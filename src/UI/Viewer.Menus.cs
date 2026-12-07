@@ -54,7 +54,8 @@ public sealed partial class Viewer
         if (!dialogFree || UiBlockingOverlayVisible || ImageGestureActive || InlineActive) return false;
         return command switch
         {
-            MenuCommand.Reload or MenuCommand.Save or MenuCommand.SaveAs or
+            MenuCommand.Save or MenuCommand.SaveAs => !Current.IsEmpty && packageSave == null,
+            MenuCommand.Reload or
                 MenuCommand.ExportVideo or MenuCommand.InfoCard or MenuCommand.PlayPause or
                 MenuCommand.StepBack or MenuCommand.StepForward or MenuCommand.JumpStart or
                 MenuCommand.JumpEnd or MenuCommand.ToggleEditor or MenuCommand.Notes or
@@ -96,8 +97,9 @@ public sealed partial class Viewer
         state.Add(draggedTrackKey);
         state.Add(Current.IsEmpty);
         state.Add(editorMode);
-        state.Add(packageSave == null && editor?.CanUndo == true);
-        state.Add(packageSave == null && editor?.CanRedo == true);
+        state.Add(packageSave != null);
+        state.Add(editor?.CanUndo == true);
+        state.Add(editor?.CanRedo == true);
         state.Add(notes);
         state.Add(effects);
         state.Add(Current.Project.GameUiEnabled);

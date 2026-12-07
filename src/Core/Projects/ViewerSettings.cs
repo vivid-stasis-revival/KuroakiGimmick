@@ -59,7 +59,9 @@ public sealed class ViewerSettings
     /// <summary>在本机保存 SGV 时，比较多组压缩参数并保留体积最小的有效结果。</summary>
     public bool ExtremeProjectCompression { get; set; } = false;
     /// <summary>保存为引用外部文件的 V1 工程清单。</summary>
-    public bool UseLegacyProject { get; set; }
+    // Earlier builds persisted false even when the user had never selected a format.
+    [System.Text.Json.Serialization.JsonPropertyName("SaveAsLegacyJson")]
+    public bool UseLegacyProject { get; set; } = true;
     /// <summary>是否允许并行加载资源。</summary>
     public bool ParallelLoading { get; set; } = true;
     /// <summary>是否启用解码音频缓存。</summary>

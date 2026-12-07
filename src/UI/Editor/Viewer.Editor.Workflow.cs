@@ -516,11 +516,26 @@ public sealed partial class Viewer
             (ChartExportKind.VspAndAssets, L.Get("VSP + assets")),
             (ChartExportKind.ChartFolder, L.Get("Chart Folder"))
         ];
-        float buttonWidth = (box.W - 72) / choices.Length;
+        float buttonWidth = (box.W - 48 - choices.Length * 8) / (choices.Length + 1);
         for (int i = 0; i < choices.Length; i++)
             if (WorkflowButton(choices[i].Label, new(box.X + 24 + i * (buttonWidth + 8), box.Y + 67, buttonWidth, 40),
                 active: chartExportPlan != null && exportKind == choices[i].Kind))
                 ChooseChartExport(choices[i].Kind);
+        if (WorkflowButton("SGV Pack", new(box.X + 24 + choices.Length * (buttonWidth + 8), box.Y + 67, buttonWidth, 40),
+            enabled: editor != null && packageSave == null))
+        {
+            try
+            {
+                string location = SuggestedExportPath("SgvPack", ChartExportInput.Stem(editor!.Project) + ".sgv");
+                Dialog(true, location, paths =>
+                {
+                    RememberExportDestination("SgvPack", paths[0]);
+                    workflow = "";
+                    SaveEditorAt(paths[0], exportPack: true);
+                }, projectFiles: true, legacyProjectFilter: false);
+            }
+            catch (Exception ex) { workflowError = ex.Message; }
+        }
         float y = box.Y + 128;
         if (chartExportPlan is { } plan)
         {

@@ -306,6 +306,7 @@ public sealed partial class Viewer
                 var s = editorBuild.GetAwaiter().GetResult();
                 if (ReferenceEquals(editor, compilingDocument) && editor?.Revision == compilingRevision && editorResourceRevision == compilingResourceRevision)
                 {
+                    if (editor.SavedProjectPath is { } published) s.BindPublishedPath(published);
                     Current = s;
                     renderedRevision = compilingRevision;
                     renderedResourceRevision = compilingResourceRevision;

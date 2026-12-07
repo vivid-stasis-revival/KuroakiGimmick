@@ -22,6 +22,7 @@ internal sealed partial class ProjectSnapshot
     readonly bool hasVsp, resolveImageNameConflicts;
     readonly IReadOnlyDictionary<string, string> names, hashes, texts;
     readonly WindowMotionConfig config;
+    readonly Dictionary<string, FileStream>? frozenMpf;
     readonly Dictionary<string, string> storyPaths = new(StringComparer.Ordinal);
 
     /// <summary>将已发布的剧情路径同步至撤销快照，保持其余源行及资源 ID 不变。</summary>
@@ -57,6 +58,7 @@ internal sealed partial class ProjectSnapshot
         hashes = doc.Images.OriginalResourceHashes();
         texts = doc.TextSources.ToDictionary();
         config = doc.Windows.Copy();
+        frozenMpf = doc.FrozenMpf;
         resolveImageNameConflicts = resolveConflicts;
     }
 
@@ -157,7 +159,17 @@ internal sealed partial class ProjectSnapshot
                     files.Copy(path, "Jackets/" + Path.GetFileName(path));
         }
 
-        if (MpfScriptSources.Root(project) is { } mpfRoot)
+        if (frozenMpf != null)
+        {
+            foreach (var (name, source) in frozenMpf)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                Directory.CreateDirectory(Path.Combine(song, "cmpf"));
+                using var output = new FileStream(Path.Combine(song, "cmpf", Component(name)), FileMode.CreateNew);
+                source.CopyTo(output);
+            }
+        }
+        else if (MpfScriptSources.Root(project) is { } mpfRoot)
             foreach (string path in MpfScriptSources.ProjectFiles(mpfRoot, mpfDifficulty))
                 files.Copy(path, "cmpf/" + Path.GetFileName(path));
 

@@ -12,6 +12,16 @@ internal static class Cgmk1141Checks
         }
         var project = new ViewerProject { Bpm = 60, Profile = "core" };
         var chart = new Chart { ObjectName = "obj_custom_gimmick" };
+        var jacketProject = project.Copy();
+        Check(JacketAssets.Load(jacketProject, chart).Glow, "unconfigured jacket colours particles before their halo is formed");
+        foreach (bool early in new[] { false, true })
+        {
+            jacketProject.CgmkConfigOverride = new System.Text.Json.Nodes.JsonObject { ["JACKET_GLOW"] = early };
+            Check(JacketAssets.Load(jacketProject, chart).Glow == early, "explicit CGMK jacket depth is respected");
+        }
+        jacketProject.CgmkConfigOverride!["JACKET_GLOW"] = false;
+        Check(JacketAssets.Load(jacketProject, new Chart { ObjectName = "obj_base_gimmick" }).Glow,
+            "CGMK setting does not reorder the native jacket");
         chart.Notes.Add(new(2, 3, 0, 2, new Dictionary<int, object> { [1] = 120d }));
         chart.Mods.Add(new(1, 99, "linear", 3, 50, "sc_firework", -1, 0));
         chart.Mods.Add(new(0, 0, "linear", 0xff0000, 0x00ff00, "sc_firework_color", -1, 1));

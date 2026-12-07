@@ -1,5 +1,7 @@
 // 处理最近打开项的来源路径与用于界面的显示文字。
 
+using System.Text.Json;
+
 namespace KuroakiGimmick.Core;
 
 /// <summary>
@@ -24,11 +26,26 @@ public static class RecentSource
     /// </summary>
     /// <param name="path">最近打开项的路径。</param>
     /// <returns>用于最近列表的显示标题。</returns>
-    public static string Title(string path)
+    public static string Title(string path, CancellationToken token = default)
     {
         string fallback = FileName(path);
         try
         {
+            if (path.EndsWith(".sgv", StringComparison.OrdinalIgnoreCase))
+                return ArchiveTitle(path, fallback, token);
+            if (path.EndsWith(".sgv.json", StringComparison.OrdinalIgnoreCase))
+            {
+                if (new FileInfo(path).Length > 32L << 20) return fallback;
+                using var stream = File.OpenRead(path);
+                var project = AppJson.Deserialize<ViewerProject>(stream, ViewerProject.Json);
+                if (project == null || project.Version is not (1 or 2)) return fallback;
+                string dir = Path.GetDirectoryName(Path.GetFullPath(path))!;
+                string? basis = project.Chart ?? project.Gimmick ?? project.Images;
+                SongInfo? info = basis == null ? null : SongInfo.Read(Path.GetDirectoryName(Path.GetFullPath(basis, dir))!);
+                if (info == null && project.MpfSourceRoot is { Length: > 0 } root)
+                    info = SongInfo.Read(Path.GetFullPath(root, dir));
+                return ProjectTitle(project, info, fallback);
+            }
             if (!TrySong(path, out string directory, out string difficulty))
             {
                 return fallback;
@@ -43,23 +60,65 @@ public static class RecentSource
             string name = view.Name ?? view.FormattedName ?? new DirectoryInfo(directory).Name;
             return Compose(name, view.Artist, view.DisplayDifficulty, SongInfo.Level(view));
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException or JsonException or NotSupportedException or DllNotFoundException or EntryPointNotFoundException)
         {
             return fallback;
         }
     }
 
+    static string? Difficulty(ViewerProject p) => p.Chart != null ? SongFiles.Difficulty(p.Chart) :
+        p.MpfSourceDifficulty ?? ((p.Gimmick ?? p.Images) is string source ? SongFiles.Difficulty(source) : null);
+
+    static string ProjectTitle(ViewerProject project, SongInfo? info, string fallback)
+    {
+        string? diff = Difficulty(project);
+        var view = diff == null ? null : info?.Effective(diff);
+        string? name = project.SongName ?? view?.Name ?? view?.FormattedName;
+        if (string.IsNullOrWhiteSpace(name)) return string.IsNullOrWhiteSpace(project.Title) ? fallback : project.Title;
+        return Compose(name, project.SongArtist ?? view?.Artist, view?.DisplayDifficulty ?? diff,
+            project.SongLevel ?? (view == null ? null : SongInfo.Level(view)));
+    }
+
+    static string ArchiveTitle(string path, string fallback, CancellationToken token)
+    {
+        using var file = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+        using var tar = new ProjectXzStream(file, false, token: token);
+        ViewerProject? project = null;
+        JsonElement? main = null, alternative = null, side = null;
+        ProjectPackageTar.ReadMetadata(tar, token,
+            (name, size) => name == ProjectSnapshot.ManifestName ||
+                (size <= 4L << 20 && name.StartsWith("song/", StringComparison.Ordinal) &&
+                 !name.AsSpan(5).Contains('/') && SongInfo.IsInfoFile(name)),
+            (name, bytes) =>
+            {
+                if (name == ProjectSnapshot.ManifestName)
+                    project = AppJson.Deserialize<ViewerProject>(new MemoryStream(bytes), ViewerProject.Json);
+                else
+                {
+                    using var stream = new MemoryStream(bytes);
+                    using var reader = new StreamReader(stream); // accept UTF-8 BOM like SongInfo.Read
+                    using var json = JsonDocument.Parse(reader.ReadToEnd());
+                    var value = json.RootElement.Clone();
+                    switch (Path.GetFileName(name).ToLowerInvariant())
+                    {
+                        case "info.json": main = value; break;
+                        case "song.json": alternative = value; break;
+                        case SongInfo.ShatterFile: side = value; break;
+                    }
+                }
+                return project != null && main != null &&
+                    (side != null || SongInfo.Normalize(Difficulty(project) ?? "") != "SHATTER");
+            });
+        return project?.Version == 2 ? ProjectTitle(project, SongInfo.FromMetadata(main ?? alternative, side), fallback) : fallback;
+    }
+
     /// <summary>
-    /// 谱面与歌曲目录能还原成一首歌；SGV 工程不算，它钉住的是自己的一组资源，不对应磁盘上的某个难度。
+    /// 散谱与歌曲目录直接使用关联的歌曲信息。
     /// 目录取 <see cref="SongFiles.PreferredChart"/> 选中的那张谱面，与点进去真正打开的是同一个难度。
     /// </summary>
     static bool TrySong(string path, out string directory, out string difficulty)
     {
         directory = difficulty = "";
-        if (path.EndsWith(".sgv", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".sgv.json", StringComparison.OrdinalIgnoreCase))
-        {
-            return false;
-        }
         if (Directory.Exists(path))
         {
             if (SongFiles.PreferredChart(path) is not { } chart)
@@ -95,7 +154,7 @@ public static class RecentSource
     }
 
     /// <summary>原来的文件名写法：工程去掉 .sgv 或 .sgv.json 后缀，其余保留扩展名（目录给出目录名）。</summary>
-    static string FileName(string path)
+    internal static string FileName(string path)
     {
         string name = Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
         return name.EndsWith(".sgv.json", StringComparison.OrdinalIgnoreCase) ? name[..^9] :

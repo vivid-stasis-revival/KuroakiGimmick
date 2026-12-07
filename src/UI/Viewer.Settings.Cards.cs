@@ -270,7 +270,7 @@ public sealed partial class Viewer
         {
             Text(L.Get("Extreme Project Compression"), sx, y + 68, 12, white, max: toggleX - sx - 8);
             if (Button(L.Get(preferences.ExtremeProjectCompression ? "ON" : "OFF"), new(toggleX, y + 63, 70, 28),
-                enabled: !preferences.UseLegacyProject, active: preferences.ExtremeProjectCompression, key: "settings-project-compression"))
+                active: preferences.ExtremeProjectCompression, key: "settings-project-compression"))
             {
                 preferences.ExtremeProjectCompression = !preferences.ExtremeProjectCompression;
                 SaveSettings();

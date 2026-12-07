@@ -54,11 +54,6 @@ public sealed partial class Viewer
             uiTarget?.Dispose();
             uiTarget = new(host.Gpu, pw, ph, linear: true);
         }
-        if (packageSave != null)
-        {
-            DrawPackageSave(w, h, pw, ph);
-            return;
-        }
         double now = uptime.Elapsed.TotalSeconds, delta = now - lastFrame;
         lastFrame = now;
         if (delta > 0)
@@ -125,7 +120,7 @@ public sealed partial class Viewer
         {
             help = !help;
         }
-        if (Button(L.Get("SAVE"), new(w - 108, 25, 80, 31), enabled: !Busy))
+        if (Button(L.Get("SAVE"), new(w - 108, 25, 80, 31), enabled: !Busy && packageSave == null))
         {
             SaveProject();
         }
@@ -134,7 +129,8 @@ public sealed partial class Viewer
         DrawMainDockPanels(w, h, pw, ph, time, false);
         Divider(24, h - 55, w - 48);
         Canvas.Fill(new(24, h - 35, 5, 5), Busy ? red : soft);
-        using (Canvas.Opacity(motion.To("status", 1, .15))) Text(message, 38, h - 40, 11, muted, max: w - 310);
+        if (packageSave != null) DrawPackageSaveStatus(38, h - 40, Math.Max(0, w - 310));
+        else using (Canvas.Opacity(motion.To("status", 1, .15))) Text(message, 38, h - 40, 11, muted, max: w - 310);
         Text(L.Get("VOL"), w - 237, h - 38, 9, muted, true);
         var volumeRect = new Rect(w - 198, h - 38, 93, 12);
         Canvas.Fill(new(volumeRect.X, volumeRect.Y + 5, volumeRect.W, 2), line);

@@ -400,6 +400,7 @@ public sealed partial class EditorDocument
         p.Version = 1;
         p.CreatedWith = null;
         p.EditorMarkers = markers.ToList();
+        p.EditorTrackOrder = Project.EditorTrackOrder.ToList();
         p.Gimmick = vsmPath;
         p.WindowMotion = windowsPath;
         // 保存/导出的 VSM 一律使用 canonical 作者数值；编辑会话本身仍保留未触碰源行，避免无关改动污染撤销历史。

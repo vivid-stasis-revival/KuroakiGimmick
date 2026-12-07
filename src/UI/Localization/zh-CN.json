@@ -1,4 +1,6 @@
 {
+  "Exporting SGV Pack": "正在导出 SGV Pack",
+  "Choose an export path different from the open project.": "请选择与当前工程不同的导出路径。",
   "Use Legacy Project": "使用旧版工程",
   "Saving legacy project": "正在保存旧版工程",
   "Playback uses the installed object definition and its resources: ": "工程已保存。播放使用本机安装的对象定义及其资源：",

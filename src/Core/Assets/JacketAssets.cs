@@ -29,7 +29,12 @@ public sealed class JacketAssets
     public string? DefaultPath { get; private set; }
     /// <summary>是否采用自定义演出对象的曲绘布局。</summary>
     public bool CustomLayout { get; private set; }
-    /// <summary>曲绘是否参与辉光绘制。</summary>
+    // 6222 scene_gameplay: particles (800) -> multiply jacket (700) -> glow (500).
+    // CGMK can explicitly move LBG to 490; do not infer that opt-in from the object name.
+    internal static bool BeforeParticleGlow(ViewerProject project, Chart chart) =>
+        chart.ObjectName != "obj_custom_gimmick" || SongFiles.Config(project, "JACKET_GLOW", true);
+
+    /// <summary>曲绘是否在粒子辉光之前乘色。</summary>
     public bool Glow { get; private set; } = true;
     /// <summary>CSM 3.4.0 默认曲绘的横向方形动画帧条信息。</summary>
     public bool Animated { get; private set; }
@@ -63,7 +68,7 @@ public sealed class JacketAssets
         var result = new JacketAssets
         {
             CustomLayout = chart.ObjectName == "obj_custom_gimmick",
-            Glow = chart.ObjectName != "obj_custom_gimmick" || SongFiles.Config(project, "JACKET_GLOW", false)
+            Glow = BeforeParticleGlow(project, chart)
         };
         if (native?.Data?.DisableJacketMultiply == true)
         {

@@ -18,11 +18,7 @@ public sealed partial class Viewer
     {
         activePointer = mainPointer;
         activeWorkspaceWindow = workspaceWindows.Main;
-        if (packageSave != null)
-        {
-            HandlePackageSaveInput(e);
-            return;
-        }
+        if (packageSave != null && HandlePackageSaveInput(e)) return;
         if (e.Type is 0x20E or 0x20F)
             workspaceWindows.Observe(e, LayoutOptions, out _);
         bool windowEvent = e.Type is >= 0x202 and <= 0x21B or >= 0x300 and <= 0x303 or
@@ -254,12 +250,7 @@ public sealed partial class Viewer
                 message = ex.Message;
             }
         }
-        if (packageSave != null)
-        {
-            UpdatePackageSave();
-            UpdateNativeMenuState();
-            return;
-        }
+        UpdatePackageSave();
 #if KG_MOBILE
         // 未保存确认、编辑手势或原生文件选择进行时继续保留系统投递的文件。
         if (!Busy && !dialogOpen && pendingDiscard == null && !ImageGestureActive &&

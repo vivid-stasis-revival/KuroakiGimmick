@@ -6,7 +6,7 @@
 
 在同一条时间轴上编排 gimmick、图片、字幕、场景效果和窗口运动，并在歌曲场景中检查实际表现。
 
-![Version](https://img.shields.io/badge/version-0.2.0_%2F_27.0.2-94cddd?style=flat-square)
+![Version](https://img.shields.io/badge/version-0.2.0_%2F_27.1-94cddd?style=flat-square)
 ![.NET](https://img.shields.io/badge/.NET-10-b5a3e8?style=flat-square)
 ![Renderer](https://img.shields.io/badge/renderer-SDL3_GPU-94cddd?style=flat-square)
 ![Engine](https://img.shields.io/badge/engine-C%23_%2B_Rust-b5a3e8?style=flat-square)
@@ -72,7 +72,7 @@ KuroakiGimmick 的重点是**演出**，而不只是把 VSM 文本换一种方�
 
 ## 下载与平台支持
 
-当前版本为 **v0.2.0 / Build 27.0.2**，构建序号为 `2702`。
+当前版本为 **v0.2.0 / Build 27.1**，构建序号为 `2710`。
 
 [前往 GitHub Releases](https://github.com/vivid-stasis-revival/KuroakiGimmick/releases)
 
@@ -307,7 +307,7 @@ Windows PowerShell：
 
 1. **打开谱面或工程**：通过 OPEN CHART / VSM 导入 VSB、VSC、VSM、SGV 或歌曲目录，也可以拖入对应文件。需要额外素材时使用 `+ FILES / RESOURCES`。
 2. **编辑演出**：按 `Tab` 在 Viewer / Editor 之间切换；在时间轴中修改事件，并使用 IMAGES、TEXT、SCENE 检查图片、字幕和实际歌曲场景。
-3. **保存工程**：使用 SAVE / SAVE AS 保存独立的 `.sgv` 工程包。打开旧版 `.sgv.json` 后可另存为新格式。包内保留当前难度的可编辑源文件，包括未触发的 MPF、剧情和已声明图片。详见[工程格式与恢复说明](docs/SGV_V2.md)。
+3. **保存工程**：使用 SAVE / SAVE AS 默认写入 `.sgv.json`；编辑后的 VSM 等伴生源文件在同目录的 `.kuroaki/projects/` 内，不覆盖原谱。需要分享单文件时，选 **EXPORT → SGV Pack**。导出包含当前已应用但未保存的修改，不切换当前工程。包内保留当前难度的可编辑源文件，包括未触发的 MPF、剧情和已声明图片。详见[工程格式与恢复说明](docs/SGV_V2.md)。
 4. **检查并导出**：先用 REVIEW FILES 查看输出文件与警告，再执行 EXPORT COPY。默认不覆盖既有导出文件。
 
 ### 时间轴
@@ -683,7 +683,7 @@ dotnet run -c Release --no-build -- \
 
 ## 构建与发布
 
-当前应用版本为 **v0.2.0 / Build 27.0.2**。
+当前应用版本为 **v0.2.0 / Build 27.1**。
 
 最终版本号以 [KuroakiGimmick.csproj](KuroakiGimmick.csproj) 为准。
 

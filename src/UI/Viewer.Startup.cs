@@ -1,6 +1,7 @@
 // 空会话的欢迎层。所有工程解析仍由 LoadPaths 在后台执行。
 
 using KuroakiGimmick.Core;
+using KuroakiGimmick.Core.Editing;
 using KuroakiGimmick.Graphics;
 using KuroakiGimmick.Native;
 using System.Runtime.InteropServices;
@@ -50,8 +51,42 @@ public sealed partial class Viewer
     /// </summary>
     readonly Dictionary<string, string> recentTitles = [];
 
-    string RecentTitle(string path) => recentTitles.TryGetValue(path, out string? title)
-        ? title : recentTitles[path] = RecentSource.Title(path);
+    readonly Dictionary<string, CancellationTokenSource> recentTitleReads = [];
+    readonly SemaphoreSlim recentTitleReader = new(1);
+
+    string RecentTitle(string path)
+    {
+        if (recentTitles.TryGetValue(path, out var title)) return title;
+        if (!IsPackage(path) && !path.EndsWith(".sgv.json", StringComparison.OrdinalIgnoreCase))
+            return recentTitles[path] = RecentSource.Title(path);
+
+        // Large legacy SGVs can have images before the JSON in the solid XZ stream.
+        // Never decompress on the window thread; the row remains clickable during lookup.
+        var read = new CancellationTokenSource();
+        recentTitleReads[path] = read;
+        recentTitles[path] = RecentSource.FileName(path);
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await recentTitleReader.WaitAsync(read.Token);
+                string resolved;
+                try { resolved = RecentSource.Title(path, read.Token); }
+                finally { recentTitleReader.Release(); }
+                actions.Enqueue(() =>
+                {
+                    if (!recentTitleReads.TryGetValue(path, out var active) || active != read) return;
+                    recentTitleReads.Remove(path);
+                    read.Dispose();
+                    if (recentTitles[path] == resolved) return;
+                    recentTitles[path] = resolved;
+                    RequestNativeMenuRefresh();
+                });
+            }
+            catch (OperationCanceledException) { }
+        });
+        return recentTitles[path];
+    }
 
     /// <summary>
     /// 原生菜单构建时要一次拿到全部标题，走的是启动页同一个缓存：两处入口显示的字必须一样，
@@ -63,7 +98,9 @@ public sealed partial class Viewer
     void RememberRecentSource(string? path)
     {
         if (!preferences.RememberRecentSource(path)) return;
-        recentTitles.Clear();
+        path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path!));
+        recentTitles.Remove(path);
+        if (recentTitleReads.Remove(path, out var stale)) stale.Cancel();
         RequestNativeMenuRefresh();
         if (!persistRecentProjects) return;
         try
@@ -399,25 +436,69 @@ public sealed partial class Viewer
         ProjectBackups.TestStorage.Value = Path.Combine(saveDir, "user");
         try
         {
+            // Default Save is an editable V1 project; SGV Pack is an independent export.
+            if (!preferences.UseLegacyProject) throw new Exception("New settings should default to .sgv.json.");
+            string legacy = Path.Combine(saveDir, "author.sgv.json"), pack = Path.Combine(saveDir, "share.sgv");
+            const string legacyEvent = "2,0,linear,1,1,cover1,-1", packEvent = "3,0,linear,1,1,cover2,-1";
+            editor.ApplySource(editor.Vsm.Text.TrimEnd() + "\n" + legacyEvent + "\n", editor.Images.Text);
+            SaveEditorAt(legacy);
+            if (packageSave == null || !packageSave.Wait(TimeSpan.FromMinutes(2))) throw new TimeoutException();
+            Update();
+            var reopenedLegacy = new EditorDocument(Session.Load(legacy));
+            if (editor.Dirty || editor.SavedProjectPath != legacy || !reopenedLegacy.Vsm.Text.Contains(legacyEvent))
+                throw new Exception("Legacy save did not reopen the edited gimmick.");
+            editor.ApplySource(editor.Vsm.Text + packEvent + "\n", editor.Images.Text);
+            SaveEditorAt(pack, exportPack: true);
+            if (packageSave == null || !packageSave.Wait(TimeSpan.FromMinutes(2))) throw new TimeoutException();
+            Update();
+            var packedEditor = new EditorDocument(Session.Load(pack));
+            if (!editor.Dirty || editor.SavedProjectPath != legacy || Current.ProjectPath != legacy ||
+                preferences.RecentProjects[0] != legacy || !packedEditor.Vsm.Text.Contains(packEvent) ||
+                new EditorDocument(Session.Load(legacy)).Vsm.Text.Contains(packEvent))
+                throw new Exception("SGV Pack did not isolate unsaved edits from the active legacy project.");
+            preferences.UseLegacyProject = false; // Exercise the optional direct V2 save path below.
             string saved = Path.Combine(saveDir, "new-project.sgv");
             editor.Mark(15);
             SaveEditorAt(saved);
-            Handle(new Sdl.Event { Type = 0x300, Scan = 41 });
             Draw(1440, 940);
+            Click(cancelPackageButton.X + 8, cancelPackageButton.Y + 8);
+            if (packageCancellation?.IsCancellationRequested != true)
+                throw new Exception("Save status cancel control did not handle the click.");
             if (packageSave == null || !SpinWait.SpinUntil(() => packageSave.IsCompleted, TimeSpan.FromSeconds(30)))
                 throw new TimeoutException("SGV cancellation did not finish.");
             Update();
             if (!editor.Dirty || File.Exists(saved) || preferences.RecentProjects[0] == saved)
                 throw new Exception("Cancelling SGV save discarded an edit or published a project.");
+            var beforeSave = editor.Markers.ToArray();
+            transport.Seek(.75);
+            transport.SetPlaying(true);
             SaveEditorAt(saved);
+            if (!transport.Playing || Busy || UiBlockingOverlayVisible)
+                throw new Exception("SGV save paused playback or blocked the workspace.");
+            Handle(new Sdl.Event { Type = 0x300, Scan = 8 }); // real editor E shortcut
+            if (editor.Markers.Count != beforeSave.Length + 1)
+                throw new Exception("SGV save swallowed an editor shortcut.");
             if (packageSave == null || !packageSave.Wait(TimeSpan.FromMinutes(2)))
                 throw new TimeoutException("SGV save did not complete.");
             Update();
+            if (!editor.Dirty || !Session.Load(saved).Project.EditorMarkers.SequenceEqual(beforeSave))
+                throw new Exception("Published SGV was not the start snapshot, or later edit lost its dirty state.");
+            editor.Undo();
+            if (editor.Dirty) throw new Exception("Undo did not return to the saved snapshot.");
+            editor.Redo();
+            var expected = editor.Markers.ToArray();
+            SaveEditorAt(saved);
+            if (packageSave == null || !packageSave.Wait(TimeSpan.FromMinutes(2))) throw new TimeoutException();
+            Update();
+            if (editor.Dirty || !Session.Load(saved).Project.EditorMarkers.SequenceEqual(expected))
+                throw new Exception("Second save did not publish edits made during the first save.");
             if (!File.Exists(saved) || preferences.RecentProjects[0] != saved)
                 throw new Exception("Editor Save As did not add its project to recents: " + message);
             if (settingsPath != null && ViewerSettings.Load(settingsPath).RecentProjects.FirstOrDefault() != saved)
                 throw new Exception("Editor Save As recent entry did not persist.");
-            if (Current.ProjectPath != saved || RecentTitle(saved) != "new-project")
+            var expectedTitle = RecentSource.Title(sample);
+            if (Current.ProjectPath != saved || expectedTitle != "Editor Demo / Original synthetic metronome @ ENCORE  LV.TEST" ||
+                !SpinWait.SpinUntil(() => { Update(); return RecentTitle(saved) == expectedTitle; }, TimeSpan.FromSeconds(10)))
                 throw new Exception("Saving did not bind the workspace and recent title to the SGV.");
             UseSession(Session.Empty(), silent: true);
             editorMode = false;

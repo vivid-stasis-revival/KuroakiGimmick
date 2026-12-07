@@ -42,14 +42,15 @@ public sealed partial class Viewer
             editor.Redo();
             layoutRevision = -1;
         }
-        if (EButton(L.Get("SAVE AS"), new(w - 257, 25, 92, 31), enabled: !Busy)) SaveEditor(true);
-        if (EButton(L.Get("SAVE"), new(w - 157, 25, 65, 31), primary: true, enabled: !Busy)) SaveEditor();
+        if (EButton(L.Get("SAVE AS"), new(w - 257, 25, 92, 31), enabled: !Busy && packageSave == null)) SaveEditor(true);
+        if (EButton(L.Get("SAVE"), new(w - 157, 25, 65, 31), primary: true, enabled: !Busy && packageSave == null)) SaveEditor();
         if (EButton("?", new(w - 84, 25, 55, 31))) help = !help;
         Divider(24, 79, w - 48);
         EditorDockRects(w, h);
         DrawMainDockPanels(w, h, pw, ph, time, true);
         Divider(24, h - 51, w - 48);
-        using (Canvas.Opacity(motion.To("status", 1, .15)))
+        if (packageSave != null) DrawPackageSaveStatus(24, h - 37, Math.Max(0, w - 300));
+        else using (Canvas.Opacity(motion.To("status", 1, .15)))
             Text((editor.Dirty ? L.Get("UNSAVED | ") : L.Get("SAVED | ")) + message, 24, h - 37, 11, editor.Dirty ? soft : muted, max: w - 300);
         Text(editorBuild != null ? L.Get("REBUILDING") : L.Get("EDITOR PREVIEW"), w - 210, h - 37, 10, muted, true);
         if (help || helpAlpha > .001f)

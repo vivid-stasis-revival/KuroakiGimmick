@@ -13,7 +13,7 @@
     <AssemblyName>KuroakiGimmick</AssemblyName>
     <RootNamespace>KuroakiGimmick</RootNamespace>
     <Version>0.2.0</Version>
-    <InformationalVersion Condition="'$(InformationalVersion)' == ''">v0.2.0 / 27.0.2</InformationalVersion>
+    <InformationalVersion Condition="'$(InformationalVersion)' == ''">v0.2.0 / 27.1</InformationalVersion>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="$(KGRoot)/src/**/*.cs" Exclude="$(KGRoot)/src/Core/Timing/MpfScriptLanguage.cs;$(KGRoot)/src/Core/Diagnostics/MpfLanguageChecks.cs" />

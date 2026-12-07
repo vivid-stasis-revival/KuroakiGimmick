@@ -163,6 +163,15 @@ public sealed class SongInfo
     {
         var shatter = SongFiles.Existing(directory, ShatterFile) is { } side ? ReadShatter(side, error) : null;
         var info = SongFiles.Existing(directory, "info.json", "song.json") is { } main ? ReadMain(main, error) : null;
+        return Merge(info, shatter);
+    }
+
+    internal static SongInfo? FromMetadata(JsonElement? main, JsonElement? side) =>
+        Merge(main is { ValueKind: JsonValueKind.Object } m ? ParseMain("info.json", m) : null,
+            side is { ValueKind: JsonValueKind.Object } sh ? ParseShatter(ShatterFile, sh) : null);
+
+    static SongInfo? Merge(SongInfo? info, ShatterData? shatter)
+    {
         if (info == null)
         {
             if (shatter == null)
@@ -190,7 +199,9 @@ public sealed class SongInfo
         return info;
     }
 
-    static SongInfo? ReadMain(string file, Action<string>? error) => Load(file, error, j =>
+    static SongInfo? ReadMain(string file, Action<string>? error) => Load(file, error, j => ParseMain(file, j));
+
+    static SongInfo ParseMain(string file, JsonElement j)
     {
         var info = new SongInfo
         {
@@ -219,13 +230,15 @@ public sealed class SongInfo
             }
         }
         return info;
-    });
+    }
 
-    static ShatterData? ReadShatter(string file, Action<string>? error) => Load(file, error, j =>
+    static ShatterData? ReadShatter(string file, Action<string>? error) => Load(file, error, j => ParseShatter(file, j));
+
+    static ShatterData ParseShatter(string file, JsonElement j) =>
         new ShatterData(file, Text(j, "difficulty_name"), Text(j, "chart_id"), Text(j, "name"),
             Text(j, "formatted_name"), Text(j, "artist"), Text(j, "bpm_display"), Text(j, "jacket_artist"),
             Text(j, "audio_id"), Text(j, "jacket"), Text(j, "preview_id"), Text(j, "version"),
-            Text(j, "difficulty_number"), Text(j, "note_designer"), Bool(j, "jacket_animated")));
+            Text(j, "difficulty_number"), Text(j, "note_designer"), Bool(j, "jacket_animated"));
 
     /// <summary>info.json 与 shatterinfo.json 共用的读取壳：4 MiB 上限、根必须是对象、解析失败只上报不抛错。</summary>
     static T? Load<T>(string file, Action<string>? error, Func<JsonElement, T?> build) where T : class

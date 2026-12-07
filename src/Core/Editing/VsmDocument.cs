@@ -46,6 +46,12 @@ public sealed partial class VsmDocument
     /// <param name="Ending">源换行符。</param>
     /// <param name="Event">解析出的事件，非事件行可为 null。</param>
     public sealed record Line(string Text, string Ending, Clip? Event);
+    internal VsmDocument ForkForSave()
+    {
+        var copy = new VsmDocument { Encoding = Encoding, Preamble = Preamble.ToArray(), ProxyCountHint = ProxyCountHint };
+        copy.Restore(Lines.ToArray());
+        return copy;
+    }
     List<Line> lines = [];
     /// <summary>按来源顺序保留的文本行与事件表示。</summary>
     public List<Line> Lines

@@ -98,6 +98,7 @@ public sealed partial class Session
     };
     /// <summary>当前工程路径，尚未关联文件时可为 null。</summary>
     public string? ProjectPath { get; private set; }
+    internal void BindPublishedPath(string path) => ProjectPath = path;
     /// <summary>当前歌曲时间轴的时长，单位为秒。</summary>
     public double Duration { get; }
     /// <summary>谱面倍速与时间跳转的播放映射。</summary>

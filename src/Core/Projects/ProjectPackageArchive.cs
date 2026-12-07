@@ -19,32 +19,36 @@ public static class ProjectPackageArchive
         var candidates = Candidates(bytes, extreme);
         try
         {
-            foreach (var parameters in candidates)
+            for (int index = 0; index < candidates.Count; index++)
             {
+                var parameters = candidates[index];
+                // Report the fraction of the entire archive job, including every extreme-mode candidate.
+                void Report(string stage, double withinCandidate) =>
+                    progress?.Invoke(stage, (index + withinCandidate) / candidates.Count);
                 token.ThrowIfCancellationRequested();
                 string candidate = Path.Combine(Path.GetDirectoryName(destination)!, $".sgv-{Guid.NewGuid():N}.tmp");
                 try
                 {
                     byte[] expectedHash;
-                    progress?.Invoke("Compress", 0);
+                    Report("Compress", 0);
                     using (var output = new FileStream(candidate, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                     using (var xz = new ProjectXzStream(output, true, parameters.DictionaryMiB, parameters.Nice, parameters.Depth, token))
                     using (var hash = SHA256.Create())
                     {
                         using var measured = new CryptoStream(xz, hash, CryptoStreamMode.Write, leaveOpen: true);
-                        ProjectPackageTar.Write(measured, files, done => progress?.Invoke("Compress", Fraction(done, bytes)), token);
+                        ProjectPackageTar.Write(measured, files, done => Report("Compress", .75 * Fraction(done, bytes)), token);
                         measured.FlushFinalBlock();
                         expectedHash = hash.Hash!;
                         xz.Finish();
                         output.Flush(true);
                     }
-                    progress?.Invoke("Verify", 0);
+                    Report("Verify", .75);
                     using (var input = File.OpenRead(candidate))
                     using (var xz = new ProjectXzStream(input, false, token: token))
                     using (var hash = SHA256.Create())
                     using (var measured = new CryptoStream(xz, hash, CryptoStreamMode.Read))
                     {
-                        ProjectPackageTar.Read(measured, null, token, done => progress?.Invoke("Verify", Fraction(done, bytes)));
+                        ProjectPackageTar.Read(measured, null, token, done => Report("Verify", .75 + .25 * Fraction(done, bytes)));
                         if (!expectedHash.AsSpan().SequenceEqual(hash.Hash))
                             throw new InvalidDataException("SGV snapshot verification failed.");
                     }

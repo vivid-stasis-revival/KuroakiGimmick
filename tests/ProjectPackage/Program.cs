@@ -88,7 +88,12 @@ try
         catch (OperationCanceledException) { }
     }
     Check(FileHash(output).SequenceEqual(baseline), "cancellation preserves target");
-    ProjectPackageArchive.Write(workspace, output, true);
+    double lastProgress = 0;
+    ProjectPackageArchive.Write(workspace, output, true, (_, value) =>
+    {
+        if (value < lastProgress || value > 1) throw new Exception("Archive progress left its monotonic 0..1 range.");
+        lastProgress = value;
+    });
     Check(new FileInfo(output).Length <= normal, "extreme size");
     ProjectPackageArchive.Extract(output, unpack);
     foreach (var file in ProjectPackageTar.Inventory(workspace))

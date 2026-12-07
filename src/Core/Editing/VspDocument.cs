@@ -57,6 +57,13 @@ public sealed class VspDocument
     /// <returns>所有已声明图片的 ID 集合。</returns>
     public HashSet<string> Ids() => new(DeclaredIds(), StringComparer.OrdinalIgnoreCase);
 
+    internal VspDocument ForkForSave()
+    {
+        var copy = new VspDocument(Text, ResourceRoot, SourcePath);
+        foreach (var pair in staged) copy.staged.Add(pair.Key, pair.Value);
+        return copy;
+    }
+
     internal IEnumerable<string> DeclaredIds()
     {
         string section = "";

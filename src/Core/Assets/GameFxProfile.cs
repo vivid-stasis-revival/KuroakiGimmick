@@ -473,13 +473,13 @@ public sealed class GameFxProfile
                                 parameters.Add(key, v.Clone());
                             }
                         }
-                        // CGMK 1.14.1 仅在 JACKET_GLOW 开启时将 LBG 放在辉光后方。
+                        // LBG 与实际曲绘使用相同深度，未指定时遵循 6222 的粒子层序。
                         // 保留内嵌定义里的真实默认值；谱面的 scale/amount 在绘制时才覆盖。
                         var entry = AppJson.SerializeToElement(new Layer
                         {
                             Name = "LBG",
                             Filter = "_filter_heathaze",
-                            Depth = SongFiles.Config(project, "JACKET_GLOW", false) ? 700 : 490,
+                            Depth = JacketAssets.BeforeParticleGlow(project, chart) ? 700 : 490,
                             Parameters = parameters
                         });
                         AddLayer(entry, definitions);

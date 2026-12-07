@@ -73,7 +73,7 @@ public sealed partial class Viewer : IDisposable
     readonly Stopwatch uptime = Stopwatch.StartNew();
     double lastFrame, measuredFps = 60;
     /// <summary>任何图片加载、谱面导出、会话加载或仍在进行的视频导出都算忙；导出一旦完成、取消或出错就不再计入，由 Update 负责回收。</summary>
-    bool Busy => packageSave != null || imageLoad != null || ChartExportBusy || loading != null || export is { Completed: false, Cancelled: false, Error: null };
+    bool Busy => imageLoad != null || ChartExportBusy || loading != null || export is { Completed: false, Cancelled: false, Error: null };
     /// <summary>所有 GPU 资源（Canvas、字体、logo、Renderer）在窗口线程创建；silent 表示无音频、也不套用用户偏好。</summary>
     /// <param name="h">窗口和设备宿主。</param>
     /// <param name="session">提供谱面、时间轴及已加载资源的会话。</param>
@@ -364,7 +364,7 @@ public sealed partial class Viewer : IDisposable
     /// 打开原生文件对话框，同一时间只允许一个。回调期间只把路径复制出来（files 指针仅在回调内有效），
     /// result 与 dialogOpen 复位都经 actions 队列推迟到窗口线程；取消对话框时不调用 result。
     /// </summary>
-    void Dialog(bool save, string? location, Action<string[]> result, Action? cancelled = null, bool folder = false, bool projectFiles = false)
+    void Dialog(bool save, string? location, Action<string[]> result, Action? cancelled = null, bool folder = false, bool projectFiles = false, bool? legacyProjectFilter = null)
     {
 #if KG_SWITCH
         var selectedPath = SwitchPlatform.PromptPath(save, location);
@@ -388,7 +388,7 @@ public sealed partial class Viewer : IDisposable
         }
         dialogOpen = true;
         // SDL 文件过滤器必须在异步选择器返回前一直有效。
-        var filters = new DialogFilters(projectFiles, save, preferences.UseLegacyProject);
+        var filters = new DialogFilters(projectFiles, save, legacyProjectFilter ?? preferences.UseLegacyProject);
         dialog = (_, files, _) =>
         {
             var selected = new List<string>();
@@ -587,6 +587,8 @@ public sealed partial class Viewer : IDisposable
     /// </summary>
     public void Dispose()
     {
+        foreach (var read in recentTitleReads.Values) read.Cancel();
+        recentTitleReads.Clear();
         SaveSettings();
         macMenu?.Dispose();
         windowsMenu?.Dispose();

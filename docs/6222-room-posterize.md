@@ -35,3 +35,14 @@ three rooms, isolates the two effects, checks the scene-shader input palette
 and verifies that a later object colour is not quantized a second time. The
 CGMK tests separately exercise terminal ordering. Neither test is a captured
 frame of the original GameMaker runtime.
+
+### Particle halo versus jacket multiply
+
+In the same 6222 file, plain `scene_gameplay` draws the particle system at 800,
+`o_gameplay_jacketoverlay` at 700, `Effect_1` at 600 and the 256 glow instance
+at 500. The jacket Draw event multiplies the existing RGB by the cover colour.
+Putting that multiply *after* the blur makes the jacket's lettering and hard
+silhouettes visible inside the halo. KG uses the 6222 ordering when no
+`JACKET_GLOW` choice is supplied. This is a compatibility default: CGMK 1.14's
+own default is false. Explicit false still selects CGMK's late LBG (490);
+explicit true selects 700. No alpha threshold or glow-strength adjustment is needed.
