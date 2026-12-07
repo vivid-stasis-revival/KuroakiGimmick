@@ -134,6 +134,9 @@ public sealed partial class Timeline
         // 粒子与回调数组在构建后用于只读查询，Rust 帧缓存按线程隔离。
         return copy;
     }
+    /// <summary>本谱面启用 CGMK 的角度制 proxy 透视。</summary>
+    public bool DegreeProxyTilt { get; }
+
     /// <summary>将谱面事件转换为可按秒采样的轨道、回调和粒子状态。</summary>
     /// <param name="c">提供音符、演出事件及诊断的谱面。</param>
     /// <param name="project">当前工程的路径与呈现配置。</param>
@@ -143,6 +146,7 @@ public sealed partial class Timeline
     public Timeline(Chart c, ViewerProject project, double duration, GameFxProfile? fx = null, NativeGimmickProfile? native = null)
     {
         chart = c;
+        DegreeProxyTilt = IsCustomGimmick && SongFiles.Config(project, "NEW_PRTRX_CALCULATION", false);
         CustomSkinChangeEnabled = IsCustomGimmick && SongFiles.Config(project, "ENABLE_SKIN_CHANGE", false);
         Scroll = project.ScrollSpeed;
         Native = native;
@@ -178,6 +182,7 @@ public sealed partial class Timeline
             // 事件先按拍、再按声明顺序展开，这是整条链路的稳定顺序来源。
             foreach (var e in c.Mods.OrderBy(x => x.Beat).ThenBy(x => x.Order))
             {
+                if (e.Name.StartsWith('!')) continue;
                 if (Native?.Data?.SourceNoOps.TryGetValue(e.Name, out string? sourceReason) == true)
                 {
                     SourceNoOps.Add(new(e.Name, e.SourceLine, e.Beat, sourceReason));
@@ -437,7 +442,7 @@ public sealed partial class Timeline
         var scopedNames = SourceNoOps.Where(n => n.Name != "fx_colorise").Select(n => n.Name).Distinct().ToArray();
         if (scopedNames.Length > 0) c.Diagnostics.Add(new("compatibility/scope", 0,
             "Original game skips these controls for this object/configuration: " + string.Join(", ", scopedNames) + ". See sourceNoOps in the report for source evidence."));
-        foreach (var group in c.Mods.Where(e => !ignoredEvents.Contains((e.SourceLine, e.Name)) && !(c.ObjectName == "obj_custom_gimmick" && e.Name == "fx_colorise")
+        foreach (var group in c.Mods.Where(e => !e.Name.StartsWith('!') && !ignoredEvents.Contains((e.SourceLine, e.Name)) && !(c.ObjectName == "obj_custom_gimmick" && e.Name == "fx_colorise")
             && !ModCatalog.Supported.Contains(e.Name) && Native?.Supports(e.Name) != true && !CustomImages.TryMod(e.Name, out _, out _)
             && !CustomText.TryMod(e.Name, out _, out _)).GroupBy(e => System.Text.RegularExpressions.Regex.Replace(e.Name, @"\d+$", "*")))
         {

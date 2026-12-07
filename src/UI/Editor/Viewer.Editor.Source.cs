@@ -9,7 +9,8 @@ namespace KuroakiGimmick.UI;
 
 public sealed partial class Viewer
 {
-    SourceTextBuffer? sourceVsm, sourceVsp;
+    SourceTextBuffer? sourceVsm, sourceVsp, sourceConfig;
+    bool sourceConfigTab;
     EditorDocument? sourceOwner;
     long sourceRevision;
     bool sourceImageTab, sourceSelecting;
@@ -17,7 +18,7 @@ public sealed partial class Viewer
     float sourceLeft;
     Rect sourceTextRect;
     const float SourceRowHeight = 21, SourceFontSize = 13;
-    SourceTextBuffer? SourceBuffer => sourceMpfTab ? ActiveMpfSource?.Buffer : sourceImageTab ? sourceVsp : sourceVsm;
+    SourceTextBuffer? SourceBuffer => sourceMpfTab ? ActiveMpfSource?.Buffer : sourceConfigTab ? sourceConfig : sourceImageTab ? sourceVsp : sourceVsm;
     static string SourceDisplay(string value) => value.Replace("\t", "    ");
     float SourceWidth(string value) => fonts.Measure(SourceDisplay(value), SourceFontSize, monospaced: true);
 
@@ -33,6 +34,8 @@ public sealed partial class Viewer
         sourceRevision = editor.Revision;
         sourceVsm = new(editor.Vsm.Text);
         sourceVsp = new(editor.Images.Text);
+        sourceConfig = new(editor.Windows.Serialize());
+        sourceConfigTab = false;
         sourceMpfTab = false;
         sourceMpfIndex = 0;
         sourceMpfFiles.Clear();
@@ -72,7 +75,7 @@ public sealed partial class Viewer
         }
         try
         {
-            editor.ApplySource(sourceVsm.Text, sourceVsp.Text);
+            editor.ApplySource(sourceVsm.Text, sourceVsp.Text, sourceConfig?.Dirty == true ? sourceConfig.Text : null);
             layoutRevision = -1;
             SetClipSelection(null);
             selectedWindowEvent = -1;
@@ -82,13 +85,14 @@ public sealed partial class Viewer
                 sourceRevision = editor.Revision;
                 sourceVsm.MarkSaved();
                 sourceVsp.MarkSaved();
+                sourceConfig = new(editor.Windows.Serialize());
                 workflowError = "";
-                sourceMpfStatus = L.Get("VSM/VSP applied. Save or discard the remaining MPF drafts before closing.");
+                sourceMpfStatus = L.Get("Chart sources and config applied. Save or discard the remaining MPF drafts before closing.");
             }
             else CloseSourceEditor();
-            message = L.Get("Source applied. Undo restores the previous VSM and VSP.");
+            message = L.Get("Source applied. Undo restores the previous chart sources and config.");
         }
-        catch (Exception ex) when (ex is ArgumentException or InvalidDataException or IOException or FormatException)
+        catch (Exception ex) when (ex is ArgumentException or InvalidDataException or IOException or FormatException or System.Text.Json.JsonException)
         {
             workflowError = ex.Message;
         }
@@ -298,19 +302,19 @@ public sealed partial class Viewer
         var box = new Rect(24, 24, width - 48, height - 48);
         Canvas.Fill(box, panel);
         Canvas.Border(box, soft);
-        Text(L.Get("VSM / VSP / MPF SOURCE"), box.X + 20, box.Y + 16, 20, white, true);
-        if (WorkflowButton("VSM" + (sourceVsm?.Dirty == true ? " *" : ""), new(box.X + 20, box.Y + 52, 100, 28), active: !sourceMpfTab && !sourceImageTab))
+        Text(L.Get("VSM / VSP / MPF / CGMK SOURCE"), box.X + 20, box.Y + 16, 20, white, true);
+        if (WorkflowButton("VSM" + (sourceVsm?.Dirty == true ? " *" : ""), new(box.X + 20, box.Y + 52, 100, 28), active: !sourceConfigTab && !sourceMpfTab && !sourceImageTab))
         {
-            sourceMpfTab = false;
+            sourceConfigTab = sourceMpfTab = false;
             sourceImageTab = false;
             workflowError = "";
             sourceTop = 0;
             sourceLeft = 0;
             RevealSourceCursor();
         }
-        if (WorkflowButton("VSP" + (sourceVsp?.Dirty == true ? " *" : ""), new(box.X + 128, box.Y + 52, 100, 28), active: !sourceMpfTab && sourceImageTab))
+        if (WorkflowButton("VSP" + (sourceVsp?.Dirty == true ? " *" : ""), new(box.X + 128, box.Y + 52, 100, 28), active: !sourceConfigTab && !sourceMpfTab && sourceImageTab))
         {
-            sourceMpfTab = false;
+            sourceConfigTab = sourceMpfTab = false;
             sourceImageTab = true;
             workflowError = "";
             sourceTop = 0;
@@ -318,7 +322,16 @@ public sealed partial class Viewer
             RevealSourceCursor();
         }
         if (WorkflowButton("MPF" + (sourceMpfDrafts.Values.Any(file => file.Buffer.Dirty) ? " *" : ""), new(box.X + 236, box.Y + 52, 100, 28), active: sourceMpfTab)) OpenMpfSources();
-        Text(L.Get(sourceMpfTab ? "Ctrl/Cmd+S: save MPF | Ctrl/Cmd+Z: undo draft" : "Enter: newline | Ctrl/Cmd+Enter: apply | Ctrl/Cmd+Z: undo draft"), box.X + 350, box.Y + 60, 11, muted, max: box.W - 370);
+        if (WorkflowButton("cgmk_config.json" + (sourceConfig?.Dirty == true ? " *" : ""), new(box.X + 344, box.Y + 52, 165, 28), active: sourceConfigTab && !sourceMpfTab, enabled: sourceOwner?.Windows.Standalone == false))
+        {
+            sourceConfigTab = true;
+            sourceImageTab = sourceMpfTab = false;
+            sourceTop = 0;
+            sourceLeft = 0;
+            workflowError = "";
+            RevealSourceCursor();
+        }
+        Text(L.Get(sourceMpfTab ? "Ctrl/Cmd+S: save MPF | Ctrl/Cmd+Z: undo draft" : "Enter: newline | Ctrl/Cmd+Enter: apply | Ctrl/Cmd+Z: undo draft"), box.X + 520, box.Y + 60, 11, muted, max: Math.Max(0, box.W - 540));
         if (sourceMpfTab) DrawMpfSourcePicker(box);
         var area = new Rect(box.X + 16, box.Y + (sourceMpfTab ? 133 : 91), box.W - 32, box.H - (sourceMpfTab ? 227 : 185));
         Canvas.Fill(area, bg);

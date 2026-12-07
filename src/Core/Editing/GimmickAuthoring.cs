@@ -44,13 +44,21 @@ internal static class GimmickAuthoring
             words.All(word => (e.Name + " " + e.Category + " " + e.Summary).Contains(word, StringComparison.OrdinalIgnoreCase)))).ToArray();
     }
 
+    // CGMK 将这些名称注册到全局字典，但 Draw_74 在每个 proxy 实例上读取值。
+    internal static string? TargetScope(string? name, string? documented) =>
+        name is "prtrX" or "prtrY" or "prtrD" or "prsy" ? "proxy" : documented;
+
     /// <summary>
     /// 按 mod 的作用域推荐 proxy 目标：proxy 级钳到 0..count-1，global 与 custom 级固定 -1（GLOBAL），其余允许 -1..count-1。
     /// 这里只是给 UI 一个合理初值，真正的合法性由 <see cref="Create"/> 强制。
     /// </summary>
     public static int SuggestedProxy(VsmReference.Entry? entry, int current, int count) =>
-        entry?.Scope == "proxy" ? Math.Clamp(current, 0, Math.Max(0, count - 1)) :
-        entry?.Scope is "global" or "custom" ? -1 : Math.Clamp(current, -1, Math.Max(-1, count - 1));
+        TargetScope(entry?.Name, entry?.Scope) switch
+        {
+            "proxy" => Math.Clamp(current, 0, Math.Max(0, count - 1)),
+            "global" or "custom" => -1,
+            _ => Math.Clamp(current, -1, Math.Max(-1, count - 1))
+        };
 
     /// <summary>
     /// 校验并构造一条 VSM 事件。名字必须是实际 mod 名，<c>[lane]</c>/<c>[tid]</c>/<c>[image]</c> 这类占位符要先替换掉。
@@ -72,9 +80,9 @@ internal static class GimmickAuthoring
         if (template is { MatchPattern.Length: > 0 } &&
             !new Regex(template.MatchPattern, RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100)).IsMatch(name))
             throw new FormatException("The name does not match the selected template (check identifier / lane range).");
-        var info = template ?? Entry(name);
-        if (info?.Scope == "global" && proxy != -1) throw new FormatException("This mod requires GLOBAL (-1).");
-        if (info?.Scope == "proxy" && proxy < 0) throw new FormatException("This mod requires a proxy target.");
+        var scope = TargetScope(name, (template ?? Entry(name))?.Scope);
+        if (scope == "global" && proxy != -1) throw new FormatException("This mod requires GLOBAL (-1).");
+        if (scope == "proxy" && proxy < 0) throw new FormatException("This mod requires a proxy target.");
         ease = Easings.Normalize(ease.Trim());
         if (!Easings.IsKnown(ease)) throw new FormatException("Unknown easing.");
         string Val(string s) => s.Trim() == "_" ? "_" : VsmDocument.N(VsmDocument.Number(s));

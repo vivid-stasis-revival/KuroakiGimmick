@@ -29,7 +29,7 @@ public sealed partial class Viewer
         {
             Directory.CreateDirectory(root);
             string vsm = Path.Combine(root, "ENCORE.vsm");
-            File.WriteAllText(vsm, "!obj:obj_custom_gimmick\n0,0,linear,0,0,cover1,-1\n");
+            File.WriteAllText(vsm, "!obj:obj_custom_gimmick\n!proxies:2\n0,0,linear,0,0,cover1,-1\n");
             File.WriteAllText(Path.Combine(root, "cgmk_config.json"), "{\"JACKET_MANAGE_MODE\":\"normal\"}");
             Current = new(new ViewerProject { Gimmick = vsm, Profile = "core", RoomPreset = "none", GameUiEnabled = false });
             editor = new(Current);
@@ -46,6 +46,12 @@ public sealed partial class Viewer
             Sync();
             Check(!Current.SkinChangeEnabled && !editor.Vsm.Clips.Any(c => c.Name == "changeskin"), "quick-add undo restores config and event");
             OpenAddGimmick(GimmickAuthoring.Entry("changeskin"), 0);
+            Draw(1440, 940);
+            Check(addListMax > 0, "long add list exposes a scrollbar");
+            Handle(new() { Type = 0x401, Button = 1, X = addThumb.X + 3, Y = addThumb.Y + 2 });
+            Handle(new() { Type = 0x400, X = addRail.X, Y = addRail.Y + addRail.H });
+            Handle(new() { Type = 0x402, Button = 1, X = addRail.X, Y = addRail.Y + addRail.H });
+            Check(addListScroll == addListMax && addGrab == null && addName == "changeskin", "scrollbar reaches last row without selecting it");
             addTo = "3";
             CommitGimmick();
             Sync();
@@ -69,6 +75,21 @@ public sealed partial class Viewer
             editor.Undo();
             Sync();
             Check(Current.SkinChangeEnabled, "inspector toggle can be undone");
+
+            foreach (string name in new[] { "prtrX", "prtrY", "prtrD", "prsy" })
+            {
+                newProxy = -1;
+                OpenAddGimmick();
+                PickGimmick(GimmickAuthoring.Search("prt").Single(e => e.Name == name));
+                Check(addProxy == 0, name + " suggests the first proxy, not GLOBAL");
+                addProxy = -1;
+                CommitGimmick();
+                Check(workflow == "add" && workflowError.Length > 0, name + " rejects GLOBAL");
+                addProxy = name == "prtrX" ? 0 : 1;
+                CommitGimmick();
+                Check(workflow == "" && editor.Vsm.Clips.Any(c => c.Name == name && c.Proxy == addProxy),
+                    name + " was not added to the chosen proxy: " + workflowError);
+            }
 
             using var font = new SceneFont(Canvas.Gpu);
             using var target = new Target(Canvas.Gpu, 320, 180);

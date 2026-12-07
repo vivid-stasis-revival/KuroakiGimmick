@@ -15,8 +15,6 @@ public static class ModCatalog
     public static readonly string[] BinaryEases = KenomaGMK.Core.Easings.BinaryCurveNames.ToArray();
     /// <summary>当前基础协议已登记的 mod 名称。</summary>
     public static readonly HashSet<string> Supported = KenomaGMK.Runtime.Timeline.ChartModNames.Supported;
-    // 音乐控制别名仅用于执行；编辑与导出保留源名，不从无关或未知 mod 名中去掉感叹号。
-    internal static string MusicControlName(string name) => KenomaGMK.Core.ChartPlaybackMap.MusicControlName(name);
     /// <summary>
     /// 把二进制 mod ID 还原成名字。0..127 查 Globals；129 起按 id-129 查对象扩展表，表位置即编号。
     /// 无法识别时返回 global_N 或 obj:mod_N 占位，保留事件让报告能指出具体编号，不丢弃未知 mod。

@@ -74,7 +74,7 @@ public sealed partial class SceneRenderer
         canvas.Blend(BlendFactor.SourceAlpha, BlendFactor.InverseSourceAlpha);
     }
 
-    /// <summary>slash_anycol 斜线；非零 duration 会在区间内按 60 Hz 每 tick 生成新实例。col_convertion=0 时按原版交换 R/B。</summary>
+    /// <summary>slash_anycol 斜线；非零 duration 会在区间内按 60 Hz 每 tick 生成新实例。最新版 CGMK 接收作者输入的 RGB。</summary>
     void DrawSlashes(Session session, double time)
     {
         var timeline = session.Timeline;
@@ -119,8 +119,6 @@ public sealed partial class SceneRenderer
             double age = time - slash.Time;
             if (age < 0 || age >= 1) continue;
             uint rgb = (uint)Math.Clamp(timeline.Get("set_slash_col", slash.Time), 0, 16777215);
-            if (timeline.Get("col_convertion", slash.Time) == 0)
-                rgb = ((rgb & 255) << 16) | (rgb & 0xFF00) | ((rgb >> 16) & 255);
 
             float width = (float)(12 * (1 - age) * (1 - age));
             if (rgb != 0)

@@ -37,7 +37,7 @@ public sealed partial class Session
             },
             ["total"] = card.Stats.Total
         };
-        var pastAudioTail = new JsonArray(Chart.Mods.Where(e => SongAudio != null && Timeline.Bpm.Time(e.Beat) +
+        var pastAudioTail = new JsonArray(Chart.Mods.Where(e => !e.Name.StartsWith('!') && SongAudio != null && Timeline.Bpm.Time(e.Beat) +
             Math.Max(0, e.Duration) * 60 / Timeline.Bpm.BpmAtBeat(e.Beat) > SongAudio.Duration + 1e-6)
             .Select(e => (JsonNode?)new JsonObject
             {

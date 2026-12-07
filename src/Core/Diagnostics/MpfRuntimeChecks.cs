@@ -110,16 +110,16 @@ internal static class MpfRuntimeChecks
             var disabledMusic = Load(clockScript, SpeedChanges, files: dir =>
                 File.WriteAllText(Path.Combine(dir, "..", "cgmk_config.json"), "{\"ENABLE_MUSIC_CONTROL\":false}"));
             Near(disabledMusic.Time.Get("speed_read", 3), 1, "disabled music controls do not alter song speed");
-            var aliasedMusic = Load(clockScript, c =>
+            var commentedMusic = Load(clockScript, c =>
             {
                 SpeedChanges(c);
                 for (int i = 0; i < c.Mods.Count; i++) c.Mods[i] = c.Mods[i] with { Name = "!playspeed" };
             });
-            Check(!aliasedMusic.Chart.Diagnostics.Any(d => d.Error || d.Message.Contains("Unsupported mod:")),
-                "prefixed playspeed runs without unsupported diagnostics");
-            Near(aliasedMusic.Time.Get("speed_read", 1), 1, "prefixed callback preserves same-frame MPF ordering");
-            Near(aliasedMusic.Time.Get("speed_read", 1.5), .5, "MPF observes prefixed half-speed callback");
-            Near(aliasedMusic.Time.Get("speed_read", 3), 1.5, "MPF observes cumulative prefixed speed changes");
+            Check(!commentedMusic.Chart.Diagnostics.Any(d => d.Error || d.Message.Contains("Unsupported mod:")),
+                "commented playspeed has no unsupported diagnostics");
+            Near(commentedMusic.Time.Get("speed_read", 1), 1, "prefixed callback preserves same-frame MPF ordering");
+            Near(commentedMusic.Time.Get("speed_read", 1.5), 1, "MPF ignores commented half-speed callback");
+            Near(commentedMusic.Time.Get("speed_read", 3), 1, "MPF ignores successive commented speed changes");
 
             var longSong = Load("""
                 ::Init::

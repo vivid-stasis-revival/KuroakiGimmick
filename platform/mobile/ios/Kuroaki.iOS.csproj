@@ -11,7 +11,7 @@
     <ApplicationTitle>Kuroaki/Gimmick</ApplicationTitle>
     <AppIcon>AppIcon</AppIcon>
     <BundleOriginalResources>false</BundleOriginalResources>
-    <ApplicationVersion>2701</ApplicationVersion>
+    <ApplicationVersion>2702</ApplicationVersion>
     <ApplicationDisplayVersion>0.2.0</ApplicationDisplayVersion>
     <EnableCodeSigning>false</EnableCodeSigning>
     <BuildIpa>false</BuildIpa>

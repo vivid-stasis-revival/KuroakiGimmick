@@ -2,6 +2,13 @@
 
 版本以 `KuroakiGimmick.csproj` 为准。16.2 及更早的开发记录可通过 Git 历史查看。
 
+## v0.2.0 / 27.0.2
+
+- 修正以 `!` 开头的演出名被当成音乐控制别名的问题：保留源码，不执行跳拍、变速或创建轨道。
+- 时间轴 SOURCE 支持直接编辑 CGMK 配置 JSON，与 VSM/VSP 一起应用、撤销和导出；ADD GIMMICK 列表新增可拖动滚动条。
+- 自定义 proxy 支持 `NEW_PRTRX_CALCULATION` 的角度制透视和 `prtrD` 物距；修正添加窗口把 `prtrX`、`prtrY`、`prsy` 错判为 GLOBAL 的问题。`slash_anycol` 采用 RGB，不再读取已移除的 `col_convertion`。
+- 纳入 iOS 着色器符号导出、启动时 ZIP 导入修复，以及 macOS NativeAOT 打包的 SDK 选择修复。
+
 ## v0.2.0 / 27.0.1
 
 - Android 和 iOS 在没有预烘焙包时可直接从 GLSL 编译着色器；修复内置渲染器启动时因缺少 `.kgms` 而退出，自定义歌曲不再需要先在桌面烘焙。

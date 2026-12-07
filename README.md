@@ -6,7 +6,7 @@
 
 在同一条时间轴上编排 gimmick、图片、字幕、场景效果和窗口运动，并在歌曲场景中检查实际表现。
 
-![Version](https://img.shields.io/badge/version-0.2.0_%2F_27.0.1-94cddd?style=flat-square)
+![Version](https://img.shields.io/badge/version-0.2.0_%2F_27.0.2-94cddd?style=flat-square)
 ![.NET](https://img.shields.io/badge/.NET-10-b5a3e8?style=flat-square)
 ![Renderer](https://img.shields.io/badge/renderer-SDL3_GPU-94cddd?style=flat-square)
 ![Engine](https://img.shields.io/badge/engine-C%23_%2B_Rust-b5a3e8?style=flat-square)
@@ -72,7 +72,7 @@ KuroakiGimmick 的重点是**演出**，而不只是把 VSM 文本换一种方�
 
 ## 下载与平台支持
 
-当前版本为 **v0.2.0 / Build 27.0.1**，构建序号为 `2701`。
+当前版本为 **v0.2.0 / Build 27.0.2**，构建序号为 `2702`。
 
 [前往 GitHub Releases](https://github.com/vivid-stasis-revival/KuroakiGimmick/releases)
 
@@ -125,7 +125,7 @@ Nightly 用于提供最近的功能、兼容性改进和 Bug 修复。
 
 18.5：对齐 CGMK 1.14.2 的 MPF 结构体函数与调用规则，修正旧式字幕颜色；修复 `changeskin` 缺少 CGMK 开关，支持即时预览、撤销/重做、保存重开和导出，并在事件面板提供开关。
 
-18.4：修复 MPF 长时间预览预算误报，补齐歌曲速度等状态读取；修正图片时间偏移与缩放的相互影响，支持 `imgxb`/`imgyb`；接入 `!jumpto_beat`、`!playspeed` 兼容别名，并更新 tips。完整更新见 [CHANGELOG](CHANGELOG.md)。
+18.4：修复 MPF 长时间预览预算误报，补齐歌曲速度等状态读取；修正图片时间偏移与缩放的相互影响，支持 `imgxb`/`imgyb`；当前版本已纠正当时的音乐控制别名：mod 名以 `!` 开头的行保留为注释，不执行，并更新 tips。完整更新见 [CHANGELOG](CHANGELOG.md)。
 
 18.3 接入 Custom Gimmicks 1.14 自定义 MPF，修正脚本时序与补间竞争，保留保存/移动/导出时的脚本关联，并新增 MPF 源码直接编辑、保存和预览更新。
 
@@ -683,7 +683,7 @@ dotnet run -c Release --no-build -- \
 
 ## 构建与发布
 
-当前应用版本为 **v0.2.0 / Build 27.0.1**。
+当前应用版本为 **v0.2.0 / Build 27.0.2**。
 
 最终版本号以 [KuroakiGimmick.csproj](KuroakiGimmick.csproj) 为准。
 

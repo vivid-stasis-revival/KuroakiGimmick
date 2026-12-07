@@ -103,6 +103,21 @@ internal static class Cgmk1142Checks
 
             var initial = new Session(project.Copy());
             var editor = new EditorDocument(initial);
+            const string tilt = "!obj:obj_custom_gimmick\n!proxies:1\n0,0,linear,30,30,prtrX,0\n0,0,linear,-30,-30,prtrY,0\n";
+            editor.ApplySource(tilt, "", """{"NEW_PRTRX_CALCULATION":true,"unknown":42}""");
+            var angled = new Session(editor.Project.Copy(), editedVsm: editor.Vsm.Text, editedWindows: editor.CompiledWindows());
+            var projection = Graphics.ProxyGeometry.Sample(angled.Timeline, 0, 0, true).Projection;
+            Near(projection.M14, -.5 / 320, "degree mode horizontal perspective and default distance");
+            Near(projection.M24, .5 / 320, "degree mode vertical perspective");
+            var flat = new Session(editor.Project.Copy(), editedVsm: tilt + "0,0,linear,0,0,prtrD,0\n", editedWindows: editor.CompiledWindows());
+            var flatMatrix = Graphics.ProxyGeometry.Sample(flat.Timeline, 0, 0, true).Projection;
+            Near(flatMatrix.M11, Math.Cos(Math.PI / 6), "zero distance retains cosine compression");
+            Near(flatMatrix.M14, 0, "zero distance disables perspective");
+            Check(JsonNode.Parse(ChartExportInput.Capture(editor, angled).ConfigText)!["unknown"]!.GetValue<int>() == 42, "raw config survives export");
+            try { editor.ApplySource("", "", "{"); throw new InvalidDataException("invalid JSON applied"); }
+            catch (System.Text.Json.JsonException) { Check(editor.Vsm.Text == tilt, "invalid config leaves VSM untouched"); }
+            editor.Undo();
+            Check(!editor.Dirty && File.ReadAllText(configPath) == originalConfig, "raw config and VSM undo together without overwriting input");
             var clip = new VsmDocument.Clip(Guid.NewGuid(), 0, 10, "linear", "0", "3", "changeskin", -1);
             editor.Change("Add skin", () => editor.Vsm.Add(clip));
             Check(WindowMotionConfig.Flag(editor.Windows.Root, "ENABLE_SKIN_CHANGE"), "authoring enables CGMK setting");

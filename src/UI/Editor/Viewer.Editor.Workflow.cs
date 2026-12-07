@@ -32,7 +32,21 @@ public sealed partial class Viewer
     int addProxy = -1, addListScroll;
     bool workflowInput, addSwitchObject;
     float workflowAlpha;
-    Rect addListRect;
+    Rect addListRect, addRail, addThumb;
+    int addListMax;
+    float? addGrab;
+    void EndAddScroll()
+    {
+        if (addGrab == null) return;
+        addGrab = null;
+        Sdl.SDL_CaptureMouse(false);
+    }
+    void DragAddScroll(float y)
+    {
+        float travel = addRail.H - addThumb.H;
+        if (travel > 0 && addGrab is float offset)
+            addListScroll = (int)Math.Round(Math.Clamp((y - addRail.Y - offset) / travel, 0, 1) * addListMax);
+    }
     VsmReference.Entry? addTemplate;
     Guid? activeMarker;
     ChartExportKind exportKind;
@@ -298,11 +312,24 @@ public sealed partial class Viewer
             click = held = false;
             return true;
         }
+        if (addGrab != null && (e.Type == 0x20F || e.Type == 0x300 && e.Scan == 41)) EndAddScroll();
         if (inlineField == AddSearchKey && HandleInlineInput(e)) return true;
         if (e.Type is 0x400 or 0x401 or 0x402)
         {
             mouseX = e.X;
             mouseY = e.Y;
+            if (workflow == "add" && addListMax > 0 && e.Type == 0x401 && e.Button == 1 && addRail.Contains(mouseX, mouseY))
+            {
+                addGrab = addThumb.Contains(mouseX, mouseY) ? mouseY - addThumb.Y : addThumb.H / 2;
+                Sdl.SDL_CaptureMouse(true);
+            }
+            if (addGrab != null)
+            {
+                DragAddScroll(mouseY);
+                if (e.Type == 0x402 && e.Button == 1) EndAddScroll();
+                click = held = false;
+                return true;
+            }
             if (workflow.Length > 0 && e.Type == 0x401 && e.Button == 1) click = true;
             held = false;
             return true;
@@ -350,7 +377,7 @@ public sealed partial class Viewer
         {
             imageSaveConflict = null;
             sourceOwner = null;
-            sourceVsm = sourceVsp = null;
+            sourceVsm = sourceVsp = sourceConfig = null;
             return;
         }
         using var fade = Canvas.Opacity(workflowAlpha);
@@ -428,12 +455,21 @@ public sealed partial class Viewer
         var results = GimmickAuthoring.Search(query);
         addListRect = new(box.X + 24, box.Y + 110, split - box.X - 40, box.H - 175);
         int visible = Math.Max(1, (int)(addListRect.H / 34));
-        addListScroll = Math.Clamp(addListScroll, 0, Math.Max(0, results.Length - visible));
+        addListMax = Math.Max(0, results.Length - visible);
+        addListScroll = Math.Clamp(addListScroll, 0, addListMax);
+        addRail = new(addListRect.X + addListRect.W - 16, addListRect.Y, 16, addListRect.H);
+        if (addListMax > 0)
+        {
+            float h = Math.Min(addRail.H, Math.Max(22, addRail.H * visible / results.Length));
+            addThumb = new(addRail.X, addRail.Y + (addRail.H - h) * addListScroll / addListMax, addRail.W, h);
+            Canvas.Fill(addRail, Theme.ScrollTrack);
+            Canvas.Fill(addThumb, Theme.ScrollThumb);
+        }
         Canvas.Clip(addListRect);
         for (int row = 0; row < visible && row + addListScroll < results.Length; row++)
         {
             var entry = results[row + addListScroll];
-            if (WorkflowButton(entry.Name, new(addListRect.X, addListRect.Y + row * 34, addListRect.W, 31), active: addTemplate?.Id == entry.Id)) PickGimmick(entry);
+            if (WorkflowButton(entry.Name, new(addListRect.X, addListRect.Y + row * 34, addListRect.W - (addListMax > 0 ? 18 : 0), 31), active: addTemplate?.Id == entry.Id)) PickGimmick(entry);
         }
         Canvas.Clip(null);
         Text(L.Format($"{results.Length} entries / custom names allowed"), box.X + 24, box.Y + box.H - 42, 12, muted, max: split - box.X - 30);

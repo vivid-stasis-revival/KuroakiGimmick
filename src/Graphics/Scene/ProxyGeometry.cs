@@ -96,8 +96,22 @@ public readonly record struct ProxyGeometry
             float c = (float)Math.Cos(angle * Math.PI / 180), s = (float)Math.Sin(angle * Math.PI / 180);
             var rotation = new Matrix4x4(c, s, 0, 0, -s, c, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1);
             var trapezoid = Matrix4x4.Identity;
-            trapezoid.M14 = (float)M("prtrX");
-            trapezoid.M24 = (float)M("prtrY");
+            double tx = M("prtrX"), ty = M("prtrY");
+            if (timeline.DegreeProxyTilt)
+            {
+                tx *= Math.PI / 180;
+                ty *= Math.PI / 180;
+                double distance = M("prtrD"), inv = distance == 0 ? 0 : 1 / distance;
+                trapezoid.M11 = (float)Math.Cos(ty);
+                trapezoid.M22 = (float)Math.Cos(tx);
+                trapezoid.M14 = (float)(Math.Sin(ty) * inv);
+                trapezoid.M24 = (float)(Math.Sin(tx) * inv);
+            }
+            else
+            {
+                trapezoid.M14 = (float)tx;
+                trapezoid.M24 = (float)ty;
+            }
             var skew = Matrix4x4.Identity;
             skew.M12 = -(float)M("prsy");
             skew.M21 = -(float)M("prsx");
