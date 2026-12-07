@@ -104,7 +104,9 @@ internal static class Cgmk1142Checks
             var initial = new Session(project.Copy());
             var editor = new EditorDocument(initial);
             const string tilt = "!obj:obj_custom_gimmick\n!proxies:1\n0,0,linear,30,30,prtrX,0\n0,0,linear,-30,-30,prtrY,0\n";
-            editor.ApplySource(tilt, "", """{"NEW_PRTRX_CALCULATION":true,"unknown":42}""");
+            // ApplySource replaces the complete config. Keep this synthetic chart
+            // in normal jacket mode: the tilt test does not ship a Plaudite catalog.
+            editor.ApplySource(tilt, "", """{"JACKET_MANAGE_MODE":"normal","NEW_PRTRX_CALCULATION":true,"unknown":42}""");
             var angled = new Session(editor.Project.Copy(), editedVsm: editor.Vsm.Text, editedWindows: editor.CompiledWindows());
             var projection = Graphics.ProxyGeometry.Sample(angled.Timeline, 0, 0, true).Projection;
             Near(projection.M14, -.5 / 320, "degree mode horizontal perspective and default distance");

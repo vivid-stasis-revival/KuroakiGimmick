@@ -8,6 +8,7 @@ on:
       - 'src/Core/Parsing/**'
       - 'src/Core/Timing/**'
       - 'src/Core/Diagnostics/Mpf*'
+      - 'src/Core/Diagnostics/Cgmk*'
       - 'src/Core/Export/ChartExport.cs'
       - 'src/Core/Models/ViewerProject.cs'
       - 'src/Core/Editing/EditorDocument.cs'
