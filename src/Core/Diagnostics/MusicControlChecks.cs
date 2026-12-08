@@ -17,7 +17,7 @@ internal static class MusicControlChecks
         Chart Parse(string text)
         {
             var chart = new Chart();
-            VsmReader.ReplaceModsText(chart, text, "music.vsm");
+            HostCharts.ReplaceModsText(chart, text, "music.vsm");
             chart.Notes.Add(new(2, 3, 0, 2, new Dictionary<int, object> { [1] = 120d }));
             return chart;
         }
@@ -35,7 +35,7 @@ internal static class MusicControlChecks
         Check(chart.Mods[0].Name == "!jumpto_beat" && chart.Mods[1].Name == "!playspeed", "evaluation preserves source names");
         Check(VsmDocument.FromText(source).Text == source, "editor preserves source text");
         chart.Mods.Add(new(700, 3, "linear", 0, 1, "!cover1", -1, 2));
-        var timeline = new Timeline(chart, new ViewerProject { Bpm = 60, Profile = "core" }, 600);
+        var timeline = HostTimeline.Create(chart, new ViewerProject { Bpm = 60, Profile = "core" }, 600);
         Check(!chart.Diagnostics.Any(d => d.Error || d.Message.Contains("Unsupported mod:")), "commented events do not report unsupported mods");
         Check(timeline.End == 600 && !timeline.Tracks.Keys.Any(k => k.Item1.StartsWith('!')),
             "commented non-music events neither create tracks nor extend the timeline");
@@ -46,7 +46,7 @@ internal static class MusicControlChecks
             Directory.CreateDirectory(root);
             File.WriteAllText(Path.Combine(root, "cgmk_config.json"), "{\"ENABLE_MUSIC_CONTROL\":false}");
             var disabledChart = original;
-            var disabled = new Timeline(disabledChart, new ViewerProject { Gimmick = Path.Combine(root, "ENCORE.vsm"), Bpm = 60 }, 600);
+            var disabled = HostTimeline.Create(disabledChart, new ViewerProject { Gimmick = Path.Combine(root, "ENCORE.vsm"), Bpm = 60 }, 600);
             Check(disabled.MusicPlayback.Controls.Count == 0 && disabled.MusicPlayback.RateAt(0) == 1,
                 "disabled music controls suppress both callbacks");
             Check(disabled.SourceNoOps.Count == 2 && !disabledChart.Diagnostics.Any(d => d.Message.Contains("Unsupported mod:")),

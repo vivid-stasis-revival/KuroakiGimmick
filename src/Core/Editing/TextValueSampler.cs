@@ -5,7 +5,7 @@ namespace KuroakiGimmick.Core.Editing;
 /// </summary>
 public sealed class TextValueSampler
 {
-    readonly Dictionary<string, List<Timeline.Segment>> tracks = new(StringComparer.Ordinal);
+    readonly Dictionary<string, List<ModSegment>> tracks = new(StringComparer.Ordinal);
     readonly BpmMap map;
     /// <summary>
     /// 按 (拍, Order) 把事件铺进各自的属性轨；Order 是源文件顺序，同拍事件必须照此叠加。
@@ -17,23 +17,23 @@ public sealed class TextValueSampler
     {
         this.map = map;
         var chart = new Chart();
-        VsmReader.ReplaceModsText(chart, document.Text, "text-authoring.vsm");
+        HostCharts.ReplaceModsText(chart, document.Text, "text-authoring.vsm");
         foreach (var e in chart.Mods.Where(e => e.Proxy == -1 && CustomText.TryMod(e.Name, out _, out _) && Easings.IsKnown(e.Ease))
             .OrderBy(e => e.Beat).ThenBy(e => e.Order))
         {
             if (!tracks.TryGetValue(e.Name, out var list)) tracks[e.Name] = list = [];
             // Timeline 只认秒：拍先经 BPM map 换成秒，duration 按起点 BPM 折回秒。
-            double time = map.Time(e.Beat), at = Timeline.Evaluate(list, time, ModCatalog.Default(e.Name, -1));
+            double time = map.Time(e.Beat), at = ModSegment.Sample(list, time, ModDefaults.Default(e.Name, -1), static s => s.Time, static s => s);
             list.Add(new(time, e.Duration * 60 / map.BpmAtBeat(e.Beat), e.From == 573613 ? at : e.From,
-                e.To == 573613 ? at : e.To, e.Ease, e));
+                e.To == 573613 ? at : e.To, e.Ease));
         }
     }
-    /// <summary>求某条属性轨在某一拍的取值；该属性没有任何事件时返回 ModCatalog 的默认值，而不是 0。</summary>
+    /// <summary>求某条属性轨在某一拍的取值；该属性没有任何事件时返回 ModDefaults 的默认值，而不是 0。</summary>
     /// <param name="name">完整文本属性名。</param>
     /// <param name="beat">谱面位置，单位为拍。</param>
     /// <returns>对应属性的采样值或协议默认值。</returns>
     public double Get(string name, double beat) => tracks.TryGetValue(name, out var list)
-        ? Timeline.Evaluate(list, map.Time(beat), ModCatalog.Default(name, -1)) : ModCatalog.Default(name, -1);
+        ? ModSegment.Sample(list, map.Time(beat), ModDefaults.Default(name, -1), static s => s.Time, static s => s) : ModDefaults.Default(name, -1);
     /// <summary>求取给定拍数的文本属性，无轨道时采用对应协议默认值。</summary>
     /// <param name="kind">文本属性键。</param>
     /// <param name="id">字幕轨 ID。</param>

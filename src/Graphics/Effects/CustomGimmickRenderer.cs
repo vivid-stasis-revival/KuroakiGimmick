@@ -51,14 +51,14 @@ public sealed partial class CustomGimmickRenderer : IDisposable
                     relative = name[..separator] + "/" + frame.ToString("D4") + ".png";
                 }
             }
-            string file = nativeFile ?? ResourceFiles.ContainedFile(root, relative);
-            new ImageResourceBudget().Check(file);
+            string file = nativeFile ?? ResourcePaths.ContainedFile(root, relative);
+            HostAssets.ImageBudget().Check(file);
             canvas.Flush();
             texture = Texture.Load(canvas.Gpu, file);
             textures.Add(key, texture);
             return texture;
         }
-        catch (Exception ex) when (ResourceFiles.IsResourceError(ex))
+        catch (Exception ex) when (ResourcePaths.IsResourceError(ex))
         {
             failed.Add(key);
             session.Chart.Diagnostics.Add(new("custom-gimmick/" + name, 0, ex.Message, true));

@@ -41,7 +41,7 @@ public static class NativeSequenceAudio
                 if (!decoded.TryGetValue(path, out var audio)) decoded[path] = audio = AudioData.Decode(path);
                 foreach (double trigger in triggers) clips.Add(new(audio, Math.Max(cue.Time, trigger), cue.Gain));
             }
-            catch (Exception error) when (ResourceFiles.IsResourceError(error) || error is System.ComponentModel.Win32Exception)
+            catch (Exception error) when (ResourcePaths.IsResourceError(error) || error is System.ComponentModel.Win32Exception)
             {
                 profile.Fail("audio/" + cue.Path, "Voice decode failed: " + error.Message);
             }

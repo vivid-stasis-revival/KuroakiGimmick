@@ -228,7 +228,6 @@
     <Compile Include="src/**/*.cs" />
     <InternalsVisibleTo Include="Regression" />
     <ProjectReference Include="ThirdParty/KenomaGMK/src/KenomaGMK.Core/KenomaGMK.Core.csproj" />
-    <Compile Remove="src/Core/Timing/MpfScriptLanguage.cs;src/Core/Diagnostics/MpfLanguageChecks.cs" />
     <ProjectReference Include="ThirdParty/KenomaGMK/src/KenomaGMK.Runtime/KenomaGMK.Runtime.csproj" />
     <Using Include="KenomaGMK.Runtime.Mpf.MpfScriptLanguage" Alias="MpfScriptLanguage" />
     <EmbeddedResource Include="Assets/tips.json" LogicalName="KuroakiGimmick.Tips.json" />
@@ -250,19 +249,6 @@
     <EmbeddedResource Include="Assets/Documentation/vsm-reference.json"
                       LogicalName="KuroakiGimmick.VsmReference.json"
                       Condition="Exists('Assets/Documentation/vsm-reference.json')" />
-
-
-    <EmbeddedResource Include="Assets/Catalog/legacy-per-frame-bindings.json"
-                      LogicalName="KuroakiGimmick.LegacyPerFrameBindings.json"
-                      Condition="Exists('Assets/Catalog/legacy-per-frame-bindings.json')" />
-
-    <EmbeddedResource Include="Assets/Catalog/jackets.json"
-                      LogicalName="KuroakiGimmick.JacketCatalog.json"
-                      Condition="Exists('Assets/Catalog/jackets.json')" />
-
-    <EmbeddedResource Include="Assets/Catalog/room-associations.json"
-                      LogicalName="KuroakiGimmick.RoomAssociations.json"
-                      Condition="Exists('Assets/Catalog/room-associations.json')" />
   </ItemGroup>
 
 

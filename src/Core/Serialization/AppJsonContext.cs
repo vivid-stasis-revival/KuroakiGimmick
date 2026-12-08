@@ -20,7 +20,7 @@ namespace KuroakiGimmick.Core;
 [JsonSerializable(typeof(string[]))]
 [JsonSerializable(typeof(float[]))]
 [JsonSerializable(typeof(double))]
-[JsonSerializable(typeof(Timeline.SourceNoOp[]))]
+[JsonSerializable(typeof(CustomTimeline.Ignored[]))]
 [JsonSerializable(typeof(ChartPlaybackMap.Segment[]))]
 [JsonSerializable(typeof(ChartPlaybackMap.Control[]))]
 [JsonSerializable(typeof(Diagnostic[]))]

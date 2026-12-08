@@ -28,7 +28,7 @@ internal static class EditorTrackHelp
     /// <summary>文档条目未覆盖时的内置说明表。默认值取自 ModCatalog，会随工程 ScrollSpeed 变化，因此每次查询都重新求值。</summary>
     static Info Legacy(string name, int target, Session session)
     {
-        double def = ModCatalog.Default(name, target, session.Project.ScrollSpeed);
+        double def = KenomaGMK.Runtime.Timeline.ModDefaults.Default(name, target, session.Project.ScrollSpeed);
         string defaultText = double.IsFinite(def) && Math.Abs(def) < 1e12 ? def.ToString("0.####") : "source-defined";
 
         if (CustomImages.TryMod(name, out string imageKind, out string imageId))
@@ -209,7 +209,7 @@ internal static class EditorTrackHelp
     /// <summary>未知 mod 的兜底说明：只陈述原始名与默认值，明确不替 UI 编造未记录的语义。</summary>
     static Info Generic(string name, string defaultText)
     {
-        bool supported = ModCatalog.Supported.Contains(name);
+        bool supported = KenomaGMK.Runtime.Timeline.ChartModNames.Supported.Contains(name);
         return new(supported ? L.Get("已识别的 VSM mod。") : L.Get("源 VSM mod；语义未内置说明。"), [
             L.Format($"原始 identifier：{name}；默认值（当前目录规则）：{defaultText}。"),
             supported ? L.Get("预览器已把它列为支持项；具体视觉效果仍取决于当前对象 / 资源 / 房间。") : L.Get("编辑器会保留并允许编辑结构化事件，但不会凭空编造未知语义。"),

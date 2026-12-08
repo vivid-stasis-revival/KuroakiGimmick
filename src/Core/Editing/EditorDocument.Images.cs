@@ -24,7 +24,7 @@ public sealed partial class EditorDocument
             throw new FormatException("Invalid drop position.");
         if (batch.Images.Count == 0) throw new ArgumentException("No images to import.");
         var chart = new Chart();
-        VsmReader.ReplaceModsText(chart, Vsm.Text, "image-import.vsm");
+        HostCharts.ReplaceModsText(chart, Vsm.Text, "image-import.vsm");
         // 自定义图片只在 obj_custom_gimmick 下生效。改 obj 会影响整份谱面的表现，必须由调用方先拿到用户确认。
         if (chart.ObjectName != "obj_custom_gimmick" && !switchObject)
             throw new InvalidOperationException("Confirm switching to obj_custom_gimmick before importing images.");

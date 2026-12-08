@@ -14,13 +14,13 @@ public sealed partial class EditorDocument
     /// <summary>首次编辑旧工程或歌曲脚本前复制当前难度和 GLOBAL 两套源。之后预览、编辑和保存共享相同的解析根。</summary>
     internal void EnsureEditableMpfSources()
     {
-        string? root = MpfScriptSources.Root(Project);
+        string? root = HostAssets.MpfRoot(Project);
         if (root == null || privateMpf) return;
         if (Project.PackageDirectory is { } owned && Path.GetFullPath(root) == Path.Combine(owned, "song")) return;
-        string difficulty = MpfScriptSources.Difficulty(Project);
+        string difficulty = HostAssets.MpfDifficulty(Project);
         string folder = ProjectWorkspace.Create();
         string target = Directory.CreateDirectory(Path.Combine(folder, "cmpf")).FullName;
-        foreach (string source in MpfScriptSources.ProjectFiles(root, difficulty))
+        foreach (string source in MpfSourceCatalog.FindProjectFiles(root, difficulty))
             File.Copy(source, Path.Combine(target, Path.GetFileName(source)));
         Project.MpfSourceRoot = folder;
         Project.MpfSourceDifficulty = difficulty;

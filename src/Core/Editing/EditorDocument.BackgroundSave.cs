@@ -36,14 +36,14 @@ public sealed partial class EditorDocument
         cleanTexts = saveOrigin.TextSources;
         cleanMarkers = saveOrigin.Markers;
         cleanTrackOrder = saveOrigin.TrackOrder;
-        if (freezeMpf && MpfScriptSources.Root(Project) is { } root)
+        if (freezeMpf && HostAssets.MpfRoot(Project) is { } root)
         {
             // MPF saves atomically replace the file. Pin its old handle, not its path;
             // reading the script bytes remains background work, including on Windows.
             FrozenMpf = new(StringComparer.Ordinal);
             try
             {
-                foreach (string file in MpfScriptSources.ProjectFiles(root, MpfScriptSources.Difficulty(Project)))
+                foreach (string file in MpfSourceCatalog.FindProjectFiles(root, HostAssets.MpfDifficulty(Project)))
                     FrozenMpf.Add(Path.GetFileName(file), File.Open(file, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete));
             }
             catch { ReleaseSaveFiles(); throw; }

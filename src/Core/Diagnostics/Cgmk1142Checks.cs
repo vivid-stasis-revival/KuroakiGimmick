@@ -35,7 +35,7 @@ internal static class Cgmk1142Checks
                 var chart = new Chart { ObjectName = "obj_custom_gimmick" };
                 chart.PerFrame.Add(new(0, 1, "test"));
                 chart.PerFrame.Add(new(2, 3, "test"));
-                return (new Timeline(chart, project, 3), chart);
+                return (HostTimeline.Create(chart, project, 3), chart);
             }
             var structures = RunScript("""
                 ::Init::
@@ -96,7 +96,7 @@ internal static class Cgmk1142Checks
             File.WriteAllText(Path.Combine(root, "cmpf", "GLOBAL.added.vsmpf"), "::Main::\nset_mod_val(\"new_file\",7);");
             var discovered = new Chart { ObjectName = "obj_custom_gimmick" };
             discovered.PerFrame.Add(new(0, 1, "added"));
-            Near(new Timeline(discovered, project, 1).Get("new_file", .5), 7, "new scripts discovered on rebuild");
+            Near(HostTimeline.Create(discovered, project, 1).Get("new_file", .5), 7, "new scripts discovered on rebuild");
             var changed = RunScript("::Main::\nset_mod_val(\"counter\",123);");
             Near(changed.Time.Get("counter", .5), 123, "edited script reloaded on rebuild");
             Near(firstRun.Time.Get("counter", .5), 30, "existing timeline remains an immutable snapshot");
@@ -161,7 +161,7 @@ internal static class Cgmk1142Checks
                 "standalone window overlay preserves song config and enables skin");
             var sides = new Chart { ObjectName = "obj_custom_gimmick" };
             sides.Mods.Add(new(0, 0, "linear", 0, 0, "sides", -1, 0));
-            Check(new Timeline(sides, project, 1).Callbacks.Any(c => c.Name == "sides"), "1.14.2 retains sides callback after duplicate registration removal");
+            Check(HostTimeline.Create(sides, project, 1).Callbacks.Any(c => c.Name == "sides"), "1.14.2 retains sides callback after duplicate registration removal");
             Console.WriteLine("PASS CGMK 1.14.2: " + checks + " checks");
         }
         finally

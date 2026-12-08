@@ -30,7 +30,7 @@ internal static class MpfRuntimeChecks
             chart.PerFrame.Add(new(0, 5, "test"));
             configure?.Invoke(chart);
             var project = new ViewerProject { Chart = chartPath, Bpm = 60, Profile = "core" };
-            return (new Timeline(chart, project, end), chart);
+            return (HostTimeline.Create(chart, project, end), chart);
         }
         try
         {

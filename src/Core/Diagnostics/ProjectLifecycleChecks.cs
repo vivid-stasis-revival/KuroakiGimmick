@@ -29,7 +29,7 @@ internal static class ProjectLifecycleChecks
             Guid mark = doc.Mark(1.25);
             doc.SetTextCue("title", 1, "edited");
             doc.EnsureEditableMpfSources();
-            string editedMpf = MpfScriptSources.Resolve(doc.Project).Files["wave"];
+            string editedMpf = HostAssets.ResolveMpfSources(doc.Project).Files["wave"];
             File.WriteAllText(editedMpf, script.Replace("0.2", "0.7"));
             doc.MarkPackageResourceChanged();
             Check(File.ReadAllText(Path.Combine(scripts, "GLOBAL.wave.vsmpf")) == script, "MPF edits escaped the workspace");
@@ -37,7 +37,7 @@ internal static class ProjectLifecycleChecks
             var recovered = Session.Load(doc.RecoveryPath!);
             Check(recovered.Project.EditorMarkers.Single().Id == mark &&
                 File.ReadAllText(recovered.Project.TextFiles!["title"]).Contains("edited") &&
-                File.ReadAllText(MpfScriptSources.Resolve(recovered.Project).Files["wave"]).Contains("0.7"), "recover edited sources");
+                File.ReadAllText(HostAssets.ResolveMpfSources(recovered.Project).Files["wave"]).Contains("0.7"), "recover edited sources");
             doc.SavePackage(package);
             Check(!doc.Dirty && doc.CanUndo && doc.SavedProjectPath == package, "committed dirty/undo state");
             Check(doc.Project.CreatedWith == Paths.Version, "creation version");
@@ -52,11 +52,11 @@ internal static class ProjectLifecycleChecks
             string packageHash = Hash(package);
             Check(File.ReadAllText(doc.Project.Chart!) == chartText && doc.Markers.Single().Id == mark, "independent reopen");
             Check(doc.TextSources["title"].Contains("edited") && doc.Windows.Root["future_extension"]!.GetValue<int>() == 17, "subtitles and CGMK round trip");
-            string oldMpf = MpfScriptSources.Resolve(doc.Project).Files["wave"];
+            string oldMpf = HostAssets.ResolveMpfSources(doc.Project).Files["wave"];
             doc.Project.CreatedWith = "prior-build";
             doc.SavePackage(copy);
             Check(Session.Load(copy).Project.CreatedWith == "prior-build", "save as overwrote creation version");
-            string newMpf = MpfScriptSources.Resolve(doc.Project).Files["wave"];
+            string newMpf = HostAssets.ResolveMpfSources(doc.Project).Files["wave"];
             File.WriteAllText(newMpf, script);
             doc.MarkPackageResourceChanged();
             Check(oldMpf != newMpf && File.ReadAllText(oldMpf).Contains("0.7") && Hash(package) == packageHash, "Save As shared mutable files");
@@ -94,7 +94,7 @@ internal static class ProjectLifecycleChecks
             loose.SaveCopy(json);
             var referenced = Session.Load(json);
             Check(referenced.Project.Version == 1 && File.ReadAllText(referenced.Project.Chart!) == chartText &&
-                File.ReadAllText(MpfScriptSources.Resolve(referenced.Project).Files["wave"]).Contains("0.7") &&
+                File.ReadAllText(HostAssets.ResolveMpfSources(referenced.Project).Files["wave"]).Contains("0.7") &&
                 referenced.Project.EditorMarkers.Any(marker => marker.Beat == 11), "persistent legacy resources after cache removal");
             doc.Mark(8);
             File.AppendAllText(copy, "external change");

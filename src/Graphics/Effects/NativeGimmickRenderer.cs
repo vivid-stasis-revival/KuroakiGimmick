@@ -123,9 +123,9 @@ public sealed partial class NativeGimmickRenderer : IDisposable
         {
             // 改变纹理分配/状态之前，先提交已排队的顶点。
             canvas.Flush();
-            var size = new ImageResourceBudget().Check(path);
+            var size = HostAssets.ImageBudget().Check(path);
             long bytes = (long)size.Width * size.Height * 4;
-            while (textureBytes + bytes > ResourceFiles.DecodedImageLimit)
+            while (textureBytes + bytes > ResourceLimits.DecodedImageBytes)
             {
                 (string Path, bool Repeat, bool Linear)? victim = null;
                 long oldest = long.MaxValue;
@@ -148,7 +148,7 @@ public sealed partial class NativeGimmickRenderer : IDisposable
             textureBytes += bytes;
             return image;
         }
-        catch (Exception exception) when (ResourceFiles.IsResourceError(exception))
+        catch (Exception exception) when (ResourcePaths.IsResourceError(exception))
         {
             failedTextures.Add(key);
             current.Fail(name, "Image decode failed: " + exception.Message);

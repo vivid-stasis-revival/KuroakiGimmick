@@ -47,9 +47,9 @@ internal static class ChartSizeChecks
                 using (ChartLoadLimits.Override(false))
                 {
                     // 用原始加载器独立验证上限在开始解析前生效，排除原生回退诊断的干扰。
-                    Reject(() => VscReader.LoadOriginal(chart));
+                    Reject(() => HostCharts.LoadVscOriginal(chart));
                     Reject(() => VsmBeatRange.Parse("0:1000000:1", double.Parse));
-                    Reject(() => ResourceFiles.ReadText(text, 4));
+                    Reject(() => ResourcePaths.ReadText(text, 4));
                     Reject(() => AudioData.ValidateSampleCount(AudioData.MaxDecodedBytes / 4 + 1));
                 }
                 using (ChartLoadLimits.Override(true))
@@ -58,9 +58,9 @@ internal static class ChartSizeChecks
                     Check(!ChartLoadLimits.Unlimited, "Mobile/Switch must never disable limits.");
 #else
                     Check(!ChartLoadLimits.Exceeds(long.MaxValue, 1), "An artificial size limit remained active.");
-                    Check(VscReader.Load(chart).Notes.Count == 1, "Chart over 128 MiB failed to load.");
-                    Check(VsmBeatRange.Parse("0:1000000:1", double.Parse).Count == 1_000_001, "Event expansion is still limited.");
-                    Check(ResourceFiles.ReadText(text, 4) == "12345678", "Resource size limit remained active.");
+                    Check(HostCharts.LoadVsc(chart).Notes.Count == 1, "Chart over 128 MiB failed to load.");
+                    Check(VsmBeatRange.Parse("0:1000000:1", double.Parse, ChartLoadLimits.CountLimit(1_000_000)).Count == 1_000_001, "Event expansion is still limited.");
+                    Check(ResourcePaths.ReadText(text, 4, ChartLoadLimits.Unlimited) == "12345678", "Resource size limit remained active.");
                     Check(AudioData.ValidateSampleCount(AudioData.MaxDecodedBytes / 4 + 1) > 0, "PCM size limit remained active.");
                     Check(VsmDocument.FromText("0:1000000:1,0,linear,0,1,prx,0\n").Clips.Single().RepeatCount == 1_000_001, "Editor still capped repeat count.");
                     Reject(() => VsmBeatRange.Parse("0:5:0", double.Parse)); // 放开大小限制后仍须执行结构校验。
@@ -69,7 +69,7 @@ internal static class ChartSizeChecks
 #endif
                 }
             }
-            using (ChartLoadLimits.Override(false)) Reject(() => VscReader.LoadOriginal(chart));
+            using (ChartLoadLimits.Override(false)) Reject(() => HostCharts.LoadVscOriginal(chart));
 #if !KG_MOBILE && !KG_SWITCH
             using (ChartLoadLimits.Override(true)) OptimizationAudioBridge.SelfTest();
 #endif

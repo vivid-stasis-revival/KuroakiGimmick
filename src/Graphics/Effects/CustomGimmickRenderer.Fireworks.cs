@@ -38,7 +38,7 @@ public sealed partial class CustomGimmickRenderer
     {
         if (session.Chart.ObjectName != "obj_custom_gimmick") return;
         var timeline = session.Timeline;
-        var visible = timeline.CustomFireworks.Where(f => f.Launch <= time && time < f.Burst + 1.33704)
+        var visible = timeline.Fireworks.Where(f => f.Launch <= time && time < f.Burst + 1.33704)
             .OrderBy(f => time < f.Burst ? 0 : 1).ThenBy(f => time < f.Burst ? f.Launch : f.Burst).ToArray();
         if (visible.Length == 0) return;
         fireworkMask ??= new(canvas.Gpu, 320, 180);

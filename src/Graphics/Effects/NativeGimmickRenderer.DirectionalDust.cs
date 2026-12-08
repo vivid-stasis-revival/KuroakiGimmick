@@ -16,7 +16,7 @@ public sealed partial class NativeGimmickRenderer
         if (!ReferenceEquals(lateSession, session))
         {
             lateSession = session;
-            lateEvents = new DirectionalDustTimeline(session);
+            lateEvents = new DirectionalDustTimeline(session.Timeline, session.Chart, session.Duration);
         }
         return lateEvents;
     }

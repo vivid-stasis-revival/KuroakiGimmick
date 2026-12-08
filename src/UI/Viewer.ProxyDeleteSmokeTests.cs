@@ -75,7 +75,7 @@ public sealed partial class Viewer
         Check(EditableProxyCount == 0 && editor.Vsm.Clips.All(c => c.Proxy == -1) && editor.Windows.Bindings!.Count == 0,
             "Last proxy could not be deleted");
         var chart = new Chart();
-        VsmReader.ReplaceModsText(chart, editor.Vsm.Text, "proxy-delete.vsm");
+        HostCharts.ReplaceModsText(chart, editor.Vsm.Text, "proxy-delete.vsm");
         Check(chart.Proxies == 0, "Zero-proxy source did not round-trip");
         CreateProxy();
         Frame();

@@ -13,14 +13,14 @@ internal static class Cgmk1141Checks
         var project = new ViewerProject { Bpm = 60, Profile = "core" };
         var chart = new Chart { ObjectName = "obj_custom_gimmick" };
         var jacketProject = project.Copy();
-        Check(JacketAssets.Load(jacketProject, chart).Glow, "unconfigured jacket colours particles before their halo is formed");
+        Check(HostAssets.LoadJackets(jacketProject, chart).Glow, "unconfigured jacket colours particles before their halo is formed");
         foreach (bool early in new[] { false, true })
         {
             jacketProject.CgmkConfigOverride = new System.Text.Json.Nodes.JsonObject { ["JACKET_GLOW"] = early };
-            Check(JacketAssets.Load(jacketProject, chart).Glow == early, "explicit CGMK jacket depth is respected");
+            Check(HostAssets.LoadJackets(jacketProject, chart).Glow == early, "explicit CGMK jacket depth is respected");
         }
         jacketProject.CgmkConfigOverride!["JACKET_GLOW"] = false;
-        Check(JacketAssets.Load(jacketProject, new Chart { ObjectName = "obj_base_gimmick" }).Glow,
+        Check(HostAssets.LoadJackets(jacketProject, new Chart { ObjectName = "obj_base_gimmick" }).Glow,
             "CGMK setting does not reorder the native jacket");
         chart.Notes.Add(new(2, 3, 0, 2, new Dictionary<int, object> { [1] = 120d }));
         chart.Mods.Add(new(1, 99, "linear", 3, 50, "sc_firework", -1, 0));
@@ -31,8 +31,8 @@ internal static class Cgmk1141Checks
         chart.Mods.Add(new(1, 0, "linear", .5, .5, "chorus_greenleft_overlay", -1, 5));
         chart.Mods.Add(new(2, 0, "linear", 1, 1, "chorus_greenleft_overlay", -1, 6));
         chart.Mods.Add(new(3, 0, "linear", 0, 0, "chorus_greenleft_overlay", -1, 7));
-        var timeline = new Timeline(chart, project, 8);
-        var firework = timeline.CustomFireworks.Single();
+        var timeline = HostTimeline.Create(chart, project, 8);
+        var firework = timeline.Fireworks.Single();
         Check(firework.Launch == 1 && firework.Burst == 3, "flight integrates changed BPM, ignores duration");
         Check(firework.Y == 50 && (firework.X is >= 10 and <= 104 or >= 216 and <= 310), "launch bands and explicit endpoint");
         Check(timeline.CustomFireworkColor(1, false) == 0xff0000, "star RGB");
@@ -48,13 +48,13 @@ internal static class Cgmk1141Checks
         Check(!blend.Sample(2.6).Active, "custom zero restores skin");
         Check(blend.Sample(1.5).Alpha == .5, "skin reverse seek");
         chart.ObjectName = "obj_starcrashers_gimmick";
-        var native = new Timeline(chart, project, 8);
-        Check(native.CustomFireworks.Count == 0 && native.CustomResolutionAt(1, 640) == 640, "custom callback scope");
+        var native = HostTimeline.Create(chart, project, 8);
+        Check(native.Fireworks.Count == 0 && native.CustomResolutionAt(1, 640) == 640, "custom callback scope");
         Check(new PartialSkinBlendState(native).Sample(2.6).Active, "native Starcrashers keeps its zero latch");
-        var instant = new Timeline.CustomFirework(1, 1, 1, 50, 40, 0);
+        var instant = new CustomTimeline.Firework(1, 1, 1, 50, 40, 0);
         Check(instant.BurstY == 190, "zero-climb same-tick burst uses source one-ms minimum flight");
         Check((instant with { Burst = 1.0 + 1.0 / 60 }).BurstY == 40, "zero-climb late tick reaches endpoint");
-        var game = new MpfPreviewGameState(100);
+        var game = new MpfOfflineGameState(100);
         game.Add(0, 2, false);
         game.Add(1, 3, true);
         game.Add(3, 1, false);
@@ -79,7 +79,7 @@ internal static class Cgmk1141Checks
         Set("imgyb_caption", -5);
         Set("imgytime_zero", 0);
         imageChart.Mods.Add(new(1, 1, "linear", 90, 150, "imgy_caption", -1, imageChart.Mods.Count));
-        var imageTimeline = new Timeline(imageChart, project, 3);
+        var imageTimeline = HostTimeline.Create(imageChart, project, 3);
         var poses = images.At(imageTimeline, 0).ToDictionary(x => x.Image.Id, x => x.Pose.Matrix);
         Check(poses["moving"].M31 == 171 && poses["moving"].M32 == 204, "time offsets still apply to their own image");
         Check(poses["moving"].M22 == -60, "time scale divides the entire note-position difference by height");

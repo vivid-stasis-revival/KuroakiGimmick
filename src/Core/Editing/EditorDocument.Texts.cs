@@ -40,7 +40,7 @@ public sealed partial class EditorDocument
     {
         TextBeat(beat);
         var chart = new Chart();
-        VsmReader.ReplaceModsText(chart, Vsm.Text, "text.vsm");
+        HostCharts.ReplaceModsText(chart, Vsm.Text, "text.vsm");
         // 切对象和开 ENABLE_TEXT 都会影响整份谱面的表现，必须由调用方先拿到用户确认。
         if ((chart.ObjectName != "obj_custom_gimmick" || Windows.Root["ENABLE_TEXT"]?.ToString() == "false") && !enableCustom)
             throw new InvalidOperationException("Confirm Custom object and ENABLE_TEXT before adding text.");

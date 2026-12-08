@@ -74,7 +74,7 @@ public sealed record ChartExportInput(ViewerProject Project, string? Images, str
         string normalizedVsm = document.Vsm.NormalizedText;
         byte[] normalizedVsmBytes = document.Vsm.NormalizedBytes();
         var check = new Chart();
-        VsmReader.ReplaceModsText(check, normalizedVsm, "export.vsm");
+        HostCharts.ReplaceModsText(check, normalizedVsm, "export.vsm");
         // 结构化编辑在提交时已校验过。导入的不透明行必须能逐字导出：
         // 报出它们的解析提示，而不是悄悄删掉。可解析事件则统一 canonicalize，成品里不保留浮点运算尾巴。
         if (ChartLoadLimits.Exceeds(normalizedVsmBytes.LongLength, 64L * 1024 * 1024))

@@ -30,7 +30,7 @@ public sealed partial class Viewer
             workflowError = ex.Message;
             return;
         }
-        var sources = MpfScriptSources.Resolve(sourceOwner.Project);
+        var sources = HostAssets.ResolveMpfSources(sourceOwner.Project);
         foreach (var (name, path) in sources.Files.OrderBy(pair => pair.Key, StringComparer.Ordinal))
             sourceMpfFiles.Add((name, path));
         if (sources.Errors.Count > 0) workflowError = string.Join("; ", sources.Errors);
@@ -38,7 +38,7 @@ public sealed partial class Viewer
         if (sources.Root != null && sourceVsm != null && sources.Errors.Count == 0)
         {
             var chart = new Chart();
-            VsmReader.ReplaceModsText(chart, sourceVsm.Text, "source.vsm");
+            HostCharts.ReplaceModsText(chart, sourceVsm.Text, "source.vsm");
             foreach (string name in chart.PerFrame.Select(frame => frame.Function).Distinct(StringComparer.Ordinal))
             {
                 if (sources.Files.ContainsKey(name) || NativeFunctionTimeline.Supports(Current.NativeGimmick.Data, name)

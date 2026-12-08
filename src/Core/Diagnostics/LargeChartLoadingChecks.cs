@@ -64,23 +64,23 @@ internal static class LargeChartLoadingChecks
                 "100,3,0,b:180|v:1", "0,0,0,", "0,0,0,,"];
             File.WriteAllText(vsc, string.Join("\n", Enumerable.Range(0, 100).SelectMany(_ => rows)));
             Environment.SetEnvironmentVariable("KG_RUST_ENGINE", "verify");
-            var repeated = VscReader.Load(vsc);
+            var repeated = HostCharts.LoadVsc(vsc);
             Check(repeated.Notes.Count == 700 && repeated.Diagnostics.Count == 100, "Compact VSC lost records or diagnostics.");
             // 先耗尽有界缓存，再读取更多唯一行和已缓存行；verify 将比较每个解码字段。
             File.WriteAllText(vsc, string.Join("\n", Enumerable.Range(0, 4200).Select(i => $"{i},0,0")) + "\n100,0,0\n0,0,0");
-            Check(VscReader.Load(vsc).Notes.Count == 4202, "Compact VSC cache saturation lost records.");
+            Check(HostCharts.LoadVsc(vsc).Notes.Count == 4202, "Compact VSC cache saturation lost records.");
             const string pattern = "200,0,2\n100,0,1\n100,2,0,500,k:undefined|x:雪:b\n100,3,0,b:180\n-10,0,0,,\n# comment\n";
             string periodic = string.Concat(Enumerable.Repeat(pattern, 5000));
             foreach (string tail in new[] { "", "200,0,2\n100,0,1\n", "200,0,2" })
             {
                 File.WriteAllText(vsc, periodic + tail);
                 // verify 检查每次出现的记录，包括稳定的同刻顺序、扩展字段、负时间及末尾无换行的残块。
-                var loaded = VscReader.Load(vsc);
+                var loaded = HostCharts.LoadVsc(vsc);
                 Check(loaded.Notes.Count == 25000 + (tail.Length == 0 ? 0 : tail.Contains('\n') ? 2 : 1),
                     "Periodic VSC expansion count mismatch.");
             }
             File.WriteAllText(vsc, periodic[..^pattern.Length] + pattern.Replace("200,0,2", "900,0,2"));
-            Check(VscReader.Load(vsc).Notes[^1].Time == .9, "Periodic detection ignored a changed suffix.");
+            Check(HostCharts.LoadVsc(vsc).Notes[^1].Time == .9, "Periodic detection ignored a changed suffix.");
 
             const string text = "!obj:obj_custom_gimmick\r\n!proxies:2\r!title:雪🎵\n\n0,0,linear,0,1,prx,0\r\n1:3:1,0,linear,1,2,pry,1\rmpf\n0,4,callback";
             Encoding[] encodings = [new UTF8Encoding(false), new UTF8Encoding(true),
@@ -95,12 +95,12 @@ internal static class LargeChartLoadingChecks
                 Check(document.Text == text && document.Bytes().SequenceEqual(bytes), "Editor BOM/encoding/newline roundtrip failed.");
                 Check(document.Clips.Count() == 2 && document.NewLine == "\r\n", "Editor clip or preferred newline changed.");
                 var reference = new Chart();
-                VsmReader.ReplaceModsTextOriginal(reference, text, path);
+                HostCharts.ReplaceModsTextOriginal(reference, text, path);
                 foreach (string mode in new[] { "off", "verify", "required" })
                 {
                     Environment.SetEnvironmentVariable("KG_RUST_ENGINE", mode);
                     var actual = new Chart();
-                    VsmReader.ReplaceMods(actual, path);
+                    HostCharts.ReplaceMods(actual, path);
                     Check(actual.Mods.SequenceEqual(reference.Mods) && actual.PerFrame.SequenceEqual(reference.PerFrame) &&
                         actual.Metadata.SequenceEqual(reference.Metadata) && actual.Diagnostics.SequenceEqual(reference.Diagnostics),
                         "File VSM parity failed for " + encoding.EncodingName + " / " + mode);
@@ -118,10 +118,10 @@ internal static class LargeChartLoadingChecks
                     writer.Write(text.Replace("\r\n", "\n").Replace('\r', '\n'));
                 }
                 var reference = new Chart();
-                VsmReader.ReplaceModsOriginal(reference, path);
+                HostCharts.ReplaceModsOriginal(reference, path);
                 Environment.SetEnvironmentVariable("KG_RUST_ENGINE", "verify");
                 var actual = new Chart();
-                VsmReader.ReplaceMods(actual, path);
+                HostCharts.ReplaceMods(actual, path);
                 Check(actual.Mods.SequenceEqual(reference.Mods) && actual.Metadata.SequenceEqual(reference.Metadata),
                     "Mapped VSM input parity failed for " + encoding.EncodingName);
             }
@@ -141,19 +141,19 @@ internal static class LargeChartLoadingChecks
             Check(rejected, "Editor accepted invalid UTF-8.");
             Environment.SetEnvironmentVariable("KG_RUST_ENGINE", "verify");
             var replacement = new Chart();
-            VsmReader.ReplaceMods(replacement, invalid);
+            HostCharts.ReplaceMods(replacement, invalid);
             Check(replacement.Metadata["title"] == "\ufffd" && replacement.Mods.Count == 1, "Runtime UTF-8 replacement semantics changed.");
 
             // 超过原生文本阈值后执行有界 UTF-8 转码，同时覆盖跨越缓冲区边界的 CRLF 和代理项对。
             string large = new string(' ', 4 * 1024 * 1024 + 65_533) + "\r\n!title:🎵\r0,0,linear,0,1,prx,-1";
             var fromText = new Chart();
-            VsmReader.ReplaceModsText(fromText, large, "large.vsm");
+            HostCharts.ReplaceModsText(fromText, large, "large.vsm");
             Check(fromText.Mods.Count == 1 && fromText.Mods[0].SourceLine == 3 && fromText.Metadata["title"] == "🎵", "Large native text normalization failed.");
 
             string bareCr = Path.Combine(root, "bare-cr.vsm");
             File.WriteAllText(bareCr, large, new UTF8Encoding(false));
             var fromFile = new Chart();
-            VsmReader.ReplaceMods(fromFile, bareCr);
+            HostCharts.ReplaceMods(fromFile, bareCr);
             Check(fromFile.Mods.SequenceEqual(fromText.Mods) && fromFile.Metadata.SequenceEqual(fromText.Metadata), "Mapped bare-CR normalization failed.");
 
             foreach (bool valid in new[] { true, false })
@@ -172,7 +172,7 @@ internal static class LargeChartLoadingChecks
                 File.WriteAllBytes(path, splitUtf8);
                 Environment.SetEnvironmentVariable("KG_RUST_ENGINE", "required");
                 var actual = new Chart();
-                VsmReader.ReplaceMods(actual, path);
+                HostCharts.ReplaceMods(actual, path);
                 Check(actual.Mods.Count == 1 && actual.Metadata["title"] == (valid ? "Y" : "\ufffdXY"),
                     "Mapped UTF-8 decoder lost state at a chunk boundary.");
             }

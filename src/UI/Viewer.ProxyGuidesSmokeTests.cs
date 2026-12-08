@@ -21,8 +21,8 @@ public sealed partial class Viewer
         Timeline TimelineFor(string mods, bool custom = true)
         {
             var chart = new Chart();
-            VsmReader.ReplaceModsText(chart, $"!obj:{(custom ? "obj_custom_gimmick" : "obj_base_gimmick")}\n!proxies:2\n" + mods, "guides.vsm");
-            return new Timeline(chart, new ViewerProject { Bpm = 120 }, 2);
+            HostCharts.ReplaceModsText(chart, $"!obj:{(custom ? "obj_custom_gimmick" : "obj_base_gimmick")}\n!proxies:2\n" + mods, "guides.vsm");
+            return HostTimeline.Create(chart, new ViewerProject { Bpm = 120 }, 2);
         }
         string Mod(string name, double value, int proxy = 0) => $"0,0,linear,{value},{value},{name},{proxy}\n";
         var plain = ProxyGeometry.Sample(TimelineFor(""), 0, 0, true);

@@ -169,8 +169,8 @@ internal sealed partial class ProjectSnapshot
                 source.CopyTo(output);
             }
         }
-        else if (MpfScriptSources.Root(project) is { } mpfRoot)
-            foreach (string path in MpfScriptSources.ProjectFiles(mpfRoot, mpfDifficulty))
+        else if (HostAssets.MpfRoot(project) is { } mpfRoot)
+            foreach (string path in MpfSourceCatalog.FindProjectFiles(mpfRoot, mpfDifficulty))
                 files.Copy(path, "cmpf/" + Path.GetFileName(path));
 
         // 保留 GLOBAL 回退和 _ENCORE_* 源文件名。V1 的 *.editor 临时命名才还原为原始难度。

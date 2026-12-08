@@ -136,7 +136,7 @@ public sealed partial class NativeGimmickRenderer
             }, preserveAlpha: preserveAlpha);
             return true;
         }
-        catch (Exception exception) when (ResourceFiles.IsResourceError(exception))
+        catch (Exception exception) when (ResourcePaths.IsResourceError(exception))
         {
             failedModes.Add(mode);
             current.Fail("shader/" + mode.Shader, exception.Message);

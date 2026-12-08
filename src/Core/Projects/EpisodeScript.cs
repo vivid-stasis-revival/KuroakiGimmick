@@ -198,7 +198,7 @@ public sealed class EpisodeScript
     /// 一行对白占用"打字时间 + 停留时间"：打字机每秒 100×speed 个字，停留取显式 dwell，
     /// 否则是 chart_dwell 加上一份按字数估的时间（这两笔在模组里是分开累加的，不是同一笔）。
     /// </summary>
-    double Expand(double start, string trigger, Func<string, float> width, List<NativeSequenceDefinition.StoryCue> cues)
+    double Expand(double start, string trigger, Func<string, float> width, List<NativeSequenceDefinition.SequenceStoryCue> cues)
     {
         double time = start;
         foreach (var step in steps)

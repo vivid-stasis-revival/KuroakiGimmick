@@ -174,22 +174,22 @@ public sealed partial class Session
             // VSM 与布局修改不会改变 VSC 音符。保留原始解析结果，避免复用已增补的 Chart 导致场景诊断和元数据累积。
             vscSource = beforeNoteRead.HasValue && reuseAudioFrom?.noteSourceStamp == beforeNoteRead
                 ? reuseAudioFrom?.vscSource : null;
-            vscSource ??= VscReader.Load(p.Chart);
+            vscSource ??= HostCharts.LoadVsc(p.Chart);
             Chart = vscSource.CopyForSession();
         }
         else Chart = p.Chart == null ? new Chart { Title = p.Title ?? Path.GetFileNameWithoutExtension(p.Gimmick ?? "UNTITLED") }
-            : VsbReader.Load(p.Chart, p.GimmickDefinition, p.Profile);
+            : HostCharts.LoadVsb(p.Chart, p.GimmickDefinition, p.Profile);
         // 编辑器传入的是尚未落盘的 VSM 文本，直接替换 mod 表；两条路径产出同一份 Chart，预览与保存后结果一致。
         if (editedVsm != null)
-            VsmReader.ReplaceModsText(Chart, editedVsm, p.Gimmick ?? "editor.vsm");
+            HostCharts.ReplaceModsText(Chart, editedVsm, p.Gimmick ?? "editor.vsm");
         else if (p.Gimmick != null)
-            VsmReader.ReplaceMods(Chart, p.Gimmick);
+            HostCharts.ReplaceMods(Chart, p.Gimmick);
         Profile("VSC/VSB + VSM parse");
         WindowMotion = editedWindows ?? Windows.WindowMotionConfig.Load(p, Chart);
         if (editedWindows != null) editedWindows.Validate(Chart);
         p.CgmkConfigOverride = (System.Text.Json.Nodes.JsonObject)WindowMotion.Root.DeepClone();
         // 只载入资源元数据、图片尺寸和 shader 文本并按组件记录错误，此处不创建任何 GPU 纹理。
-        NativeGimmick = NativeGimmickProfile.Load(p, Chart);
+        NativeGimmick = HostAssets.LoadNativeGimmick(p, Chart);
         Images = CustomImages.Load(p, Chart, editedVsp, imageResourceRoot);
         bool? textEnabled = WindowMotion.Root["ENABLE_TEXT"] is System.Text.Json.Nodes.JsonValue textSwitch && textSwitch.TryGetValue<bool>(out var enabled) ? enabled : null;
         Texts = CustomText.Load(p, Chart, editedTexts, textEnabled);
@@ -199,14 +199,14 @@ public sealed partial class Session
         {
             Chart.Diagnostics.Add(diagnostic);
         }
-        Jackets = JacketAssets.Load(p, Chart, NativeGimmick);
+        Jackets = HostAssets.LoadJackets(p, Chart, NativeGimmick);
         DfEnabled = Chart.ObjectName == "obj_custom_gimmick" && SongFiles.Config(p, "ENABLE_DF_GRID_AND_SIDELINE");
         DistortBgEnabled = Chart.ObjectName == "obj_custom_gimmick" && SongFiles.Config(p, "ENABLE_DISTORT_BG");
         NonBaseFxEnabled = Chart.ObjectName == "obj_custom_gimmick" && SongFiles.Config(p, "ENABLE_NON_BASE_FX");
         // InitSkinChange 在 ENABLE_SKIN_CHANGE 为假时直接 exit，连 changeskin 这个 mod 都不会注册，
         // 于是谱面里写了也是死的。文档里这一项的默认值是 false，和 ENABLE_STARPARTICLE 一样按 false 兜底。
         SkinChangeEnabled = Chart.ObjectName == "obj_custom_gimmick" && SongFiles.Config(p, "ENABLE_SKIN_CHANGE", false);
-        Fx = GameFxProfile.Load(p, Chart, NativeGimmick);
+        Fx = HostAssets.LoadGameFx(p, Chart, NativeGimmick);
         Song = SongMetadata.Load(p, Chart);
         GameUi = GameUiAssets.Load(p, Chart);
         if (Texts.Tracks.Count > 0 && !GameUi.Ready)
@@ -241,7 +241,7 @@ public sealed partial class Session
         if (loadProfile && audioPath != null)
             Console.Error.WriteLine($"[K/G Audio] engine={audioEngine} parallel={parallel} cache={audioCache} wall={Stopwatch.GetElapsedTime(audioStarted).TotalMilliseconds:F2} ms");
         Profile("Audio decode/reuse (wait)");
-        Timeline = new(Chart, p, Audio?.Duration ?? Chart.Duration, Fx, NativeGimmick);
+        Timeline = HostTimeline.Create(Chart, p, Audio?.Duration ?? Chart.Duration, Fx, NativeGimmick);
         // 3. 保存原始 PCM，再混入剧情序列，使后续会话仍可独立复用原始采样。
         SourceAudio = Audio;
         Audio = NativeSequenceAudio.Mix(SourceAudio, NativeGimmick, Chart, Timeline);
@@ -267,7 +267,7 @@ public sealed partial class Session
         EventDensity = new(Chart, Timeline.Bpm);
         // 原版回调忽略 proxy 参数；只有实际求值的 proxy 轨道才启用视图，以免回调元数据意外用透明 proxy 遮住玩法区域。
         HasProxyEvents = Timeline.Tracks.Keys.Any(static key => key.Proxy >= 0) || Timeline.HasMpfProxyWrites;
-        Checker = Checkerboard.Load(p, Chart, Timeline);
+        Checker = HostAssets.LoadCheckerboard(p, Chart, Timeline);
         // 时长取音频优先；无音频时取谱面、时间轴尾部和最后一条文本 cue 之后的富余，三者取最大，避免演出被提前截断。
         Duration = Audio?.Duration ?? Math.Max(Math.Max(Chart.Duration, Timeline.End + .5),
             Texts.Tracks.SelectMany(t => t.Cues).Select(c => Timeline.Bpm.Time(c.Beat) + 4).DefaultIfEmpty(0).Max());

@@ -6,7 +6,7 @@ namespace KuroakiGimmick.Core.Editing;
 /// </summary>
 public sealed class ImageValueSampler
 {
-    readonly Dictionary<string, List<Timeline.Segment>> tracks = new(StringComparer.Ordinal);
+    readonly Dictionary<string, List<ModSegment>> tracks = new(StringComparer.Ordinal);
     /// <summary>求取图片属性轨道时使用的拍秒映射。</summary>
     public BpmMap Bpm { get; }
     /// <summary>
@@ -19,7 +19,7 @@ public sealed class ImageValueSampler
     {
         Bpm = map;
         var chart = new Chart();
-        VsmReader.ReplaceModsText(chart, document.Text, "image-authoring.vsm");
+        HostCharts.ReplaceModsText(chart, document.Text, "image-authoring.vsm");
         foreach (var e in chart.Mods.Where(c => c.Proxy == -1 && Easings.IsKnown(c.Ease) && CustomImages.TryMod(c.Name, out _, out _))
             .OrderBy(c => c.Beat).ThenBy(c => c.Order))
         {
@@ -27,8 +27,8 @@ public sealed class ImageValueSampler
             if (!tracks.TryGetValue(e.Name, out var list)) tracks[e.Name] = list = [];
             // 段落的时间与时长一律换算成秒后再入表，Timeline 只认秒；duration 按起点 BPM 折回秒。
             double time = map.Time(e.Beat), duration = e.Duration * 60 / map.BpmAtBeat(e.Beat);
-            double at = Timeline.Evaluate(list, time, CustomImages.Default(kind));
-            list.Add(new(time, duration, e.From == 573613 ? at : e.From, e.To == 573613 ? at : e.To, e.Ease, e));
+            double at = ModSegment.Sample(list, time, CustomImages.Default(kind), static s => s.Time, static s => s);
+            list.Add(new(time, duration, e.From == 573613 ? at : e.From, e.To == 573613 ? at : e.To, e.Ease));
         }
     }
     /// <summary>求某条属性轨在某一拍的取值。该属性完全没有事件时返回 CustomImages 的出厂默认值，而不是 0。</summary>
@@ -39,7 +39,7 @@ public sealed class ImageValueSampler
     {
         CustomImages.TryMod(name, out string kind, out _);
         double initial = CustomImages.Default(kind);
-        return tracks.TryGetValue(name, out var list) ? Timeline.Evaluate(list, Bpm.Time(beat), initial) : initial;
+        return tracks.TryGetValue(name, out var list) ? ModSegment.Sample(list, Bpm.Time(beat), initial, static s => s.Time, static s => s) : initial;
     }
     /// <summary>某张图片在某一拍的完整姿态，六个属性各取一次。</summary>
     /// <param name="id">目标图片 ID。</param>

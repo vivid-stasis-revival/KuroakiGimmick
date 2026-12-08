@@ -47,11 +47,11 @@ internal static class GimmickDefinitionChecks
                 "v2 lifecycle was discarded");
 
             // 核心 Base 和 Custom 谱面使用内置渲染路径，即使无原版定义也能工作；原版对象仍应报告缺失或无效清单。
-            var customCore = NativeGimmickProfile.Load(new ViewerProject { Profile = "auto" },
+            var customCore = HostAssets.LoadNativeGimmick(new ViewerProject { Profile = "auto" },
                 new Chart { ObjectName = "obj_custom_gimmick" }, root);
             Check(customCore.Data == null && customCore.Issues.Count == 0,
                 "Custom core object incorrectly requires embedded definitions");
-            var baseCore = NativeGimmickProfile.Load(new ViewerProject { Profile = "auto" },
+            var baseCore = HostAssets.LoadNativeGimmick(new ViewerProject { Profile = "auto" },
                 new Chart { ObjectName = "obj_base_gimmick" }, root);
             Check(baseCore.Data == null && baseCore.Issues.Count == 0,
                 "Base core object incorrectly requires embedded definitions");
@@ -60,7 +60,7 @@ internal static class GimmickDefinitionChecks
             Directory.CreateDirectory(directory);
             string manifest = Path.Combine(directory, "manifest.json");
             File.WriteAllText(manifest, v2);
-            var profile = NativeGimmickProfile.Load(new ViewerProject { Profile = "auto" },
+            var profile = HostAssets.LoadNativeGimmick(new ViewerProject { Profile = "auto" },
                 new Chart { ObjectName = objectName }, root);
             Check(profile.Data?.Version == 2 && profile.ResourcesReady,
                 "External v2 resource pack failed: " + string.Join("; ", profile.Issues.Values));
@@ -73,7 +73,7 @@ internal static class GimmickDefinitionChecks
             Reject(v2.Replace(objectName, ""), "Object definition name must not be empty");
             Reject(v2.Replace("masked-starfield", "unknown-component"), "Unknown runtime component");
             File.WriteAllText(manifest, v2.Replace("\"version\":2", "\"version\":3"));
-            var invalid = NativeGimmickProfile.Load(new ViewerProject { Profile = "auto" },
+            var invalid = HostAssets.LoadNativeGimmick(new ViewerProject { Profile = "auto" },
                 new Chart { ObjectName = objectName }, root);
             Check(invalid.Data == null && invalid.Issues.TryGetValue("definition", out var issue)
                 && issue.Contains("Unsupported object definition version: 3", StringComparison.Ordinal),

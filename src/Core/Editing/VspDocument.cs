@@ -64,22 +64,7 @@ public sealed class VspDocument
         return copy;
     }
 
-    internal IEnumerable<string> DeclaredIds()
-    {
-        string section = "";
-        foreach (Match row in Regex.Matches(Text, @"[^\r\n]+"))
-        {
-            string line = row.Value.Trim();
-            if (line.StartsWith('#')) section = line;
-            else if (section == "#Image" && !line.EndsWith(':') && ImageDeclarationId(line) is { } id) yield return id;
-        }
-    }
-
-    static string? ImageDeclarationId(string line)
-    {
-        string[] fields = line.Split(',', 3, StringSplitOptions.TrimEntries);
-        return fields.Length >= 2 && fields[0] is ("static" or "animated") && fields[1].Length > 0 ? fields[1] : null;
-    }
+    internal IEnumerable<string> DeclaredIds() => VspSyntax.EnumerateDeclaredIds(Text);
     /// <summary>
     /// 暂存图片的原始文件名快照。Chart Folder 导出只拿这份不可变映射恢复用户拖进来的名字，
     /// 不把 image-imports/0.png 或 .editor-assets/哈希.png 之类编辑器内部路径泄漏到成品 VSP。
@@ -106,19 +91,8 @@ public sealed class VspDocument
     /// <param name="original">来源图片名。</param>
     /// <param name="reserved">不得占用的已有 ID。</param>
     /// <returns>当前文档中可用的图片 ID。</returns>
-    public string UniqueId(string original, IEnumerable<string> reserved)
-    {
-        string basis = Regex.Replace(Path.GetFileNameWithoutExtension(original), @"[^A-Za-z0-9_]", "_").Trim('_');
-        if (basis.Length == 0) basis = "image";
-        if (basis.Length > 40) basis = basis[..40];
-        if (char.IsDigit(basis[0])) basis = "image_" + basis;
-        var used = Ids();
-        used.UnionWith(reserved);
-        string id = basis;
-        int i = 2;
-        while (used.Contains(id)) id = basis + "_" + i++;
-        return id;
-    }
+    public string UniqueId(string original, IEnumerable<string> reserved) =>
+        VspSyntax.GenerateUniqueId(original, DeclaredIds().Concat(reserved));
     /// <summary>插入一条新的图片声明：新建独占图层 + 在 #Image 段追加一行，已有文本只做插入不做改写。</summary>
     /// <param name="id">目标图片 ID。</param>
     /// <param name="image">已经校验并暂存的图片资源。</param>
@@ -294,7 +268,7 @@ public sealed class VspDocument
                 imageLayer = trimmed[..^1].Trim();
                 continue;
             }
-            if (ImageDeclarationId(trimmed) == id)
+            if (VspSyntax.ImageDeclarationId(trimmed) == id)
             {
                 matches++;
                 targetLayer = imageLayer;
@@ -321,7 +295,7 @@ public sealed class VspDocument
                 imageLayer = trimmed[..^1].Trim();
                 continue;
             }
-            if (imageLayer == targetLayer && ImageDeclarationId(trimmed) != null)
+            if (imageLayer == targetLayer && VspSyntax.ImageDeclarationId(trimmed) != null)
             {
                 targetLayerStillUsed = true;
                 break;
@@ -374,20 +348,7 @@ public sealed class VspDocument
     /// <returns>应用映射后的文本。</returns>
     /// <exception cref="InvalidDataException">VSP 图片声明格式不合法。</exception>
     /// <exception cref="IOException">改写后的图片路径无法表示为 VSP CSV 字段。</exception>
-    public static string Rewrite(string text, Func<string, string, string> map)
-    {
-        return Regex.Replace(text, @"[^\r\n]+", m =>
-        {
-            string[] cells = m.Value.Split(',');
-            if (cells[0].Trim() is not ("static" or "animated")) return m.Value;
-            if (cells.Length < (cells[0].Trim() == "animated" ? 5 : 4)) throw new InvalidDataException("Malformed VSP image declaration.");
-            string id = cells[1].Trim(), token = cells[2], result = map(id, token.Trim()).Replace('\\', '/');
-            if (result.Contains(',') || result.Contains('\n') || result.Contains('\r')) throw new IOException("Image path cannot be represented by VSP CSV.");
-            int left = token.Length - token.TrimStart().Length, right = token.Length - token.TrimEnd().Length;
-            cells[2] = token[..left] + result + (right > 0 ? token[^right..] : "");
-            return string.Join(',', cells);
-        });
-    }
+    public static string Rewrite(string text, Func<string, string, string> map) => VspSyntax.RewritePaths(text, map);
     /// <summary>
     /// 随工程另存的 VSP 一律使用相对自身目录的路径，因此整份文档要按新目录重算一遍相对路径。
     /// 只复制本次导入的暂存图片，不会把歌曲目录里既有的图片一并搬走；落盘前用 SHA-256 复核暂存文件未被外部改动。

@@ -30,24 +30,24 @@ internal static class MpfSourceChecks
             File.WriteAllText(local, "::Main::\nset_mod_val(\"cover1\",0.8);\n");
             File.WriteAllText(Path.Combine(scripts, "FINALE.wave.vsmpf"), "::Main::\n");
             var project = new ViewerProject { Gimmick = vsm, Profile = "core", RoomPreset = "none", GameUiEnabled = false };
-            Check(MpfScriptSources.Resolve(project).Files["wave"] == local, "difficulty override ignores selector case");
-            Check(!MpfScriptSources.Resolve(project).Files.ContainsKey("WAVE"), "script names are case sensitive");
+            Check(HostAssets.ResolveMpfSources(project).Files["wave"] == local, "difficulty override ignores selector case");
+            Check(!HostAssets.ResolveMpfSources(project).Files.ContainsKey("WAVE"), "script names are case sensitive");
             File.Delete(local);
-            Check(MpfScriptSources.Resolve(project).Files["wave"] == global, "GLOBAL fallback");
+            Check(HostAssets.ResolveMpfSources(project).Files["wave"] == global, "GLOBAL fallback");
             File.WriteAllText(local, "::Main::\nset_mod_val(\"cover1\",0.8);\n");
 
             var editor = new EditorDocument(new Session(project));
             string saved = editor.SaveCopy(Path.Combine(root, "DifferentProjectName.sgv.json"));
             Check(editor.Project.Gimmick!.Contains(".kuroaki"), "saved working file relocated");
-            Check(MpfScriptSources.Resolve(editor.Project).Files["wave"] == local, "SaveCopy retains VSM-only identity");
+            Check(HostAssets.ResolveMpfSources(editor.Project).Files["wave"] == local, "SaveCopy retains VSM-only identity");
             var reopened = Session.ReadProject(saved, out _);
-            Check(MpfScriptSources.Resolve(reopened).Files["wave"] == local, "reopening retains source identity");
+            Check(HostAssets.ResolveMpfSources(reopened).Files["wave"] == local, "reopening retains source identity");
             string json = File.ReadAllText(saved);
             Check(!json.Contains(root, StringComparison.Ordinal), "saved source root is relative");
             string moved = Path.Combine(temp, "moved");
             Directory.Move(root, moved);
             reopened = Session.ReadProject(Path.Combine(moved, Path.GetFileName(saved)), out _);
-            Check(MpfScriptSources.Resolve(reopened).Files["wave"] == Path.Combine(moved, "cmpf", Path.GetFileName(local)), "moving project folder preserves lookup");
+            Check(HostAssets.ResolveMpfSources(reopened).Files["wave"] == Path.Combine(moved, "cmpf", Path.GetFileName(local)), "moving project folder preserves lookup");
 
             string chart = Path.Combine(moved, "ENCORE.vsc");
             File.WriteAllText(chart, "");
@@ -64,12 +64,12 @@ internal static class MpfSourceChecks
             string crowded = Path.Combine(temp, "crowded");
             Directory.CreateDirectory(Path.Combine(crowded, "cmpf"));
             for (int i = 0; i < 257; i++) File.WriteAllText(Path.Combine(crowded, "cmpf", "GLOBAL.f" + i + ".vsmpf"), "::Main::");
-            var limited = MpfScriptSources.FindFiles(crowded, "ENCORE");
+            var limited = MpfSourceCatalog.FindFiles(crowded, "ENCORE");
             Check(limited.Files.Count == 0 && limited.Errors.Count == 1, "oversized directory reports error without partial selection");
             string blocked = Path.Combine(temp, "blocked");
             Directory.CreateDirectory(blocked);
             File.WriteAllText(Path.Combine(blocked, "cmpf"), "not a directory");
-            var unavailable = MpfScriptSources.FindFiles(blocked, "ENCORE");
+            var unavailable = MpfSourceCatalog.FindFiles(blocked, "ENCORE");
             Check(unavailable.Files.Count == 0 && unavailable.Errors.Count == 1, "invalid resource directory reports an error without crashing discovery");
             Console.WriteLine("PASS CGMK MPF source/export: " + checks + " checks");
             return 0;

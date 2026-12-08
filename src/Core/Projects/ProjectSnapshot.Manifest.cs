@@ -24,7 +24,7 @@ internal sealed partial class ProjectSnapshot
             if (name.Contains('\\')) throw new InvalidDataException("SGV paths must use /: " + name);
             return ProjectSnapshotFiles.Name(name);
         }
-        string SongPath(string name) => ResourceFiles.ContainedFile(song, Relative(name));
+        string SongPath(string name) => ResourcePaths.ContainedFile(song, Relative(name));
         string? Resolve(string? value)
         {
             if (value == null) return null;

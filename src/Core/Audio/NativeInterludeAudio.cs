@@ -63,7 +63,7 @@ public static class NativeInterludeAudio
                     Mix(samples, rate, channels, audio, entry.PresentationStart + timed.Time, Math.Max(0, stop - timed.Time), action.Gain, action.Loop,
                         fades, pitches);
                 }
-                catch (Exception ex) when (ResourceFiles.IsResourceError(ex) || ex is System.ComponentModel.Win32Exception)
+                catch (Exception ex) when (ResourcePaths.IsResourceError(ex) || ex is System.ComponentModel.Win32Exception)
                 {
                     profile.Fail("interlude-audio/" + action.Path, ex.Message);
                 }

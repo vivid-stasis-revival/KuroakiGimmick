@@ -234,9 +234,9 @@ public static class ChartExport
             foreach (string name in new[] { stem + ".vsv", "GLOBAL.vsv" })
                 if (SongFiles.Existing(root, name) is { } path) Dependency(path);
             var sourceChart = new Chart();
-            VsmReader.ReplaceModsText(sourceChart, input.VsmText, "export.vsm");
+            HostCharts.ReplaceModsText(sourceChart, input.VsmText, "export.vsm");
             // MPF 按难度保存在 VSM 之外，Chart Folder 导出须包括实际选中的难度脚本或 GLOBAL 回退文件。
-            var mpfSources = MpfScriptSources.Resolve(input.Project);
+            var mpfSources = HostAssets.ResolveMpfSources(input.Project);
             warnings.AddRange(mpfSources.Errors);
             int includedMpf = 0;
             foreach (string function in sourceChart.PerFrame.Select(f => f.Function).Distinct(StringComparer.Ordinal))

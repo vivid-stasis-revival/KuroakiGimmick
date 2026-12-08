@@ -87,11 +87,11 @@ internal static unsafe partial class RustTimelineBridge
     }
 
     /// <summary>原生句柄由 SafeHandle 管理。每个线程持有独立帧缓冲区，后台快照不会覆盖主线程的采样结果。</summary>
-    internal sealed class Runtime
+    internal sealed class Runtime : ITimelineNativeRuntime
     {
         private readonly NativeTrackHandle handle;
         private readonly Dictionary<(string Name, int Proxy), int> indices;
-        private readonly (string Name, int Proxy, List<Timeline.Segment> Segments, double Initial)[] reference;
+        private readonly (string Name, int Proxy, IReadOnlyList<CustomTimeline.Segment> Segments, double Initial)[] reference;
         private readonly ThreadLocal<FrameValues> frame;
         private readonly bool verify;
         private readonly bool required;
@@ -104,7 +104,7 @@ internal static unsafe partial class RustTimelineBridge
 
         internal Runtime(NativeTrackHandle handle,
             Dictionary<(string Name, int Proxy), int> indices,
-            (string Name, int Proxy, List<Timeline.Segment> Segments, double Initial)[] reference,
+            (string Name, int Proxy, IReadOnlyList<CustomTimeline.Segment> Segments, double Initial)[] reference,
             bool verify, bool required)
         {
             this.handle = handle;
@@ -115,7 +115,7 @@ internal static unsafe partial class RustTimelineBridge
             frame = new ThreadLocal<FrameValues>(() => new FrameValues(reference.Length));
         }
 
-        internal void PrepareFrame(double time)
+        public void PrepareFrame(double time)
         {
             if (Volatile.Read(ref disabled) != 0) return;
             var current = frame.Value!;
@@ -162,7 +162,7 @@ internal static unsafe partial class RustTimelineBridge
             }
         }
 
-        internal bool TryGet(string name, int proxy, double time, out double value)
+        public bool TryGet(string name, int proxy, double time, out double value)
         {
             value = 0;
             if (Volatile.Read(ref disabled) != 0 || !indices.TryGetValue((name, proxy), out var slot)) return false;
@@ -189,7 +189,7 @@ internal static unsafe partial class RustTimelineBridge
     }
 
     internal static Runtime? Create(
-        Dictionary<(string Name, int Proxy), List<Timeline.Segment>> tracks,
+        Dictionary<(string Name, int Proxy), CustomTimeline.Track> tracks,
         Func<string, int, double> initial)
     {
         string mode = OptimizationEngineSettings.CalculationMode;
@@ -203,7 +203,7 @@ internal static unsafe partial class RustTimelineBridge
             var specs = new TrackSpec[tracks.Count];
             var segments = new List<TrackSegment>();
             var indices = new Dictionary<(string Name, int Proxy), int>(tracks.Count);
-            var reference = new (string Name, int Proxy, List<Timeline.Segment> Segments, double Initial)[tracks.Count];
+            var reference = new (string Name, int Proxy, IReadOnlyList<CustomTimeline.Segment> Segments, double Initial)[tracks.Count];
             int index = 0;
             foreach (var track in tracks)
             {
@@ -281,17 +281,17 @@ internal static unsafe partial class RustTimelineBridge
                 chart.Mods.Add(new ModEvent(0, 0, "linear", 0, 7, "pra", 4, order++));
                 chart.Mods.Add(new ModEvent(2, 4, "linear", 573613, 6, "scrollspeed", -1, order++));
                 chart.Mods.Add(new ModEvent(3, 2, "inQuad", 573613, 573613, "scrollspeed", -1, order++));
-                var timeline = new Timeline(chart, new ViewerProject { Bpm = 120, ScrollSpeed = 3 }, 2);
-                if (timeline.RustTracks == null)
+                var timeline = HostTimeline.Create(chart, new ViewerProject { Bpm = 120, ScrollSpeed = 3 }, 2);
+                if (timeline.NativeTracks is not Runtime rustTracks)
                     throw new InvalidOperationException("Native RustTimeline was not initialized.");
                 foreach (double time in new[] { 0.0, .001, .125, .5, .75, 1.0, 1.5, 2.0, 3.0, -.1, .25 })
                 {
                     timeline.PrepareFrame(time); // verify 将逐轨比较原生值与 C# 求值结果。
-                    if (!timeline.RustTracks.Active)
+                    if (!rustTracks.Active)
                         throw new InvalidDataException("RustTimeline parity check silently fell back to C#.");
                     // 两条写入均在第 0 拍发生。向前跳到写入之前仍应读到原 proxy 值。
                     double expectedPra = time < 0 ? 0 : 7;
-                    if (!timeline.RustTracks.TryGet("pra", 4, time, out double nativePra))
+                    if (!rustTracks.TryGet("pra", 4, time, out double nativePra))
                         throw new InvalidDataException($"RustTimeline proxy=4 track missing at {time:R}.");
                     if (!Near(nativePra, expectedPra) || !Near(timeline.Get("pra", time, 4), expectedPra))
                         throw new InvalidDataException($"RustTimeline proxy tie order changed at {time:R}: expected {expectedPra:R}, Rust {nativePra:R}.");
@@ -301,12 +301,12 @@ internal static unsafe partial class RustTimelineBridge
                 foreach (double speed in new[] { 1.2, 5.0, 3.0, 2.46 })
                 {
                     timeline.SetScrollSpeed(speed);
-                    var rebuilt = new Timeline(chart, new ViewerProject { Bpm = 120, ScrollSpeed = speed }, 2);
+                    var rebuilt = HostTimeline.Create(chart, new ViewerProject { Bpm = 120, ScrollSpeed = speed }, 2);
                     foreach (double time in new[] { -.1, 0, 1, 1.25, 1.5, 1.75, 2.5, 4 })
                     {
                         timeline.PrepareFrame(time);
                         rebuilt.PrepareFrame(time);
-                        if (!timeline.RustTracks.Active || !Near(timeline.Get("scrollspeed", time), rebuilt.Get("scrollspeed", time)))
+                        if (!rustTracks.Active || !Near(timeline.Get("scrollspeed", time), rebuilt.Get("scrollspeed", time)))
                             throw new InvalidDataException("Live scroll speed disagrees with rebuilt timeline or invalidates native verification.");
                     }
                 }

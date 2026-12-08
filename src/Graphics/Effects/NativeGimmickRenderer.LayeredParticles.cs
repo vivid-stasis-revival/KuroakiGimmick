@@ -49,7 +49,7 @@ public sealed partial class NativeGimmickRenderer
     public void DrawLayeredParticlesParticles(Session session, double time, bool front)
     {
         if (PreparePlaudite(session) is not { } state || current == null) return;
-        IEnumerable<Timeline.Dust> Active(List<Timeline.Dust> particles)
+        IEnumerable<DustParticle> Active(List<DustParticle> particles)
         {
             for (int i = SortedSearch.LowerBound(particles, time - 4, p => p.Time); i < particles.Count && particles[i].Time <= time; i++)
                 yield return particles[i];

@@ -396,7 +396,7 @@ public sealed partial class EditorDocument
         string vsmPath = Path.Combine(working, stem + ".editor.vsm");
         string windowsPath = Path.Combine(working, stem + ".editor_cgmk_config.json");
         var outputWindows = CompiledWindows().AsInlineGameConfig();
-        MpfScriptSources.Preserve(p);
+        HostAssets.PreserveMpfSources(p);
         p.Version = 1;
         p.CreatedWith = null;
         p.EditorMarkers = markers.ToList();
@@ -408,7 +408,7 @@ public sealed partial class EditorDocument
         byte[] normalizedVsmBytes = Vsm.NormalizedBytes();
         // 用正式的读取器把生成的 VSM 文本再解一遍，任何源文件落盘之前先确认它读得回来；解析成功不等于渲染成功，但解析失败一定不该写出去。
         var check = new Chart();
-        VsmReader.ReplaceModsText(check, normalizedVsm, vsmPath);
+        HostCharts.ReplaceModsText(check, normalizedVsm, vsmPath);
         if (check.Mods.Count == 0 && Vsm.Clips.Any()) throw new InvalidDataException("Generated VSM could not be read.");
         var files = new Dictionary<string, byte[]>();
         foreach (string file in ProjectBackups.LegacyFiles(path))

@@ -9,8 +9,8 @@ internal static class AppJson
 {
     // COMPAT: 按注册顺序组合源生成上下文，各上下文提供其声明类型的序列化元数据。
     internal static readonly IJsonTypeInfoResolver Resolver = JsonTypeInfoResolver.Combine(
-        AppJsonContext.Default, BpmJsonContext.Default, SceneFontJsonContext.Default, VsmJsonContext.Default,
-        ManualJsonContext.Default);
+        AppJsonContext.Default, KenomaRuntimeJsonContext.Default, BpmJsonContext.Default, SceneFontJsonContext.Default,
+        VsmJsonContext.Default, ManualJsonContext.Default);
     private static readonly JsonSerializerOptions DefaultOptions = new() { TypeInfoResolver = Resolver };
 
     private static JsonTypeInfo<T> Info<T>(JsonSerializerOptions? options = null) =>

@@ -20,7 +20,7 @@ public sealed partial class NativeGimmickRenderer
         starcrashOwner = session;
         starcrashCheckerRevision = -1;
         // 每个 Session 只烘焙一次，编辑器跳转和视频导出共用同一时间轴。
-        starcrashData = new MaskedStarFieldState(session);
+        starcrashData = new MaskedStarFieldState(session.Timeline, session.Chart, session.Duration);
         return starcrashData;
     }
 

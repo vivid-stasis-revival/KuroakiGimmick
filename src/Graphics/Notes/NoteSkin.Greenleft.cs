@@ -20,8 +20,8 @@ public sealed partial class NoteSkin
         greenleftDefinition ??= GimmickDefinitionReader.Read(File.ReadAllText(Path.Combine(root, "manifest.json")));
         if (!greenleftDefinition.Sprites.TryGetValue(name, out var spec) || spec.Frames.Count == 0)
             throw new InvalidDataException("CGMK greenleft sprite is missing: " + name);
-        string file = ResourceFiles.ContainedFile(root, spec.Frames[0]);
-        new ImageResourceBudget().Check(file);
+        string file = ResourcePaths.ContainedFile(root, spec.Frames[0]);
+        HostAssets.ImageBudget().Check(file);
         var texture = Texture.Load(canvas.Gpu, file);
         if (texture.Width != spec.Width || texture.Height != spec.Height)
         {

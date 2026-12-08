@@ -20,8 +20,8 @@ internal static class ProxyPickingChecks
             Timeline Map(string mods, bool custom = true)
             {
                 var chart = new Chart();
-                VsmReader.ReplaceModsText(chart, $"!obj:{(custom ? "obj_custom_gimmick" : "obj_base_gimmick")}\n!proxies:3\n" + mods, "proxy-pick-test.vsm");
-                return new Timeline(chart, new ViewerProject { Bpm = 120, Profile = "core" }, 2);
+                HostCharts.ReplaceModsText(chart, $"!obj:{(custom ? "obj_custom_gimmick" : "obj_base_gimmick")}\n!proxies:3\n" + mods, "proxy-pick-test.vsm");
+                return HostTimeline.Create(chart, new ViewerProject { Bpm = 120, Profile = "core" }, 2);
             }
             int? Pick(string mods, float x = 160, float y = 120, int? only = null, bool custom = true) =>
                 ProxyScenePicking.Pick(Map(mods, custom), 0, custom, 3, new(x, y), only);

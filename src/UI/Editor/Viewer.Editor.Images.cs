@@ -186,7 +186,7 @@ public sealed partial class Viewer
             }
             pendingImages = batch;
             var chart = new Chart();
-            VsmReader.ReplaceModsText(chart, editor!.Vsm.Text, "image-import.vsm");
+            HostCharts.ReplaceModsText(chart, editor!.Vsm.Text, "image-import.vsm");
             if (imageReplacementId != null || chart.ObjectName == "obj_custom_gimmick") CommitImages(false);
             else
             {

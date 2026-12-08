@@ -37,7 +37,7 @@ internal static class MpfScriptChecks
                 chart.PerFrame.Add(new(4, 12, "wave"));
                 return chart;
             }
-            Timeline NewTimeline(Chart chart) => new(chart, project, 8);
+            Timeline NewTimeline(Chart chart) => HostTimeline.Create(chart, project, 8);
 
             var source = Chart();
             var time = NewTimeline(source);

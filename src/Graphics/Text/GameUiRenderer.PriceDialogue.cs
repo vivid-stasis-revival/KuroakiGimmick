@@ -41,7 +41,7 @@ public sealed partial class GameUiRenderer
         float[] offsets = [51, 51, 44, 51, 31];
         for (int row = 0; row < 5; row++)
             Text(font, "$" + PriceDialogueState.Format(prices[row]), x + offsets[row], 54 + row * 10, Color.White, Color.White);
-        var falling = PriceDialogueState.FallingPricePose(session.Timeline, session.Project, time);
+        var falling = PriceDialogueState.FallingPricePose(session.Timeline, session.Project.VisualDelayMs, session.Project.NoteAlignment, time);
         if (falling.Alpha > 0 && double.IsFinite(falling.Y))
         {
             var color = Color.White.Alpha(falling.Alpha);

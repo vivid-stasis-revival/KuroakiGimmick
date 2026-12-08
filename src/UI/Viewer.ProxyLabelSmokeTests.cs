@@ -23,8 +23,8 @@ public sealed partial class Viewer
     void SmokeProxyLabelMotion()
     {
         var chart = new Chart();
-        VsmReader.ReplaceModsText(chart, ProxyLabelRotationVsm, "proxy-label-motion.vsm");
-        var timeline = new Timeline(chart, new ViewerProject { Bpm = 120 }, 2);
+        HostCharts.ReplaceModsText(chart, ProxyLabelRotationVsm, "proxy-label-motion.vsm");
+        var timeline = HostTimeline.Create(chart, new ViewerProject { Bpm = 120 }, 2);
         var samples = new Vector2[961];
         Span<Vector2> polygon = stackalloc Vector2[9];
         float largestStep = 0;
