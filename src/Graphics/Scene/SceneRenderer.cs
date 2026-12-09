@@ -33,11 +33,11 @@ public sealed partial class SceneRenderer : IDisposable
     const float TrackBottom = 165;
     /// <summary>scene 是不透明的合成底；field 是透明的轨道层，必须经 fieldComposite 反预乘后才能贴回 scene。</summary>
     readonly Target scene, field;
-    /// <summary>后处理输出；fish 可使用高于源画面的呈现分辨率，逻辑空间仍固定 320×180。</summary>
+    /// <summary>后处理输出；fish 和 hdistort 可在呈现分辨率求值，逻辑空间仍固定 320×180。</summary>
     public Target Final { get; }
     int RenderWidth => scene.Texture.Width;
     int RenderHeight => scene.Texture.Height;
-    /// <summary>最终呈现像素宽度；fish 在放大后的输出上求值，源画面仍遵循工程的像素分辨率。</summary>
+    /// <summary>最终呈现像素宽度；源画面仍遵循工程的渲染分辨率。</summary>
     public int PresentationWidth { get; set; } = 1920;
     bool interactivePreview;
     int previewLayers = ViewerSettings.DefaultStackLayers;
@@ -152,6 +152,32 @@ public sealed partial class SceneRenderer : IDisposable
         RenderWithNativeFeedback(session, session.ScenePresentationTime(time), notes, effects, interactive: true);
 
     NativeInterludeState? nativeInterludeState;
+
+    static bool UsesHorizontalDistortion(Session session, double time)
+    {
+        if (session.NativeGimmick.Data is not { } definition ||
+            definition.PostModes.Count == 0 && definition.PostPasses.Count == 0)
+            return (session.NativeGimmick.Data?.UseCommonPostProcessing ?? true)
+                && session.Timeline.Get("hdistort", time) != 0;
+
+        if (definition.PostModes.Count != 0)
+        {
+            double selected = session.Timeline.Get(definition.PostModeMod, time);
+            if (selected != Math.Truncate(selected) || selected < int.MinValue || selected > int.MaxValue ||
+                !definition.PostModes.TryGetValue((int)selected, out var mode))
+                return false;
+            if (Active(mode)) return true;
+        }
+        return definition.PostPasses.Any(Active);
+
+        bool Active(GimmickShaderMode mode)
+        {
+            if (!mode.Uniforms.TryGetValue("uHDistortAmp", out var values) || values.Length == 0) return false;
+            double amp = values[0].Value(session.Timeline, time);
+            return double.IsFinite(amp) && amp != 0;
+        }
+    }
+
     void RenderPresentationFrame(Session session, double time, bool notes, bool effects, Target output)
     {
         nativeInterludeState = session.Interludes?.At(time);
@@ -175,7 +201,11 @@ public sealed partial class SceneRenderer : IDisposable
             nativeGimmick.Resize(width, height);
         }
         if (inspectionProxy == null) BeginWindowCapture(session);
-        int outputWidth = effects && session.Timeline.Get("fish", time) != 0
+        // Draw GUI Begin shades the destination pixels of the application-surface quad.
+        // In particular, hdistort hashes each destination row's interpolated Y;
+        // shading at source resolution and enlarging afterward repeats the hash.
+        int outputWidth = effects && (session.Timeline.Get("fish", time) != 0 ||
+            UsesHorizontalDistortion(session, time))
             ? Math.Max(width, (Math.Clamp(PresentationWidth, 320, 7680) + 15) / 16 * 16) : width;
         if (output.Texture.Width != outputWidth || output.Texture.Height != outputWidth * 9 / 16)
         {

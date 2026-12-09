@@ -525,9 +525,16 @@ public sealed class CustomEffects : IDisposable
             Tint();
         }
         // The scene shader (or native replacement) may blend colours again. Finish it first.
-        // quantized is private, resized with this chain, and never a room ping-pong input.
+        // The shader preceding posterize still rasterizes over the output grid.
+        // quantized is private and never a room ping-pong input.
         var shaderTarget = placement is CommonPostOrder.PosterizePass.AfterShaderRoom or CommonPostOrder.PosterizePass.AfterShaderFallback
             ? quantized : output;
+        if (shaderTarget == quantized &&
+            (quantized.Texture.Width != output.Texture.Width || quantized.Texture.Height != output.Texture.Height))
+        {
+            canvas.Flush();
+            quantized.Resize(output.Texture.Width, output.Texture.Height);
+        }
         if (finalPass != null) finalPass(shaderTarget, input);
         else RunMain(shaderTarget, input, time, M);
 

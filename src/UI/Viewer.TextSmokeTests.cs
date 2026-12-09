@@ -124,6 +124,7 @@ public sealed partial class Viewer
         SmokeTextContentIssues(id);
         SmokeGlow();
         SmokeFish();
+        SmokeHDistort();
         SmokeEditorIssues();
         SmokeProxyFooter();
         SmokeGimmickSource();

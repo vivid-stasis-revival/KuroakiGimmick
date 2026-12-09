@@ -54,4 +54,45 @@ public sealed partial class Viewer
         }
         Console.WriteLine("PASS #50 GPU fish: 320/640 sources, 1280/1920 output, subpixel curved edges, proxy/no proxy, effects on/off");
     }
+
+    void SmokeHDistort()
+    {
+        int previousWidth = Renderer.PresentationWidth;
+        try
+        {
+            foreach (int sourceWidth in new[] { 320, 640 })
+            {
+                const string vsm = "!obj:obj_custom_gimmick\n"
+                    + "0,0,linear,0.15,0.15,hdistort,-1\n";
+                var session = new Session(new ViewerProject
+                {
+                    RoomPreset = "none", Profile = "core", GameUiEnabled = false,
+                    RenderWidth = sourceWidth
+                }, editedVsm: vsm);
+                foreach (int width in new[] { 1280, 1920 })
+                {
+                    Renderer.PresentationWidth = width;
+                    byte[]? previousPixels = null;
+                    foreach (double seconds in new[] { 1.0, 1.125 })
+                    {
+                        Renderer.Render(session, seconds, notes: false);
+                        if (Renderer.Final.Texture.Width != width || session.Project.RenderWidth != sourceWidth)
+                            throw new InvalidOperationException("hdistort must rasterize at presentation resolution without resizing its source.");
+                        byte[] pixels = Canvas.Read(Renderer.Final);
+                        if (previousPixels != null && pixels.AsSpan().SequenceEqual(previousPixels))
+                            throw new InvalidOperationException("The hdistort frame did not change at the second song time.");
+                        previousPixels = pixels;
+                    }
+                    Renderer.Render(session, 1, notes: false, effects: false);
+                    if (Renderer.Final.Texture.Width != sourceWidth)
+                        throw new InvalidOperationException("Disabled hdistort must not change the output resolution.");
+                }
+            }
+        }
+        finally
+        {
+            Renderer.PresentationWidth = previousWidth;
+        }
+        Console.WriteLine("PASS GPU hdistort destination: 320/640 sources, 1280/1920 output, two song times");
+    }
 }
