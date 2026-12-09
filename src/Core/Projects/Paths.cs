@@ -13,9 +13,9 @@ public static class Paths
         .FirstOrDefault(attribute => attribute.Key == "KGVersion")?.Value
         ?? typeof(Paths).Assembly.GetName().Version!.ToString(3);
     /// <summary>稳定版本的构建编号。</summary>
-    public const string BuildNumber = "27.1.1";
+    public const string BuildNumber = "27.2";
     /// <summary>无程序集构建标识时使用的稳定版显示文本。</summary>
-    public const string StableBuildRevision = "v0.2.0 / 27.1.1";
+    public const string StableBuildRevision = "v0.2.0 / 27.2";
     /// <summary>
     /// UI/CLI 显示的构建标识来自程序集 InformationalVersion。CI 可注入 "Nightly / &lt;sha&gt;"，
     /// 正式/本地构建缺省为 StableBuildRevision；避免每次发布还要在多个源码文件里手改版本字符串。

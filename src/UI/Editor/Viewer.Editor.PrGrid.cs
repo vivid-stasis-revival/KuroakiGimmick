@@ -351,25 +351,32 @@ public sealed partial class Viewer
             PositionPrGridHud(viewport);
             DrawProxyIdentityTags(viewport, time, target);
             DrawPrGridHud(viewport, target, status, g, mask, exitX, exitY);
-            if (viewport.Contains(mouseX, mouseY) && !prGridHudRect.Contains(mouseX, mouseY) && !prGridHudDragging &&
-                !prGridLabels.Any(label => label.Bounds.Contains(mouseX, mouseY)))
+            if (TryGetPrGridPointerWorld(viewport, out var point))
             {
-                var point = new Vector2((mouseX - viewport.X) / scaleX, (mouseY - viewport.Y) / scaleY);
-                string readout = $"X {point.X:0.##}  Y {point.Y:0.##}";
+                string readout = $"X {FormatCanvasCoordinate(point.X)}  Y {FormatCanvasCoordinate(point.Y)}";
                 if (g.TryUnproject(point, out var local))
                 {
                     var delta = local - g.Origin;
                     readout += $"   SRC {local.X:0.##}, {local.Y:0.##}   Δ {delta.X:0.##}, {delta.Y:0.##}";
                 }
-                Canvas.Fill(new(viewport.X + 4, viewport.Y + viewport.H - 23, viewport.W - 8, 20), Theme.Panel.Alpha(.92));
-                Text(readout, viewport.X + 9, viewport.Y + viewport.H - 19, 10, Theme.Text, true, viewport.W - 18);
-                Canvas.Line(mouseX - 4, mouseY, mouseX + 4, mouseY, 1, Theme.Text);
-                Canvas.Line(mouseX, mouseY - 4, mouseX, mouseY + 4, 1, Theme.Text);
+                DrawCanvasPointerHud(viewport, readout);
             }
         }
         finally
         {
             Canvas.Clip(null);
         }
+    }
+
+    bool TryGetPrGridPointerWorld(Rect viewport, out Vector2 point)
+    {
+        point = default;
+        if (Busy || UiOverlayVisible || menuOpen || modalActive || settings || activeWorkspaceWindow.CleanPreview ||
+            !TryPrGridTarget(out _) || viewport.W < 80 || viewport.H < 80 ||
+            !viewport.Contains(mouseX, mouseY) || prGridHudRect.Contains(mouseX, mouseY) || prGridHudDragging ||
+            prGridLabels.Any(label => label.Bounds.Contains(mouseX, mouseY)))
+            return false;
+        point = new Vector2((mouseX - viewport.X) / (viewport.W / 320), (mouseY - viewport.Y) / (viewport.H / 180));
+        return float.IsFinite(point.X) && float.IsFinite(point.Y);
     }
 }

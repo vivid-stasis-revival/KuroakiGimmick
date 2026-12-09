@@ -6,7 +6,7 @@
 
 在同一条时间轴上编排 gimmick、图片、字幕、场景效果和窗口运动，并在歌曲场景中检查实际表现。
 
-![Version](https://img.shields.io/badge/version-0.2.0_%2F_27.1-94cddd?style=flat-square)
+![Version](https://img.shields.io/badge/version-0.2.0_%2F_27.2-94cddd?style=flat-square)
 ![.NET](https://img.shields.io/badge/.NET-10-b5a3e8?style=flat-square)
 ![Renderer](https://img.shields.io/badge/renderer-SDL3_GPU-94cddd?style=flat-square)
 ![Engine](https://img.shields.io/badge/engine-C%23_%2B_Rust-b5a3e8?style=flat-square)
@@ -72,7 +72,7 @@ KuroakiGimmick 的重点是**演出**，而不只是把 VSM 文本换一种方�
 
 ## 下载与平台支持
 
-当前版本为 **v0.2.0 / Build 27.1**，构建序号为 `2710`。
+当前版本为 **v0.2.0 / Build 27.2**，构建序号为 `2720`。
 
 [前往 GitHub Releases](https://github.com/vivid-stasis-revival/KuroakiGimmick/releases)
 
@@ -683,7 +683,7 @@ dotnet run -c Release --no-build -- \
 
 ## 构建与发布
 
-当前应用版本为 **v0.2.0 / Build 27.1**。
+当前应用版本为 **v0.2.0 / Build 27.2**。
 
 最终版本号以 [KuroakiGimmick.csproj](KuroakiGimmick.csproj) 为准。
 

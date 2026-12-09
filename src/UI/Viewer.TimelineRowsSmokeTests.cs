@@ -54,8 +54,10 @@ public sealed partial class Viewer
         }
         try
         {
-            Check(new ViewerSettings().SplitOverlappingTimelineClips && AppJson.Deserialize<ViewerSettings>("{}", ViewerProject.Json)!.SplitOverlappingTimelineClips,
-                "Automatic overlap rows must default on for new and old settings");
+            Check(!new ViewerSettings().SplitOverlappingTimelineClips && !AppJson.Deserialize<ViewerSettings>("{}", ViewerProject.Json)!.SplitOverlappingTimelineClips,
+                "Automatic overlap rows must default off for new and old settings");
+            Check(AppJson.Deserialize<ViewerSettings>("{\"SplitOverlappingTimelineClips\":true}", ViewerProject.Json)!.SplitOverlappingTimelineClips,
+                "Explicitly saved overlap rows setting must preserve true");
             SetSplitOverlappingTimelineClips(true, persist: false);
             Current = new(new ViewerProject { Profile = "core", RoomPreset = "none", GameUiEnabled = false }, editedVsm: source);
             editor = new(Current);
@@ -155,7 +157,7 @@ public sealed partial class Viewer
             Mouse(0x402, 3, px + 30, py);
             Frame();
             Check(!menuOpen, "Right drag opened a context menu");
-            Console.WriteLine("PASS timeline rows: default-on setting, disable/enable without lost clips, settings serialization, overlap packing, touching/point events, independent hit targets, label context copy, preserved timing, undo/redo, single parent/sibling child rows, grouped/raw views, windows and right-drag pan");
+            Console.WriteLine("PASS timeline rows: default-off setting, preserved explicit setting, disable/enable without lost clips, settings serialization, overlap packing, touching/point events, independent hit targets, label context copy, preserved timing, undo/redo, single parent/sibling child rows, grouped/raw views, windows and right-drag pan");
         }
         finally
         {

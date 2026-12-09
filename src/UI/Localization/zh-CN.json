@@ -579,6 +579,7 @@
   "Ctrl or Cmd + O        Open files": "Ctrl 或 Cmd + O        打开文件",
   "Ctrl or Cmd + S        Save project": "Ctrl 或 Cmd + S        保存工程",
   "Ctrl or Cmd + E        Export MP4": "Ctrl 或 Cmd + E        导出 MP4",
+  "Ctrl or Cmd + Shift + C  Copy cursor coordinates": "Ctrl 或 Cmd + Shift + C  复制鼠标逻辑坐标",
   "R                      Reload source files": "R                      重新加载源文件",
   "Load failed: ": "加载失败：",
   "Audio: ": "音频：",

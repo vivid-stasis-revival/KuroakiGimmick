@@ -119,8 +119,36 @@ public sealed partial class Viewer
         }
         Canvas.Fill(new(viewport.X, viewport.Y, viewport.W, 27), panel);
         Text(L.Get("IMAGE CANVAS  /  LOCAL 320 x 180  /  NO PROXY OR SCREEN FX"), viewport.X + 10, viewport.Y + 7, 11, white, max: viewport.W - 20);
+        if (TryGetImageCanvasPointerWorld(viewport, out var pointerWorld))
+            DrawCanvasPointerHud(viewport, $"X {FormatCanvasCoordinate(pointerWorld.X)}   Y {FormatCanvasCoordinate(pointerWorld.Y)}");
         Canvas.Clip(null);
         HandleImageCanvasClick(viewport);
+    }
+
+    static string FormatCanvasCoordinate(float value)
+    {
+        double rounded = Math.Round(value, 2, MidpointRounding.AwayFromZero);
+        if (Math.Abs(rounded) < 0.005) rounded = 0;
+        return rounded.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    void DrawCanvasPointerHud(Rect viewport, string readout)
+    {
+        Canvas.Fill(new(viewport.X + 4, viewport.Y + viewport.H - 23, viewport.W - 8, 20), Theme.Panel.Alpha(.92));
+        Text(readout, viewport.X + 9, viewport.Y + viewport.H - 19, 10, Theme.Text, true, viewport.W - 18);
+        Canvas.Line(mouseX - 4, mouseY, mouseX + 4, mouseY, 1, Theme.Text);
+        Canvas.Line(mouseX, mouseY - 4, mouseX, mouseY + 4, 1, Theme.Text);
+    }
+
+    bool TryGetImageCanvasPointerWorld(Rect viewport, out Vector2 world)
+    {
+        world = default;
+        if (Busy || UiOverlayVisible || menuOpen || modalActive || settings || activeWorkspaceWindow.CleanPreview ||
+            viewport.W <= 0 || viewport.H <= 0 || !viewport.Contains(mouseX, mouseY) || mouseY < viewport.Y + 27)
+            return false;
+        var map = ImageCanvasMap.Create(viewport.X, viewport.Y, viewport.W, viewport.H, imageViewCenter, imageViewZoom);
+        world = map.ToWorld(new(mouseX, mouseY));
+        return float.IsFinite(world.X) && float.IsFinite(world.Y);
     }
     void ImageLine(Vector2 a, Vector2 b, float width, Color color) => Canvas.Line(a.X, a.Y, b.X, b.Y, width, color);
     void ImageDiamond(Vector2 p, float size, Color color)

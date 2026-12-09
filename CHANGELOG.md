@@ -2,6 +2,12 @@
 
 版本以 `KuroakiGimmick.csproj` 为准。16.2 及更早的开发记录可通过 Git 历史查看。
 
+## v0.2.0 / 27.2
+
+- 修复 `fx_red` 跟随 `curcolor` 动态染色时音符保持白色的问题：传入 `0..255` 范围的 `g_TintCol` 与原版保持一致。
+- 修复 `Angelstar` 等在开启 `barrel`/`abx`/`aby` 时后处理呈现分辨率回退到 `320x180` 的问题；修复 `Astellion` `holdoverlay` 因 `framesPerSecond: 1` 轮播导致的每秒闪烁。
+- 修复 `uhnoise` 渲染差异（更新 `sp_noise2` 为原版 Texture Page 资源）；新增图片画布实时逻辑坐标显示与 `Ctrl/Cmd+Shift+C` 复制鼠标坐标快捷键；重叠片段自动分行默认改为关闭。
+
 ## v0.2.0 / 27.1
 
 - 修复 Renatus 等谱面的粒子光晕透出曲绘暗纹：未设置 `JACKET_GLOW` 时按 6222 原版先做曲绘乘色，再生成背景辉光；显式配置仍生效。

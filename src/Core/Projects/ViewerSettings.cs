@@ -101,7 +101,7 @@ public sealed class ViewerSettings
     /// <summary>是否在编辑器中分组显示演出轨道。</summary>
     public bool GroupGimmickTracks { get; set; } = true;
     /// <summary>是否把重叠的时间轴事件分行显示。</summary>
-    public bool SplitOverlappingTimelineClips { get; set; } = true;
+    public bool SplitOverlappingTimelineClips { get; set; }
     /// <summary>展开演出轨道后是否保留汇总视图。</summary>
     public bool ShowExpandedGimmickSummary { get; set; }
     /// <summary>是否启用放宽谱面加载上限的模式。</summary>

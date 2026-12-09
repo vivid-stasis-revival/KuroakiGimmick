@@ -2,6 +2,7 @@
 // 快速帮助 → 编辑器快捷键，上层覆盖层一律吞掉下层的键盘与滚轮，只放行鼠标事件给覆盖层自己的按钮。
 // 事件分支里只做状态切换，不做慢速文件加载。
 
+using System.Numerics;
 using System.Runtime.InteropServices;
 using KuroakiGimmick.Native;
 namespace KuroakiGimmick.UI;
@@ -275,6 +276,11 @@ public sealed partial class Viewer
             CutSelection();
             return true;
         }
+        if (command && shift && e.Scan == 6)
+        {
+            TryCopyCanvasCoordinates();
+            return true;
+        }
         if (command && e.Scan == 6)
         {
             CopySelection();
@@ -307,5 +313,23 @@ public sealed partial class Viewer
             return true;
         }
         return false;
+    }
+
+    bool TryCopyCanvasCoordinates(Func<string, bool>? setClipboard = null)
+    {
+        if (activeWorkspaceWindow.CleanPreview || textCanvas || desktopPreview) return false;
+        Vector2 world;
+        if (imageCanvas)
+        {
+            if (!TryGetImageCanvasPointerWorld(previewImage, out world)) return false;
+        }
+        else if (!TryGetPrGridPointerWorld(previewImage, out world))
+        {
+            return false;
+        }
+        string text = $"{FormatCanvasCoordinate(world.X)}, {FormatCanvasCoordinate(world.Y)}";
+        bool ok = (setClipboard ?? Sdl.SDL_SetClipboardText)(text);
+        message = ok ? L.Get("已复制") : L.Get("复制失败：") + Sdl.Error;
+        return ok;
     }
 }

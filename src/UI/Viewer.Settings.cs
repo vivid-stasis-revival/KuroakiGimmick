@@ -168,7 +168,7 @@ public sealed partial class Viewer
                 ResetGimmickTracks();
                 layoutRevision = -1;
                 preferences.ShowExpandedGimmickSummary = false;
-                preferences.SplitOverlappingTimelineClips = true;
+                preferences.SplitOverlappingTimelineClips = false;
                 preferences.UnlimitedChartSize = false;
                 preferences.AlwaysFollow = false;
                 preferences.ExtremeProjectCompression = false;

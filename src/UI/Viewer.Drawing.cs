@@ -160,7 +160,8 @@ public sealed partial class Viewer
             string[] rows = [L.Get("Space                  Play / pause"), L.Get("Left / Right           Previous / next frame"),
                 L.Get("Shift + Left / Right   Move one second"), L.Get("Home / End             Start / end"), L.Get("I / U                  Mark export in / out"),
                 L.Get("N / P                  Notes / post FX"), L.Get("F / M                  Fullscreen / mute"), L.Get("Ctrl or Cmd + O        Open files"),
-                L.Get("Ctrl or Cmd + S        Save project"), L.Get("Ctrl or Cmd + E        Export MP4"), L.Get("R                      Reload source files")];
+                L.Get("Ctrl or Cmd + S        Save project"), L.Get("Ctrl or Cmd + E        Export MP4"),
+                L.Get("Ctrl or Cmd + Shift + C  Copy cursor coordinates"), L.Get("R                      Reload source files")];
             for (int i = 0; i < rows.Length; i++)
             {
                 if (!fonts.ChineseInterface)

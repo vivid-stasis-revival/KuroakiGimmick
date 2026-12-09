@@ -138,7 +138,7 @@ public sealed class CustomEffects : IDisposable
         if(layer.Name=="FX_red"&&(custom||session.NativeGimmick.Data?.UseRecolorTint==true))
         {
             var c=Color.Hsv((float)M("curcolor")/255,1);
-            tint=new(c.R,c.G,c.B,c.A);
+            tint=new(c.R*255f,c.G*255f,c.B*255f,c.A);
         }
         var material=RoomMaterial.Evaluate(layer,time,new(custom,session.NonBaseFxEnabled,nativeFx,tint),(name,_)=>M(name));
         Texture? tex=layer.TexturePath==null?null:Noise(layer);
@@ -376,7 +376,8 @@ public sealed class CustomEffects : IDisposable
                 {
                     s.Float("gm_pPreMultiplyAlpha", 0);
                     s.Float("g_Intensity", M("fx_red_intensity"));
-                    s.Vec4("g_TintCol", Color.Hsv((float)M("curcolor") / 255, 1));
+                    var c = Color.Hsv((float)M("curcolor") / 255, 1);
+                    s.Vec4("g_TintCol", new Color(c.R * 255f, c.G * 255f, c.B * 255f, c.A));
                 });
                 input = target.Texture;
             }

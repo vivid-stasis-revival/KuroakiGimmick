@@ -153,12 +153,18 @@ public sealed partial class SceneRenderer : IDisposable
 
     NativeInterludeState? nativeInterludeState;
 
-    static bool UsesHorizontalDistortion(Session session, double time)
+    static bool UsesPresentationPostDistortion(Session session, double time)
     {
         if (session.NativeGimmick.Data is not { } definition ||
             definition.PostModes.Count == 0 && definition.PostPasses.Count == 0)
-            return (session.NativeGimmick.Data?.UseCommonPostProcessing ?? true)
-                && session.Timeline.Get("hdistort", time) != 0;
+        {
+            if (session.NativeGimmick.Data?.UseCommonPostProcessing == false) return false;
+            double M(string n) => session.Timeline.Get(n, time);
+            return M("hdistort") != 0 || M("vdistort") != 0 || M("fish") != 0
+                || M("barrel") + M("barrel2") != 0 || M("abx") != 0 || M("aby") != 0
+                || M("barrelabx") != 0 || M("barrelaby") != 0
+                || M("uhnoise") != 0 || M("glitchamp") != 0;
+        }
 
         if (definition.PostModes.Count != 0)
         {
@@ -170,9 +176,13 @@ public sealed partial class SceneRenderer : IDisposable
 
         bool Active(GimmickShaderMode mode)
         {
-            if (!mode.Uniforms.TryGetValue("uHDistortAmp", out var values) || values.Length == 0) return false;
-            double amp = values[0].Value(session.Timeline, time);
-            return double.IsFinite(amp) && amp != 0;
+            foreach (var name in new[] { "uHDistortAmp", "uVDistortAmp", "uFishAmp", "fish", "uBarrelAmp", "uHnoise", "glitchAmp", "aberrationx", "aberrationy", "abX", "abY" })
+            {
+                if (!mode.Uniforms.TryGetValue(name, out var values) || values.Length == 0) continue;
+                double amp = values[0].Value(session.Timeline, time);
+                if (double.IsFinite(amp) && amp != 0) return true;
+            }
+            return false;
         }
     }
 
@@ -204,7 +214,7 @@ public sealed partial class SceneRenderer : IDisposable
         // shading at source resolution and enlarging afterward repeats the hash.
         int presentationWidth = (Math.Clamp(PresentationWidth,320,7680) + 15) / 16 * 16;
         var extent = FramePipeline.ApplicationExtent(new(width,height),new(presentationWidth,presentationWidth*9/16),
-            effects && (session.Timeline.Get("fish",time)!=0 || UsesHorizontalDistortion(session,time)), false);
+            effects && UsesPresentationPostDistortion(session,time), false);
         if (output.Texture.Width != extent.Width || output.Texture.Height != extent.Height)
         {
             canvas.Flush();
