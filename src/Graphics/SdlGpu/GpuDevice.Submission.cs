@@ -206,6 +206,17 @@ public sealed unsafe partial class GpuDevice : IDisposable
                 int width = batch.Target == 0 ? (int)swapWidth : batch.Width;
                 int height = batch.Target == 0 ? (int)swapHeight : batch.Height;
                 uint format = batch.Target == 0 ? swapchainFormat : Rgba8;
+                if(batch.Surface)
+                {
+                    if(pass!=0){SDL_EndGPURenderPass(pass);pass=0;}
+                    var surfaceProgram=batch.Shader!.SurfacePipeline(format,batch.Source,batch.Destination);
+                    KenomaGMK.SDL3.SurfacePass.Encode(command,target,surfaceProgram,
+                        batch.Clear is {} colorValue?new System.Numerics.Vector4(colorValue.R,colorValue.G,colorValue.B,colorValue.A):null,false,
+                        MemoryMarshal.Cast<GPUTextureSamplerBinding,KenomaGMK.SDL3.SurfacePass.Binding>(batch.Textures.AsSpan(0,batch.TextureCount)),
+                        batch.FragmentUniforms.AsSpan(0,batch.FragmentUniformLength));
+                    PerformanceStats.Add(PerformanceStats.Counter.DrawCalls,1);
+                    continue;
+                }
                 if (pass == 0 || target != activeTarget || batch.Clear != null)
                 {
                     if (pass != 0)
@@ -213,20 +224,8 @@ public sealed unsafe partial class GpuDevice : IDisposable
                         SDL_EndGPURenderPass(pass);
                     }
                     pass = 0;
-                    var clear = batch.Clear ?? default;
-                    pass = Check(SDL_BeginGPURenderPass(command, new GPUColorTargetInfo
-                    {
-                        texture = target,
-                        clear_color = new()
-                        {
-                            r = clear.R,
-                            g = clear.G,
-                            b = clear.B,
-                            a = clear.A
-                        },
-                        load_op = batch.Clear != null ? 1u : 0u,
-                        store_op = 0
-                    }, 1, 0), "Begin GPU render pass");
+                    pass = KenomaGMK.SDL3.ColorPass.Begin(command,target,batch.Clear is { } color
+                        ? new System.Numerics.Vector4(color.R,color.G,color.B,color.A) : null);
                     activeTarget = target;
                     SDL_SetGPUViewport(pass, new GPUViewport
                     {
@@ -246,6 +245,40 @@ public sealed unsafe partial class GpuDevice : IDisposable
                     boundVertexUniformLength = boundFragmentUniformLength = 0;
                     boundTextures = null;
                     boundTextureCount = 0;
+                }
+                if (batch.Proxy)
+                {
+                    IntRect proxyScissor = batch.Clip ?? new IntRect { w = width, h = height };
+                    if (!boundScissor.HasValue || !SameRect(boundScissor, proxyScissor))
+                    {
+                        SDL_SetGPUScissor(pass, proxyScissor);
+                        boundScissor = proxyScissor;
+                    }
+                    var desc = new KenomaGMK.SDL3.ProxyPipelineDescription(
+                        format, 32, (KenomaGMK.Graphics.BlendFactor)batch.Source, (KenomaGMK.Graphics.BlendFactor)batch.Destination);
+                    var binding = batch.Textures![0];
+                    var uniforms = MemoryMarshal.Read<KenomaGMK.SDL3.ProxyUniforms>(batch.FragmentUniforms.AsSpan(0, batch.FragmentUniformLength));
+                    if (batch.Projective)
+                    {
+                        var projection = MemoryMarshal.Read<KenomaGMK.SDL3.ProxyProjectionUniforms>(batch.VertexUniforms.AsSpan(0, batch.VertexUniformLength));
+                        ProxyShaders.DrawProjective(command, pass, desc, vertexBuffer, binding.texture, binding.sampler,
+                            projection, uniforms, 0, batch.Count, batch.First);
+                    }
+                    else
+                    {
+                        ProxyShaders.Draw(command, pass, desc, vertexBuffer, binding.texture, binding.sampler,
+                            uniforms, 0, batch.Count, batch.First);
+                    }
+                    boundPipeline = 0;
+                    boundVertexOffset = uint.MaxValue;
+                    uniformShader = null;
+                    samplerShader = null;
+                    boundVertexUniforms = boundFragmentUniforms = null;
+                    boundVertexUniformLength = boundFragmentUniformLength = 0;
+                    boundTextures = null;
+                    boundTextureCount = 0;
+                    KuroakiGimmick.Core.PerformanceStats.Add(KuroakiGimmick.Core.PerformanceStats.Counter.DrawCalls, 1);
+                    continue;
                 }
                 if (batch.Shader is not { } shader)
                 {

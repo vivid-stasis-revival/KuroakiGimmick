@@ -39,7 +39,7 @@ internal static class Program
         Console.Error.WriteLine("[K/G boot] default cultures initialized");
 #endif
         // 这一串是所有无人值守模式（自测、检查、导出、截图）。cli 为真时失败只写 stderr，不弹消息框卡住脚本。
-        bool cli = args.Any(a => a is "--bake-mobile-shaders" or "--bake-switch-shaders" or "--inspect" or "--render" or "--snapshot" or "--card" or "--smoke-ui" or "--smoke-touch-ui" or "--smoke-workspace-memory" or "--smoke-startup" or "--smoke-mac-menu" or "--smoke-windows-menu" or "--smoke-proxy-guides" or "--proxy-pick-test" or "--reference-layout-test" or "--gimmick-definition-test" or "--smoke-text-ui" or "--smoke-i18n" or "--rust-engine-test" or "--rust-timeline-test" or "--rust-bridge-test" or "--rust-audio-test");
+        bool cli = args.Any(a => a is "--bake-mobile-shaders" or "--bake-switch-shaders" or "--inspect" or "--render" or "--snapshot" or "--card" or "--smoke-ui" or "--smoke-touch-ui" or "--smoke-workspace-memory" or "--smoke-startup" or "--smoke-mac-menu" or "--smoke-windows-menu" or "--smoke-proxy-guides" or "--proxy-pick-test" or "--reference-layout-test" or "--gimmick-definition-test" or "--write-render-fixture" or "--smoke-text-ui" or "--smoke-i18n" or "--rust-engine-test" or "--rust-timeline-test" or "--rust-bridge-test" or "--rust-audio-test");
         string startupLanguage = UiLanguage.SystemLanguage;
         cli |= args.Contains("--sgv-crash-fixture") || args.Contains("--sgv-test") || args.Contains("--large-chart-test") || args.Contains("--chart-size-test") || args.Contains("--mpf-test") || args.Contains("--smoke-size-warning") || args.Contains("--parallel-export-test") || args.Contains("--render-workers-default-test") || args.Contains("--hom-preview-test") || args.Contains("--dock-layout-test") || args.Contains("--smoke-dock-window");
         try
@@ -339,6 +339,11 @@ internal static class Program
                 viewer.SmokeUi();
                 Console.WriteLine("UI shortcuts, frame stepping and export markers passed.");
             }
+            if (options.TryGetValue("write-render-fixture",out var renderFixtureDirectory))
+            {
+                viewer.WriteRenderFixture(renderFixtureDirectory);
+                return 0;
+            }
             if (options.ContainsKey("smoke-text-ui")) viewer.SmokeTextUi();
             if (options.ContainsKey("smoke-proxy-guides")) viewer.SmokeProxyGuides();
             // --snapshot --card 截的是带覆盖层的界面；单独 --card 写出的是卡片本身。
@@ -520,6 +525,7 @@ internal static class Program
             "song-artist",
             "song-level",
             "note-alignment",
+            "write-render-fixture",
             "render-width",
             "render-workers",
             "visual-delay",
@@ -596,6 +602,7 @@ internal static class Program
     Rust engine/timeline/audio tests require a matching kg_native_core sidecar library.
     KuroakiGimmick --manual [--reference vsm.row.57]
     KuroakiGimmick --manual --reference vsm.row.57 --snapshot --out reference.ppm
+    KuroakiGimmick --write-render-fixture <empty-directory>
     KuroakiGimmick /path/project.sgv --smoke-text-ui --time 0 --out text-ui.ppm
     Add --strict to snapshot/render to exit 2 on resource/renderer diagnostics.
     Add --overwrite to allow replacing existing exports (also available in Settings).

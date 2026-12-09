@@ -48,29 +48,12 @@ public sealed partial class NativeGimmickRenderer
             if (filtered && mode != null && shaders.TryGetValue(mode.Shader, out program))
             {
                 canvas.Flush();
-                foreach (var pair in mode.Uniforms)
+                var uniforms=FrameBinding.Evaluate(mode,scalar=>scalar.Value(session.Timeline,time));
+                foreach(var (key,values) in uniforms)
                 {
-                    double[] v = pair.Value.Select(s => s.Value(session.Timeline, time)).ToArray();
-                    if (v.Any(n => !double.IsFinite(n) || Math.Abs(n) > float.MaxValue))
-                    {
-                        current.Fail(name, "Invalid sequence shader value.");
-                        return;
-                    }
-                    switch (v.Length)
-                    {
-                        case 1:
-                            program.Float(pair.Key, v[0]);
-                            break;
-                        case 2:
-                            program.Vec2(pair.Key, v[0], v[1]);
-                            break;
-                        case 3:
-                            program.Vec3(pair.Key, v[0], v[1], v[2]);
-                            break;
-                        case 4:
-                            program.Vec4(pair.Key, new((float)v[0], (float)v[1], (float)v[2], (float)v[3]));
-                            break;
-                    }
+                    if(values.Any(n=>!double.IsFinite(n)||Math.Abs(n)>float.MaxValue))
+                    { current.Fail(name,"Invalid sequence shader value.");return; }
+                    program.Write(key,values);
                 }
                 int unit = 1;
                 foreach (var sampler in mode.Samplers)

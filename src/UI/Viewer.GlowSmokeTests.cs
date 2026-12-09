@@ -1,3 +1,4 @@
+using FramePipeline=KenomaGMK.Graphics.Scene.RenderPipeline;
 // 通过 GPU 像素检查辉光累积、强度和迭代次数。
 
 using KuroakiGimmick.Core;
@@ -7,6 +8,23 @@ namespace KuroakiGimmick.UI;
 
 public sealed partial class Viewer
 {
+    void DrawRoomProbe(CustomEffects fx,Target output,Texture source,Session session,Action<Target,Texture>? draw)
+    {
+        var plan=fx.PlanRoom(session,0);
+        Span<FramePipeline.FrameStep> storage=stackalloc FramePipeline.FrameStep[FramePipeline.MaxFrameSteps];
+        var frame=new FramePipeline.FrameComposition{RoomFilters=true,ObjectShader=true,Quantize=plan.Terminal};
+        foreach(var step in FramePipeline.CompileFrame(frame,storage))
+            switch(step.Pass)
+            {
+                case FramePipeline.FramePass.RoomFilters: source=fx.RenderRoom(source,session,0,plan);break;
+                case FramePipeline.FramePass.ObjectShader:
+                    var target=step.Grid==FramePipeline.WriteGrid.OutputScratch?fx.Intermediate(output.Texture):output;
+                    if(draw==null)fx.RunMain(target,source,session,0);else draw(target,source);
+                    source=target.Texture;break;
+                case FramePipeline.FramePass.Quantize:fx.Quantize(output,source,session,0,plan);break;
+            }
+    }
+
     void SmokeGlow()
     {
         using var fx = new CustomEffects(Canvas);
@@ -113,7 +131,7 @@ public sealed partial class Viewer
                         Canvas.Fill(new(0, 0, 8, 8), Color.Hex(0x345678));
                         Canvas.Flush();
                     }
-                    fx.Render(output, source.Texture, session, 0, callback ? Final : null);
+                    DrawRoomProbe(fx, output, source.Texture, session, callback ? Final : null);
                     return Canvas.Read(output);
                 }
                 var off = Frame(false, false);
@@ -149,7 +167,7 @@ public sealed partial class Viewer
             session.Fx.Layers.RemoveAll(l => l.Name is not ("FX_glow" or "FX_posterize"));
             if (!session.Fx.Layers.Select(l => l.Name).SequenceEqual(new[] { "FX_glow", "FX_posterize" }))
                 throw new InvalidOperationException(room + ": unexpected room depth order");
-            fx.Render(output, source.Texture, session, 0, (dest, image) =>
+            DrawRoomProbe(fx, output, source.Texture, session, (dest, image) =>
             {
                 Canvas.Pass(dest, image, Canvas.Basic);
                 var pixels = Canvas.Read(dest);

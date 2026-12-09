@@ -21,63 +21,30 @@ public sealed partial class SceneRenderer
         double M(string name, int proxy = -1) => timeline.Get(name, time, proxy);
         destination ??= scene;
         canvas.Begin(destination, destination.Texture.Width, destination.Texture.Height, 320, 180);
-        // 固定侧边保留谱面图片；每份轨道副本在所有深度 pass 上
-        // 使用同一套裁剪、位移、形变与不透明度。
-        if (!proxyMode)
-        {
-            canvas.Quad(field.Texture, new(0, 0, 320, 180), Color.White, shader: fieldComposite);
-        }
-        else if (inspectionProxy == null)
-        {
-            canvas.Quad(field.Texture, new(0, 0, 81, 180), Color.White.Alpha(1 - M("hom")), new(0, 0, 81f / 320, 1), shader: fieldComposite);
-            canvas.Quad(field.Texture, new(239, 0, 81, 180), Color.White.Alpha(1 - M("hom")), new(239f / 320, 0, 81f / 320, 1),
-                shader: fieldComposite);
-            // Base 的 Draw_64、Other_21 及 Custom 的 Draw_74 都先恢复这一段，再绘制可选的底部黑色遮罩和 proxy。
-            canvas.Quad(field.Texture, new(81, 165, 158, 15), Color.White.Alpha(1 - M("hom")), new(81f / 320, 165f / 180, 158f / 320, 15f / 180),
-                shader: fieldComposite);
-            // Custom Gimmicks v1.12.7 的 Draw_74 先恢复 aft(81,165,158,15)，再画底部黑色实心矩形，最后画 proxy。draw_rectangle_colour 的末尾 0 表示不画轮廓，透明度由 1-cc.mod_uialpha 决定。Stage4a 中 uialpha=0 时应遮住灰色长条背景，之后的 proxy 采样仍可见。
-            if (session.Chart.ObjectName is "obj_base_gimmick" or "obj_custom_gimmick" ||
-                session.NativeGimmick.Data is { ApplicationProxy: true, ClearProxyFooter: true })
-            {
-                double footerMask = Math.Clamp(1 - M("uialpha"), 0, 1);
-                if (footerMask > 0)
-                    canvas.Fill(new(0, TrackBottom, 320, 180 - TrackBottom),
-                        new Color(0, 0, 0).Alpha(footerMask));
-            }
-            _ = clearFooter;
-        }
-        // 启用 proxy 的谱面用自己的 proxy 副本替换中央游玩轨道；索引从大到小，即从后往前绘制。
-        for (int p = proxyMode ? session.Chart.Proxies - 1 : -1; p >= 0; p--)
-        {
-            if (inspectionProxy is int only && only != p) continue;
-            bool custom = session.Chart.ObjectName == "obj_custom_gimmick";
-            if (M("pra", p) <= 0) continue;
-            var geometry = ProxyGeometry.Sample(timeline, time, p, custom);
-            if (geometry.Alpha <= 0 || !geometry.Renderable) continue;
-            canvas.Flush();
-            var shader = geometry.Projective ? projectiveProxyShader : proxyShader;
-            if (geometry.Projective) geometry.ApplyProjection(shader);
-            shader.Float("Time", timeline.Bpm.Beat(time));
-            shader.Vec2("Texel", 1.0 / 320, 1.0 / 180);
-            foreach (var (uniform, mod) in new[]
-            {
-                ("xspd", "shxs"),
-                ("xperiod", "shxp"),
-                ("xamp", "shxa"),
-                ("yspd", "shys"),
-                ("yperiod", "shyp"),
-                ("yamp", "shya")
-            })
-            {
-                shader.Float(uniform, M(mod, p));
-            }
-            ProxyMask.Sample(timeline, time, p).Apply(shader);
-            Vector2 Point(float px, float py) => geometry.Projective ? new(px, py) : Vector2.Transform(new(px, py), geometry.Affine);
-            canvas.Polygon(field.Texture, Point(geometry.Left, geometry.Top), Point(geometry.Right, geometry.Top),
-                Point(geometry.Left, geometry.Bottom), Point(geometry.Right, geometry.Bottom),
-                Color.White.Alpha(geometry.Alpha), geometry.UV, shader);
-            canvas.Flush();
-        }
+        // 固定侧边保留谱面图片；每份轨道副本与底衬通过共享 CompileProxyPass + Canvas.DrawProxy 绘制。
+        bool custom = session.Chart.ObjectName == "obj_custom_gimmick";
+        bool mode00 = timeline.Native?.Data?.ProxyMode00 == true;
+        bool footer = session.Chart.ObjectName is "obj_base_gimmick" or "obj_custom_gimmick" ||
+            session.NativeGimmick.Data is { ApplicationProxy: true, ClearProxyFooter: true };
+        var proxies = proxyMode
+            ? KenomaGMK.Graphics.Scene.ProxyEffectFrame.EvaluateList(
+                session.Chart.Proxies, mode00, custom, timeline.DegreeProxyTilt, M("rotdir"),
+                (p, name) => timeline.Get(name, time, p))
+            : [];
+        KenomaGMK.Graphics.Scene.RenderPipeline.CompileProxyPass(
+            proxyDraws,
+            proxyMode,
+            proxies,
+            M("hom"),
+            M("uialpha"),
+            timeline.Bpm.Beat(time),
+            fieldOnly: true,
+            clearFooter: footer,
+            drawExterior: inspectionProxy == null,
+            onlyProxy: inspectionProxy,
+            darkenHistory: destination == nativeProxySurface);
+        foreach (var draw in proxyDraws)
+            canvas.DrawProxy(field.Texture, draw);
         canvas.Flush();
     }
 
@@ -105,7 +72,7 @@ public sealed partial class SceneRenderer
             nativeGimmick.DrawRoomLayers(field, session, t, maximumDepth: (int)depth);
         // GameMaker 的 image depth = 图层优先级取负。轨道装饰深度 200，判定覆盖层深度 0，
         // 音符 -350，游戏 HUD -1000；下面每个 DrawImages 区间就是按这些深度切出来的。
-        DrawImages(session, t, -200, -100, field);
+        DrawImages(session, t, KenomaGMK.Graphics.Scene.PlayfieldLayerBands.PreFieldMaxPriority, KenomaGMK.Graphics.Scene.PlayfieldLayerBands.AfterRailsMaxPriority, field);
         if (!session.NativeGimmick.HasBehavior("target-track")) customGimmicks.DrawStars(session, t, false);
         if (session.NativeGimmick.Data?.ReplaceJudgmentOverlay == true || session.NativeGimmick.HasStage(GimmickStages.FixedJudgment))
         {
@@ -123,7 +90,7 @@ public sealed partial class SceneRenderer
                 canvas.Begin(field, RenderWidth, RenderHeight, 320, 180, new(0, 0, 0, 0));
             }
         }
-        DrawImages(session, t, -100, 0, field);
+        DrawImages(session, t, KenomaGMK.Graphics.Scene.PlayfieldLayerBands.AfterRailsMaxPriority, KenomaGMK.Graphics.Scene.PlayfieldLayerBands.BeforeHoldOverlayMaxPriority, field);
         if (session.Chart.ObjectName == "obj_custom_gimmick") customGimmicks.DrawDfFlashes(session, t);
         nativeGimmick.DrawStage(session, t, GimmickStages.BeforeHoldOverlay, drawNotes);
         if (drawNotes && session.NativeGimmick.Data?.ReplaceJudgmentOverlay != true && session.NativeGimmick.Data?.Console == null)
@@ -134,16 +101,16 @@ public sealed partial class SceneRenderer
         }
         nativeGimmick.DrawStage(session, t, GimmickStages.BeforeNotes, drawNotes);
         if (drawNotes) nativeGimmick.DrawOperationConsoleHoldOverlay(session, t);
-        DrawImages(session, t, 0, 10, field);
+        DrawImages(session, t, KenomaGMK.Graphics.Scene.PlayfieldLayerBands.BeforeHoldOverlayMaxPriority, KenomaGMK.Graphics.Scene.PlayfieldLayerBands.BeforeSubtitlesMaxPriority, field);
         // Custom 的旧式/具名字幕实例都位于 depth -10：判定覆盖层之后、音符和 cover (-400) 之前。
         // 放入 application surface，稍后与遮罩一起参与 Custom proxy 采样；不受 drawNotes 开关影响。
         if (session.Chart.ObjectName == "obj_custom_gimmick")
         {
             sceneFont.Draw(canvas, session, t);
         }
-        DrawImages(session, t, 10, 50, field);
+        DrawImages(session, t, KenomaGMK.Graphics.Scene.PlayfieldLayerBands.BeforeSubtitlesMaxPriority, KenomaGMK.Graphics.Scene.PlayfieldLayerBands.BeforeCheckerMaxPriority, field);
         checker.Draw(session, t, 2, field, RenderWidth, RenderHeight);
-        DrawImages(session, t, 50, 350, field);
+        DrawImages(session, t, KenomaGMK.Graphics.Scene.PlayfieldLayerBands.BeforeCheckerMaxPriority, KenomaGMK.Graphics.Scene.PlayfieldLayerBands.BeforeNotesMaxPriority, field);
         if (drawNotes)
         {
             canvas.Clip(new(0, 0, 320, TrackBottom));
@@ -364,10 +331,10 @@ public sealed partial class SceneRenderer
             DrawJudgmentEffects(session, t);
             canvas.Clip(null);
         }
-        DrawImages(session, t, 350, 400, field);
+        DrawImages(session, t, KenomaGMK.Graphics.Scene.PlayfieldLayerBands.BeforeNotesMaxPriority, KenomaGMK.Graphics.Scene.PlayfieldLayerBands.BeforeCoversMaxPriority, field);
         nativeGimmick.DrawOperationConsoleStoryBackground(session, t);
         customGimmicks.DrawCovers(session, t);
-        DrawImages(session, t, 400, 1000, field);
+        DrawImages(session, t, KenomaGMK.Graphics.Scene.PlayfieldLayerBands.BeforeCoversMaxPriority, KenomaGMK.Graphics.Scene.PlayfieldLayerBands.BeforeHudMaxPriority, field);
         canvas.Flush();
     }
 }

@@ -1,7 +1,9 @@
 // 捕获窗口动作所引用的场景画面。
 
+using System.Numerics;
 using KuroakiGimmick.Core;
 using KuroakiGimmick.Core.Windows;
+
 namespace KuroakiGimmick.Graphics;
 
 public sealed partial class SceneRenderer
@@ -26,14 +28,9 @@ public sealed partial class SceneRenderer
         canvas.Flush();
     }
     /// <summary>
-    /// 主源取最终合成结果，普通 proxy 绑定沿用既有轨道目标与 shader。
+    /// 主源取最终合成结果，普通 proxy 绑定通过共享 KenomaGMK ProxyShaders 采样轨道目标。
     /// 未登记的 GameMaker surface id 直接返回 false，不拿主源顶替。
     /// </summary>
-    /// <param name="session">提供谱面、时间轴及已加载资源的会话。</param>
-    /// <param name="time">采样时刻，单位为秒。</param>
-    /// <param name="pose">窗口当前的来源与裁剪姿态。</param>
-    /// <param name="rect">目标绘制矩形。</param>
-    /// <returns>已取得并绘制该窗口来源时为 true。</returns>
     public bool DrawWindowSource(Session session, double time, WindowPose pose, Rect rect)
     {
         if (pose.Proxy < 0)
@@ -42,20 +39,29 @@ public sealed partial class SceneRenderer
             canvas.Quad(Final.Texture, rect, Color.White);
             return true;
         }
+        if (pose.Alpha <= 0 || pose.CropW == 0 || pose.CropH == 0 || rect.W == 0 || rect.H == 0)
+            return true;
         int p = pose.Proxy;
-        canvas.Flush();
-        proxyShader.Float("Time", session.Timeline.Bpm.Beat(time));
-        proxyShader.Vec2("Texel", 1.0 / 320, 1.0 / 180);
-        foreach (var (uniform, mod) in new (string, string)[]
-        {
-            ("xspd", "shxs"), ("xperiod", "shxp"), ("xamp", "shxa"), ("yspd", "shys"), ("yperiod", "shyp"), ("yamp", "shya"),
-            ("ct", "shct"), ("ft", "shft"), ("cb", "shcb"), ("fb", "shfb"), ("cl", "shcl"), ("fl", "shfl"), ("cr", "shcr"), ("fr", "shfr")
-        }) proxyShader.Float(uniform, session.Timeline.Get(mod, time, p));
-        var uv = new Rect((float)(pose.CropX / 320), (float)(pose.CropY / 180), (float)(pose.CropW / 320), (float)(pose.CropH / 180));
-        if (pose.FlipX) uv = new(uv.X + uv.W, uv.Y, -uv.W, uv.H);
-        if (pose.FlipY) uv = new(uv.X, uv.Y + uv.H, uv.W, -uv.H);
-        canvas.Quad(windowField?.Texture ?? field.Texture, rect, Color.White.Alpha(pose.Alpha), uv, shader: proxyShader);
-        canvas.Flush();
+        double M(string name) => session.Timeline.Get(name, time, p);
+        float left = (float)pose.CropX, right = (float)(pose.CropX + pose.CropW);
+        float top = (float)pose.CropY, bottom = (float)(pose.CropY + pose.CropH);
+        if (pose.FlipX) (left, right) = (right, left);
+        if (pose.FlipY) (top, bottom) = (bottom, top);
+        var mask = KenomaGMK.Graphics.ProxyMask.Sample(M);
+        float sx = rect.W / (right - left), sy = rect.H / (bottom - top);
+        var map = Matrix3x2.CreateTranslation(-left, -top) * Matrix3x2.CreateScale(sx, sy)
+            * Matrix3x2.CreateTranslation(rect.X, rect.Y);
+        var draw = new KenomaGMK.Graphics.Scene.RenderPipeline.ProxyQuadDraw(
+            new(left, top, right, bottom),
+            new(1, 1, 1, (float)pose.Alpha),
+            false,
+            map,
+            new Matrix4x4(map),
+            new((float)M("shxs"), (float)M("shxp"), (float)M("shxa"), (float)session.Timeline.Bpm.Beat(time)),
+            new((float)M("shys"), (float)M("shyp"), (float)M("shya"), 1f),
+            mask.MaskStart,
+            mask.MaskFade);
+        canvas.DrawProxy(windowField?.Texture ?? field.Texture, draw);
         return true;
     }
 }

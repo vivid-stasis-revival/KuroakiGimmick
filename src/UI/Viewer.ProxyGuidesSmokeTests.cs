@@ -41,7 +41,8 @@ public sealed partial class Viewer
             var pose = ProxyGeometry.Sample(TimelineFor(Mod("prrz", 90) + Mod("prx", 10), custom), 0, 0, custom);
             Check(pose.TryProject(new(180, 82), out var p), "Rotated point cannot project");
             Near(p.X, 170, "Rotation/translation X");
-            Near(p.Y, custom ? 102 : 62, "Base/custom rotation convention");
+            // 原版 obj_base_gimmick (Draw_64:139) 与 Custom 共用 MatrixRotateZ(_ang * rotdir)，正角顺时针旋转 (+sin in M[1])。
+            Near(p.Y, 102, "Base/custom rotation convention");
         }
         var crossing = ProxyGeometry.Sample(TimelineFor(Mod("prtrX", .03)), 0, 0, true);
         Check(crossing.ClipSegment(new(113, 82), new(208, 82), out var ca, out var cb) &&

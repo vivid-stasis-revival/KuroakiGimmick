@@ -7,7 +7,7 @@ namespace KuroakiGimmick.Graphics;
 
 internal static class MobileShaderPack
 {
-    internal static ShaderCompiler.Compiled? LoadIfPresent(string source, bool vertex, GpuShaderFormat format)
+    internal static PackedShader? LoadIfPresent(string source, bool vertex, GpuShaderFormat format)
     {
         string path = Path.Combine(Paths.Assets, "MobileShaders", SwitchShaderPack.Key(source, vertex) + ".kgms");
 #if KG_MOBILE
@@ -15,8 +15,7 @@ internal static class MobileShaderPack
 #endif
         if (!File.Exists(path)) return null;
         using var input = File.OpenRead(path);
-        var compiled = ShaderPack.Read(input, ShaderPackKind.Mobile, source, vertex, (PackedShaderFormat)format);
-        return new(compiled.Code, compiled.Entry, compiled.Uniforms, compiled.Samplers, compiled.NativeSource, format);
+        return ShaderPack.Read(input, ShaderPackKind.Mobile, source, vertex, (PackedShaderFormat)format);
     }
     internal static void Bake(string platform, string directory, IEnumerable<string> extraDirectories)
     {
@@ -32,7 +31,7 @@ internal static class MobileShaderPack
         Directory.CreateDirectory(directory);
         var sources = new HashSet<(string Source, bool Vertex)>
         {
-            (Canvas.VertexSource, true), (SceneRenderer.ProxyProjectionVertexSource, true),
+            (Canvas.VertexSource, true),
             (Canvas.NoteInstanceVertexSource, true), (Canvas.NoteInstanceFragmentSource, false),
             (SceneRenderer.ProxyGuideVertexSource, true), (SceneRenderer.ProxyGuideFragmentSource, false),
             (CustomGimmickRenderer.FireworkCutoutSource, false), (CustomGimmickRenderer.FireworkCompositeSource, false),
@@ -47,26 +46,18 @@ internal static class MobileShaderPack
             foreach (var file in GameMakerShader.EnumerateFragments(root))
                 sources.Add((Shader.AdaptGml(File.ReadAllText(file)), false));
         }
-        ShaderCompiler.TargetIosMsl = platform == "ios";
-        try
+        foreach (var (source, vertex) in sources)
         {
-            foreach (var (source, vertex) in sources)
+            var compiled = ShaderCompiler.Compile(source, vertex, format, iosMsl:platform=="ios");
+            if (platform == "portable")
             {
-                var compiled = ShaderCompiler.Compile(source, vertex, format);
-                if (platform == "portable")
-                {
-                    using var file = File.Create(Path.Combine(directory,SwitchShaderPack.Key(source,vertex)+".ksp"));
-                    PortableShader.Write(file,source,vertex,new(compiled.Code,compiled.Entry,compiled.Uniforms,compiled.Samplers,"",PackedShaderFormat.SpirV));
-                    continue;
-                }
-                using var output = File.Create(Path.Combine(directory, SwitchShaderPack.Key(source, vertex) + ".kgms"));
-                ShaderPack.Write(output, ShaderPackKind.Mobile, source, vertex,
-                    new(compiled.Code, compiled.Entry, compiled.Uniforms, compiled.Samplers, compiled.NativeSource, (PackedShaderFormat)compiled.Format));
+                using var file = File.Create(Path.Combine(directory,SwitchShaderPack.Key(source,vertex)+".ksp"));
+                PortableShader.Write(file,source,vertex,new(compiled.Code,compiled.Entry,compiled.Uniforms,compiled.Samplers,"",PackedShaderFormat.SpirV));
+                continue;
             }
-        }
-        finally
-        {
-            ShaderCompiler.TargetIosMsl = false;
+            using var output = File.Create(Path.Combine(directory, SwitchShaderPack.Key(source, vertex) + ".kgms"));
+            ShaderPack.Write(output, ShaderPackKind.Mobile, source, vertex,
+                new(compiled.Code, compiled.Entry, compiled.Uniforms, compiled.Samplers, compiled.NativeSource, (PackedShaderFormat)compiled.Format));
         }
         Console.WriteLine($"Baked {sources.Count} {platform} shaders to {Path.GetFullPath(directory)}");
 #endif

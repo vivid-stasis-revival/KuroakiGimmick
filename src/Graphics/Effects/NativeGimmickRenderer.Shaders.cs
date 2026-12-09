@@ -1,3 +1,4 @@
+using Slot = KenomaGMK.Graphics.Scene.RenderPipeline.Attachment;
 // 对后处理目标执行 shader 并释放中间目标。
 
 using KuroakiGimmick.Core;
@@ -6,8 +7,6 @@ namespace KuroakiGimmick.Graphics;
 
 public sealed partial class NativeGimmickRenderer
 {
-    private Target? postIntermediateA;
-    private Target? postIntermediateB;
     /// <summary>
     /// 全屏后处理。选择器要求是有限、整数且落在 int 范围内的值，并且能对应到已定义的 post mode；任何一步不满足都写诊断。
     /// 失败时复制输入，绝不能把上一帧残留的离屏纹理当成当前输出。
@@ -28,8 +27,7 @@ public sealed partial class NativeGimmickRenderer
         if (definition.PostModes.Count > 0)
         {
             double selected = session.Timeline.Get(definition.PostModeMod, time);
-            if (!double.IsFinite(selected) || selected != Math.Truncate(selected) || selected < int.MinValue || selected > int.MaxValue
-                || !definition.PostModes.TryGetValue((int)selected, out mode))
+            if (!FrameBinding.SelectMode(definition,selected,out mode))
             {
                 current.Fail(definition.PostModeMod, "No post shader mode is defined for the evaluated selector.");
                 canvas.Pass(output, input, canvas.Basic);
@@ -37,32 +35,14 @@ public sealed partial class NativeGimmickRenderer
             }
         }
         int count = definition.PostPasses.Count + (mode == null ? 0 : 1);
-        Texture source = input;
-        for (int i = 0; i < count; i++)
-        {
-            var pass = mode != null && i == 0 ? mode : definition.PostPasses[i - (mode == null ? 0 : 1)];
-            Target target = output;
-            if (i < count - 1)
+        Target Scratch(int slot)=>attachments.ForPass(slot==0?Slot.PostA:Slot.PostB,new(output.Texture.Width,output.Texture.Height));
+        KenomaGMK.Graphics.Scene.RenderPipeline.ExecuteChain(input,count,Scratch,static t=>t.Texture,
+            (i,source,target)=>
             {
-                ref Target? intermediate = ref (i % 2 == 0 ? ref postIntermediateA : ref postIntermediateB);
-                intermediate ??= new Target(canvas.Gpu, output.Texture.Width, output.Texture.Height);
-                if (intermediate.Texture.Width != output.Texture.Width || intermediate.Texture.Height != output.Texture.Height)
-                {
-                    canvas.Flush();
-                    intermediate.Resize(output.Texture.Width, output.Texture.Height);
-                }
-                target = intermediate;
-            }
-            if (!ApplyShader(target, source, session, time, pass)) canvas.Pass(target, source, canvas.Basic);
-            source = target.Texture;
-        }
-    }
-
-    private void DisposePostTargets()
-    {
-        postIntermediateA?.Dispose();
-        postIntermediateB?.Dispose();
-        postIntermediateA = postIntermediateB = null;
+                var pass = mode != null && i == 0 ? mode : definition.PostPasses[i - (mode == null ? 0 : 1)];
+                if (!ApplyShader(target,source,session,time,pass)) canvas.Pass(target,source,canvas.Basic);
+                return target.Texture;
+            },()=>output);
     }
 
     /// <summary>
@@ -79,16 +59,10 @@ public sealed partial class NativeGimmickRenderer
         }
         try
         {
-            var uniforms = new Dictionary<string, double[]>();
-            foreach (var (name, scalars) in mode.Uniforms)
-            {
-                var values = scalars.Select(scalar => scalar.Value(session.Timeline, time)).ToArray();
-                if (values.Any(value => !double.IsFinite(value) || Math.Abs(value) > float.MaxValue))
-                {
-                    throw new InvalidDataException("Shader uniform is not a finite float: " + name);
-                }
-                uniforms.Add(name, values);
-            }
+            var uniforms=FrameBinding.Evaluate(mode,scalar=>scalar.Value(session.Timeline,time));
+            foreach(var (name,values) in uniforms)
+                if(values.Any(value=>!double.IsFinite(value)||Math.Abs(value)>float.MaxValue))
+                    throw new InvalidDataException("Shader uniform is not a finite float: "+name);
             var samplers = new List<(string Name, Texture Image)>();
             foreach (var (name, textureName) in mode.Samplers)
             {
@@ -108,24 +82,7 @@ public sealed partial class NativeGimmickRenderer
             }
             canvas.Pass(output, input, shader, program =>
             {
-                foreach (var (name, values) in uniforms)
-                {
-                    switch (values.Length)
-                    {
-                        case 1:
-                            program.Float(name, values[0]);
-                            break;
-                        case 2:
-                            program.Vec2(name, values[0], values[1]);
-                            break;
-                        case 3:
-                            program.Vec3(name, values[0], values[1], values[2]);
-                            break;
-                        case 4:
-                            program.Vec4(name, new((float)values[0], (float)values[1], (float)values[2], (float)values[3]));
-                            break;
-                    }
-                }
+                foreach (var (name,values) in uniforms) program.Write(name,values);
                 for (int index = 0; index < samplers.Count; index++)
                 {
                     var sampler = samplers[index];

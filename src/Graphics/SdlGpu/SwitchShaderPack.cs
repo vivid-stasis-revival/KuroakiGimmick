@@ -10,14 +10,13 @@ internal static class SwitchShaderPack
 {
     internal static string Key(string source, bool vertex) => ShaderPack.Key(source, vertex);
 
-    internal static ShaderCompiler.Compiled Load(string source, bool vertex)
+    internal static PackedShader Load(string source, bool vertex)
     {
         string path = Path.Combine(Paths.Assets, "SwitchShaders", Key(source, vertex) + ".kgsp");
         if (!File.Exists(path))
             throw new InvalidOperationException($"Missing Switch shader {Path.GetFileName(path)}. Re-bake this source on desktop.");
         using var input = File.OpenRead(path);
-        var compiled = ShaderPack.Read(input, ShaderPackKind.Switch, source, vertex, (PackedShaderFormat)GpuShaderFormat.SpirV);
-        return new(compiled.Code, compiled.Entry, compiled.Uniforms, compiled.Samplers, compiled.NativeSource, GpuShaderFormat.SpirV);
+        return ShaderPack.Read(input, ShaderPackKind.Switch, source, vertex, (PackedShaderFormat)GpuShaderFormat.SpirV);
     }
     static void Write(string directory, string source, bool vertex)
     {
@@ -35,7 +34,7 @@ internal static class SwitchShaderPack
         Directory.CreateDirectory(directory);
         var sources = new HashSet<(string Source, bool Vertex)>
         {
-            (Canvas.VertexSource, true), (SceneRenderer.ProxyProjectionVertexSource, true),
+            (Canvas.VertexSource, true),
             (Canvas.NoteInstanceVertexSource, true), (Canvas.NoteInstanceFragmentSource, false),
             (SceneRenderer.ProxyGuideVertexSource, true), (SceneRenderer.ProxyGuideFragmentSource, false),
             (CustomGimmickRenderer.FireworkCutoutSource, false), (CustomGimmickRenderer.FireworkCompositeSource, false),

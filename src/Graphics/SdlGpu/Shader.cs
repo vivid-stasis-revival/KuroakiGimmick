@@ -9,10 +9,10 @@ using static KuroakiGimmick.Native.Sdl;
 namespace KuroakiGimmick.Graphics;
 
 /// <summary>顶点/片元程序、uniform 存储和管线缓存。管线键包含目标格式及混合因子。</summary>
-public sealed unsafe class Shader : IDisposable
+public sealed unsafe class Shader : IDisposable, KenomaGMK.Runtime.Effects.IUniformWriter
 {
     readonly GpuDevice gpu;
-    readonly ShaderCompiler.Compiled vertex, fragment;
+    readonly KenomaGMK.SDL3.PackedShader vertex, fragment;
     readonly nint vertexHandle, fragmentHandle;
     readonly bool ownVertex,ownFragment;
     readonly KenomaGMK.SDL3.SpritePipelineCache pipelines;
@@ -22,6 +22,9 @@ public sealed unsafe class Shader : IDisposable
     internal byte[] FragmentUniforms { get; }
     /// <summary>下标是 fragment 中 sampler 的声明顺序，值是该 sampler 取用的纹理单元号。</summary>
     internal int[] SamplerUnits { get; }
+    KenomaGMK.SDL3.SpritePipelineCache? surfacePipelines;
+    internal bool DefaultSurfaceVertex {get;}
+    readonly bool builtInStage;
     bool disposed;
     internal bool Instanced { get; }
     /// <summary>先编译再建立原生对象；第二个 stage 创建失败时释放第一个。</summary>
@@ -33,6 +36,8 @@ public sealed unsafe class Shader : IDisposable
     {
         this.gpu = gpu;
         Instanced = instanced;
+        DefaultSurfaceVertex=!instanced && vertex==Canvas.VertexSource;
+        builtInStage=builtIn;
         (this.vertex,vertexHandle,ownVertex) = gpu.Stage(vertex,true,builtIn);
         try
         {
@@ -44,37 +49,26 @@ public sealed unsafe class Shader : IDisposable
                 ShaderCompiler.SharedLibrary, builtIn: builtIn, startupComplete: () => gpu.ShaderStartupComplete);
             if (ShaderCompiler.SharedLibrary.Options.Mode == KenomaGMK.SDL3.ShaderCompilationMode.Startup &&
                 ShaderCompiler.SharedLibrary.Options.PrewarmPipelines)
-                Pipeline(GpuDevice.Rgba8,BlendFactor.SourceAlpha,BlendFactor.InverseSourceAlpha);
+                Prewarm(GpuDevice.Rgba8,(BlendFactor.SourceAlpha,BlendFactor.InverseSourceAlpha));
         }
         catch
         {
+            surfacePipelines?.Dispose();
             pipelines?.Dispose();
             if (ownFragment && fragmentHandle != 0) SDL_ReleaseGPUShader(gpu.Handle,fragmentHandle);
             if (ownVertex) SDL_ReleaseGPUShader(gpu.Handle,vertexHandle);
             throw;
         }
     }
-    internal static nint Create(GpuDevice gpu, ShaderCompiler.Compiled compiled, bool vertex, bool builtIn = true)
+    internal static nint Create(GpuDevice gpu, KenomaGMK.SDL3.PackedShader compiled, bool vertex, bool builtIn = true)
     {
-        byte[] entry = Encoding.UTF8.GetBytes(compiled.Entry + "\0");
-        // SAFETY: 创建描述按字节数组的实际长度传递 shader，入口名以 UTF-8 空字符结尾，两者在调用期间保持固定。
-        fixed (byte* code = compiled.Code, e = entry)
-        {
-            var shader = GpuDevice.Check(SDL_CreateGPUShader(gpu.Handle, new GPUShaderCreateInfo
-            {
-                code = (nint)code,
-                code_size = (nuint)compiled.Code.Length,
-                entrypoint = (nint)e,
-                format = (uint)compiled.Format,
-                stage = vertex ? 0u : 1u,
-                num_samplers = (uint)compiled.Samplers.Length,
-                num_uniform_buffers = compiled.Uniforms.Length > 0 ? 1u : 0u
-            }), "Create GPU shader");
-            ShaderCompiler.SharedLibrary.RecordGpuShaderCreation(
-                ShaderCompiler.SharedLibrary.Options.Mode == KenomaGMK.SDL3.ShaderCompilationMode.OnDemand,
-                builtIn, unexpected: gpu.ShaderStartupComplete);
-            return shader;
-        }
+        var shader = KenomaGMK.SDL3.ShaderStage.Create(gpu.Handle, compiled.Code, compiled.Entry,
+            (uint)compiled.Format, vertex ? 0u : 1u, (uint)compiled.Samplers.Length,
+            compiled.Uniforms.Length > 0 ? 1u : 0u, "Create GPU shader");
+        ShaderCompiler.SharedLibrary.RecordGpuShaderCreation(
+            ShaderCompiler.SharedLibrary.Options.Mode == KenomaGMK.SDL3.ShaderCompilationMode.OnDemand,
+            builtIn, unexpected: gpu.ShaderStartupComplete);
+        return shader;
     }
     /// <summary>每顶点固定 32 字节，position/UV/color 偏移为 0/8/16；与 Canvas 顶点布局一致。</summary>
     internal nint Pipeline(uint format, BlendFactor source, BlendFactor destination)
@@ -82,17 +76,27 @@ public sealed unsafe class Shader : IDisposable
         return pipelines.Prepare(new(format, Instanced ? 64u : 32u,
             (KenomaGMK.Graphics.BlendFactor)source, (KenomaGMK.Graphics.BlendFactor)destination));
     }
+    internal nint SurfacePipeline(uint format,BlendFactor source,BlendFactor destination)
+    {
+        surfacePipelines??=new(gpu.Handle,gpu.SurfaceVertex,fragmentHandle,false,false,
+            ShaderCompiler.SharedLibrary,builtIn:builtInStage,startupComplete:()=>gpu.ShaderStartupComplete,procedural:true);
+        return surfacePipelines.Prepare(new(format,0,(KenomaGMK.Graphics.BlendFactor)source,(KenomaGMK.Graphics.BlendFactor)destination));
+    }
     internal void Prewarm(uint format, params (BlendFactor Source, BlendFactor Destination)[] descriptions)
     {
         if (ShaderCompiler.SharedLibrary.Options.Mode != KenomaGMK.SDL3.ShaderCompilationMode.Startup ||
             !ShaderCompiler.SharedLibrary.Options.PrewarmPipelines) return;
-        foreach (var (source, destination) in descriptions) Pipeline(format, source, destination);
+        foreach (var (source, destination) in descriptions)
+        {
+            Pipeline(format,source,destination);
+            if(DefaultSurfaceVertex && format==GpuDevice.Rgba8) SurfacePipeline(format,source,destination);
+        }
     }
 
     internal void Prewarm(params (BlendFactor Source, BlendFactor Destination)[] descriptions) =>
         Prewarm(GpuDevice.Rgba8, descriptions);
 
-    static void WriteStage(ShaderCompiler.Compiled stage, byte[] bytes, string name, ReadOnlySpan<float> values)
+    static void WriteStage(KenomaGMK.SDL3.PackedShader stage, byte[] bytes, string name, ReadOnlySpan<float> values)
     {
         var uniform = Array.Find(stage.Uniforms, u => u.Name == name);
         if (uniform == null)
@@ -100,17 +104,21 @@ public sealed unsafe class Shader : IDisposable
             return;
         }
         // 原版 shader 会故意省略用不到的控制项，所以找不到同名 uniform 时静默忽略，这是设计如此。
-        for (int i = 0; i < values.Length; i++)
-        {
-            int bits = uniform.Type is "int" or "bool" ? (int)values[i] : BitConverter.SingleToInt32Bits(values[i]);
-            BitConverter.TryWriteBytes(bytes.AsSpan(uniform.Offset + i * 4, 4), bits);
-        }
+        KenomaGMK.Graphics.Scene.UniformBlock.Write<float>(bytes, uniform.Offset,
+            values.Length, 1, uniform.Type is "int" or "bool", values);
     }
     /// <summary>同名 uniform 同时写入 vertex 与 fragment 两个阶段；某阶段没有该名字就跳过它。</summary>
     void Set(string name, ReadOnlySpan<float> values)
     {
         WriteStage(vertex, VertexUniforms, name, values);
         WriteStage(fragment, FragmentUniforms, name, values);
+    }
+    public void Write(string name, ReadOnlySpan<double> values)
+    {
+        if (values.Length is < 1 or > 4) throw new ArgumentOutOfRangeException(nameof(values));
+        Span<float> lanes = stackalloc float[values.Length];
+        for (int i=0;i<lanes.Length;i++) lanes[i]=(float)values[i];
+        Set(name,lanes);
     }
     /// <summary>同名 sampler 写入纹理单元索引；其它整型 uniform 写入两阶段参数块。</summary>
     /// <param name="name">uniform 名称。</param>
@@ -155,6 +163,7 @@ public sealed unsafe class Shader : IDisposable
         }
         gpu.Submit();
         disposed = true;
+        surfacePipelines?.Dispose();
         pipelines.Dispose();
         if (ownVertex) SDL_ReleaseGPUShader(gpu.Handle, vertexHandle);
         if (ownFragment) SDL_ReleaseGPUShader(gpu.Handle, fragmentHandle);

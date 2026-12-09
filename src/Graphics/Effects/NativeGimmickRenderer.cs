@@ -1,3 +1,4 @@
+using Slot = KenomaGMK.Graphics.Scene.RenderPipeline.Attachment;
 // 根据会话的已验证对象配置提交分阶段绘制并管理其 GPU 缓存。
 
 using System.Numerics;
@@ -12,9 +13,11 @@ namespace KuroakiGimmick.Graphics;
 public sealed partial class NativeGimmickRenderer : IDisposable
 {
     private readonly Canvas canvas;
-    private readonly Target background;
-    private readonly Target filtered;
-    private readonly Target mask;
+    readonly KenomaGMK.SDL3.FrameTargets<Target> attachments;
+    readonly bool ownsAttachments;
+    Target background => attachments[Slot.IsolatedLayer];
+    Target filtered => attachments[Slot.IsolatedResult];
+    Target mask => attachments[Slot.Mask];
     internal const string RoomLayerCompositeFragment = "#version 330 core\nin vec2 v_vTexcoord;in vec4 v_vColour;uniform sampler2D gm_BaseTexture;out vec4 fragColor;void main(){vec4 c=texture(gm_BaseTexture,v_vTexcoord);if(c.a>0.)c.rgb/=c.a;fragColor=c*v_vColour;}";
     private readonly Shader roomLayerComposite;
     private NativeGimmickProfile? current;
@@ -36,12 +39,12 @@ public sealed partial class NativeGimmickRenderer : IDisposable
     }
     /// <summary>为指定画布初始化原版对象绘制资源。</summary>
     /// <param name="canvas">提交绘制命令的画布。</param>
-    public NativeGimmickRenderer(Canvas canvas)
+    public NativeGimmickRenderer(Canvas canvas) : this(canvas,null) { }
+    internal NativeGimmickRenderer(Canvas canvas,KenomaGMK.SDL3.FrameTargets<Target>? shared)
     {
         this.canvas = canvas;
-        background = new(canvas.Gpu, 320, 180);
-        filtered = new(canvas.Gpu, 320, 180);
-        mask = new(canvas.Gpu, 320, 180);
+        ownsAttachments=shared==null;
+        attachments=shared??new((slot,w,h)=>new(canvas.Gpu,w,h,linear:KenomaGMK.Graphics.Scene.RenderPipeline.LinearSampling(slot)),t=>t.Dispose(),_=>canvas.Flush());
         roomLayerComposite = new(canvas.Gpu, Canvas.VertexSource, RoomLayerCompositeFragment);
         starcrashNoteMix = new(canvas.Gpu, Canvas.VertexSource, StarcrashMixFragment);
     }
@@ -52,9 +55,7 @@ public sealed partial class NativeGimmickRenderer : IDisposable
     public void Resize(int width, int height)
     {
         canvas.Flush();
-        background.Resize(width, height);
-        filtered.Resize(width, height);
-        // GameMaker 的 obj_starcrashers_mask 固定为 320×180，每个游戏像素对应一个物理像素，最后由 Target 最近邻放大；跟随 RenderWidth 会改变光栅化与混合结果。
+        attachments.SetApplication(new(width,height));
     }
 
     /// <summary>
@@ -361,14 +362,9 @@ public sealed partial class NativeGimmickRenderer : IDisposable
     {
         canvas.Flush();
         ReleaseSessionResources();
-        background.Dispose();
-        filtered.Dispose();
+        if(ownsAttachments)attachments.Dispose();
         DisposeMaskedStarFieldState();
-        DisposePostTargets();
-        DisposeFilterChainTargets();
         DisposeDesktopTargets();
-        DisposeFilterChainTargets();
-        mask.Dispose();
         starcrashNoteMix.Dispose();
         roomLayerComposite.Dispose();
     }

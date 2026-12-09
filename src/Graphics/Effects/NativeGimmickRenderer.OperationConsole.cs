@@ -1,3 +1,4 @@
+using Slot = KenomaGMK.Graphics.Scene.RenderPipeline.Attachment;
 // 绘制控制台剧情元素并管理滤镜链中间目标。
 
 using KuroakiGimmick.Core;
@@ -6,7 +7,6 @@ namespace KuroakiGimmick.Graphics;
 
 public sealed partial class NativeGimmickRenderer
 {
-    Target? filterChainA, filterChainB;
 
     /// <summary>原版 OLDTV 在 GUI-End 执行滤镜链；源计时器的增量为零，因此噪声偏移与卷积核保持初值。</summary>
     /// <param name="output">接收绘制结果的目标。</param>
@@ -21,27 +21,20 @@ public sealed partial class NativeGimmickRenderer
         if (!GimmickLifecycle.At(definition.CompositeLifecycle, session.Timeline.Callbacks, time))
             return false;
         canvas.Flush();
-        filterChainA ??= new(canvas.Gpu, input.Width, input.Height, linear: true);
-        filterChainB ??= new(canvas.Gpu, input.Width, input.Height, linear: true);
-        filterChainA.Resize(input.Width, input.Height);
-        filterChainB.Resize(input.Width, input.Height);
+        var grid=new KenomaGMK.Graphics.Scene.RenderPipeline.Extent(input.Width,input.Height);
+        var filterChainA=attachments.ForPass(Slot.FilterA,grid);
+        var filterChainB=attachments.ForPass(Slot.FilterB,grid);
         canvas.Pass(filterChainA, input, canvas.Basic);
-        Texture source = filterChainA.Texture;
-        foreach (var pass in definition.CompositePasses)
-        {
-            Target target = source == filterChainA.Texture ? filterChainB : filterChainA;
-            if (!ApplyShader(target, source, session, time, pass)) canvas.Pass(target, source, canvas.Basic);
-            source = target.Texture;
-        }
+        Texture source = KenomaGMK.Graphics.Scene.RenderPipeline.ExecuteChain(filterChainA.Texture,
+            definition.CompositePasses.Count, slot => slot == 0 ? filterChainA : filterChainB,
+            static target => target.Texture, (i, previous, target) =>
+            {
+                if (!ApplyShader(target, previous, session, time, definition.CompositePasses[i]))
+                    canvas.Pass(target, previous, canvas.Basic);
+                return target.Texture;
+            });
         canvas.Pass(output, source, canvas.Basic);
         return true;
-    }
-
-    void DisposeFilterChainTargets()
-    {
-        filterChainA?.Dispose();
-        filterChainB?.Dispose();
-        filterChainA = filterChainB = null;
     }
 
     /// <summary>绘制控制台演出的场景层元素。</summary>

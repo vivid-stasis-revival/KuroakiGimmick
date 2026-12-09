@@ -70,7 +70,7 @@ def mobile_shaderc(rid, target, toolchain, jobs):
 def audit_ios_shaderc(executable):
     # Check dyld exports, not the archive/global symbol table: private externs
     # can survive static linking yet remain invisible to __Internal lookups.
-    bindings = (ROOT / "src/Native/ShaderTools.cs").read_text()
+    bindings = (ROOT / "ThirdParty/KenomaGMK/src/KenomaGMK.SDL3/ShaderTools.cs").read_text()
     required = set(re.findall(r"extern\s+\w+\s+(shaderc_\w+)\(", bindings))
     # Used exclusively by the desktop HLSL validation command, trimmed on iOS.
     required.discard("shaderc_compile_options_set_source_language")

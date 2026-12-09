@@ -1,3 +1,4 @@
+using FramePipeline = KenomaGMK.Graphics.Scene.RenderPipeline;
 // 将房间、游戏区域、原版及自定义演出合成到场景与呈现目标。
 
 using System.Numerics;
@@ -27,16 +28,19 @@ public sealed partial class SceneRenderer : IDisposable
     readonly CustomGimmickRenderer customGimmicks;
     readonly NativeSequenceRenderer nativeSequence;
     readonly NativeGimmickRenderer nativeGimmick;
-    /// <summary>proxyShader 施加 proxy 的位移/缩放/旋转/剪切；fieldComposite 把透明目标里的预乘 RGB 还原为直通 alpha。两者职责不可互换。</summary>
-    readonly Shader proxyShader, projectiveProxyShader, fieldComposite;
+    /// <summary>fieldComposite 把透明目标里的预乘 RGB 还原为直通 alpha。</summary>
+    readonly Shader fieldComposite;
+    readonly List<KenomaGMK.Graphics.Scene.RenderPipeline.ProxyQuadDraw> proxyDraws = [];
     /// <summary>游玩轨道底边，320×180 逻辑空间的 y=165。音符在此裁剪，footer 位于其下方。</summary>
-    const float TrackBottom = 165;
+    const float TrackBottom = KenomaGMK.Graphics.Scene.PlayfieldLayerBands.TrackBottom;
     /// <summary>scene 是不透明的合成底；field 是透明的轨道层，必须经 fieldComposite 反预乘后才能贴回 scene。</summary>
-    readonly Target scene, field;
+    readonly KenomaGMK.SDL3.FrameTargets<Target> attachments;
+    Target scene => attachments[FramePipeline.Attachment.World];
+    Target field => attachments[FramePipeline.Attachment.Field];
     /// <summary>后处理输出；fish 和 hdistort 可在呈现分辨率求值，逻辑空间仍固定 320×180。</summary>
     public Target Final { get; }
-    int RenderWidth => scene.Texture.Width;
-    int RenderHeight => scene.Texture.Height;
+    int RenderWidth => attachments.Application.Width;
+    int RenderHeight => attachments.Application.Height;
     /// <summary>最终呈现像素宽度；源画面仍遵循工程的渲染分辨率。</summary>
     public int PresentationWidth { get; set; } = 1920;
     bool interactivePreview;
@@ -108,27 +112,23 @@ public sealed partial class SceneRenderer : IDisposable
         dustTextures = Enumerable.Range(0, 4).Select(i => Common("pt_diamonddust_" + i)).ToArray();
         noteParticles = Enumerable.Range(0, 5).Select(i => Common("sp_noteparticle_" + i)).ToArray();
         BuildJudgmentAtlas(g);
-        proxyShader = new(g, Canvas.VertexSource, Shader.AdaptGml(File.ReadAllText(Path.Combine(Paths.Assets, "Shaders", "proxy.frag"))));
-        projectiveProxyShader = new(g, ProxyProjectionVertexSource,
-            Shader.AdaptGml(File.ReadAllText(Path.Combine(Paths.Assets, "Shaders", "proxy.frag"))));
         // 绘制进透明离屏目标存下的是预乘 RGB。在常规 source-alpha 混合之前先还原回直通 alpha，
         // 使 lane/音符的 alpha 只被乘一次。把它折进 Basic、或当成冗余删掉，都会让 alpha 被乘两次。
         fieldComposite = new(g, Canvas.VertexSource,
             CompositeFragmentSource);
-        proxyGuideShader = new(g, ProxyVertexSource(true), ProxyGuideFragmentSource);
-        scene = new(g, 320, 180);
-        field = new(g, 320, 180);
+        proxyGuideShader = new(g, ProxyGuideVertexSource, ProxyGuideFragmentSource);
+        attachments = new((slot,w,h)=>new(g,w,h,linear:FramePipeline.LinearSampling(slot)),t=>t.Dispose(),_=>canvas.Flush());
         Final = new(g, 320, 180);
-        customEffects = new(canvas);
+        customEffects = new(canvas,attachments);
         customGimmicks = new(canvas);
-        nativeGimmick = new(canvas);
+        nativeGimmick = new(canvas,attachments);
         nativeSequence = new(canvas, nativeGimmick, customEffects);
     }
 
     /// <summary>
     /// 每帧只从给定 time 求值。逻辑空间固定 320×180，RenderWidth 仅改变离屏分辨率。
-    /// 本方法内的书写顺序就是权威的合成顺序：BeforeRails、BeforePlayfield、FixedJudgment、Gui 四个阶段边界，
-    /// 以及穿插其间的 DrawImages(min,max) 优先级窗口都是契约。新歌曲复用已有阶段，不增加曲名阶段；
+    /// 全帧顺序由共享 RenderPipeline.CompileFrame 决定；宿主在世界内容阶段提交分深度的谱面绘制。
+    /// BeforeRails、BeforePlayfield、FixedJudgment 及 DrawImages(min,max) 仍保留原有内容边界；
     /// Base / Custom 组装完整 application surface 后统一变换 Proxy；特殊原生对象保留分段变换。
     /// 分辨率变化时先 Flush 再整批缩放全部目标，不允许只缩放其中一个。
     /// </summary>
@@ -163,10 +163,8 @@ public sealed partial class SceneRenderer : IDisposable
         if (definition.PostModes.Count != 0)
         {
             double selected = session.Timeline.Get(definition.PostModeMod, time);
-            if (selected != Math.Truncate(selected) || selected < int.MinValue || selected > int.MaxValue ||
-                !definition.PostModes.TryGetValue((int)selected, out var mode))
-                return false;
-            if (Active(mode)) return true;
+            if(!FrameBinding.SelectMode(definition,selected,out var mode))return false;
+            if(mode!=null && Active(mode))return true;
         }
         return definition.PostPasses.Any(Active);
 
@@ -191,12 +189,12 @@ public sealed partial class SceneRenderer : IDisposable
         // 首个绘制前批量采样全部原生轨道。别名、回调、逐帧绑定和渐变继续使用 C# 规则。
         session.Timeline.PrepareFrame(time);
         noteSkin.PrepareGreenleft(session, time);
-        int width = session.Timeline.CustomResolutionAt(time, ViewerSettings.ValidWidth(session.Project.RenderWidth)), height = width * 9 / 16;
+        var grid=FramePipeline.SourceGrid(session.Timeline.CustomResolutionAt(time,ViewerSettings.ValidWidth(session.Project.RenderWidth)));
+        int width=grid.Width, height=grid.Height;
         if (RenderWidth != width)
         {
             canvas.Flush();
-            scene.Resize(width, height);
-            field.Resize(width, height);
+            attachments.SetApplication(grid);
             customEffects.Resize(width, height);
             nativeGimmick.Resize(width, height);
         }
@@ -204,155 +202,240 @@ public sealed partial class SceneRenderer : IDisposable
         // Draw GUI Begin shades the destination pixels of the application-surface quad.
         // In particular, hdistort hashes each destination row's interpolated Y;
         // shading at source resolution and enlarging afterward repeats the hash.
-        int outputWidth = effects && (session.Timeline.Get("fish", time) != 0 ||
-            UsesHorizontalDistortion(session, time))
-            ? Math.Max(width, (Math.Clamp(PresentationWidth, 320, 7680) + 15) / 16 * 16) : width;
-        if (output.Texture.Width != outputWidth || output.Texture.Height != outputWidth * 9 / 16)
+        int presentationWidth = (Math.Clamp(PresentationWidth,320,7680) + 15) / 16 * 16;
+        var extent = FramePipeline.ApplicationExtent(new(width,height),new(presentationWidth,presentationWidth*9/16),
+            effects && (session.Timeline.Get("fish",time)!=0 || UsesHorizontalDistortion(session,time)), false);
+        if (output.Texture.Width != extent.Width || output.Texture.Height != extent.Height)
         {
             canvas.Flush();
-            output.Resize(outputWidth, outputWidth * 9 / 16);
+            output.Resize(extent.Width, extent.Height);
         }
         PrepareImages(session);
         var timeline = session.Timeline;
         double M(string n, int p = -1) => timeline.Get(n, time, p);
         // Base Draw_64 和 Custom Draw_74 采样玩法 application surface，其中仅包含部分 HUD。
         // PAUSE / Escape / score belong to the sampled source; combo、判定与底部信息在 proxy 之后按各自层级补画。
-        bool nativeApplicationProxy = session.NativeApplicationProxyEnabled;
-        bool applicationProxy = nativeApplicationProxy || session.Chart.ObjectName is "obj_base_gimmick" or "obj_custom_gimmick"
-            && session.Chart.Proxies > 0 && session.HasProxyEvents;
-        canvas.Begin(scene, RenderWidth, RenderHeight, 320, 180, new Color(0, 0, 0));
-        nativeGimmick.DrawBackground(scene, session, time, effects);
-        nativeGimmick.DrawRoomLayers(scene, session, time,
-            minimumDepth: (int)(session.NativeGimmick.Data?.PlayfieldLayerDepth ?? int.MinValue));
-        if (session.NativeGimmick.HasBehavior("target-track")) customGimmicks.DrawStars(session, time, false);
-        nativeGimmick.DrawComponents(GimmickComponentStage.BeforeMask, session, time, scene, gameUi);
-        // 仅在请求时检查 Starcrashers 的原始阶段画面。先将遮罩后实例和定向尘埃绘入场景，再乘上遮罩，顺序不能互换。
-        string? scMaskProbe = session.NativeGimmick.HasBehavior("masked-starfield")
-            ? Environment.GetEnvironmentVariable("KUROAKI_SC_MASK_VIEW") : null;
-        if (scMaskProbe == "before-mask")
-        {
-            canvas.Pass(output, scene.Texture, canvas.Basic);
-            return;
-        }
-        nativeGimmick.DrawMask(scene, session, time);
-        if (scMaskProbe == "mask")
-        {
-            canvas.Pass(output, nativeGimmick.StarcrashersMaskProbeTexture, canvas.Basic);
-            return;
-        }
-        if (scMaskProbe == "after-mask")
-        {
-            canvas.Pass(output, scene.Texture, canvas.Basic);
-            return;
-        }
-        nativeSequence.Backgrounds(scene, session, time, effects);
-        nativeGimmick.DrawParticles(session, time);
-        nativeGimmick.DrawComponents(GimmickComponentStage.AfterRoom, session, time, scene, gameUi);
-        // 深度 801：白色底衬使深度 700 处以乘算绘制的 jacket 可见。
-        if (session.DistortBgEnabled && M("ditortedBG_alp") > 0)
-        {
-            canvas.Fill(new(0, 0, 320, 180), Color.White.Alpha(M("ditortedBG_alp")));
-        }
-        checker.Draw(session, time, 0, scene, RenderWidth, RenderHeight);
-        customGimmicks.DrawStars(session, time, true);
-        nativeGimmick.DrawComponents(GimmickComponentStage.BeforeJacket, session, time, scene, gameUi);
-        if (session.NativeGimmick.Data?.Sequence?.SlashesBeforeJacket == true) nativeSequence.Slashes(session, time);
-        DrawParticles(session, time);
-        nativeGimmick.DrawComponents(GimmickComponentStage.BackParticles, session, time, scene, gameUi);
-        if (session.Jackets.Glow && !nativeGimmick.DrawConfiguredJacket(session, time)) DrawJacket(session, time);
-        nativeGimmick.DrawComponents(GimmickComponentStage.AfterJacket, session, time, scene, gameUi);
-        if (session.NativeGimmick.Data?.BurstAfterJacket == true)
-        {
-            DrawParticles(session, time, burstsOnly: true);
-        }
-        if (effects && session.DistortBgEnabled && session.Jackets.Glow)
-        {
-            customEffects.RenderBackground(scene, session, time);
-        }
-        canvas.Begin(scene, RenderWidth, RenderHeight, 320, 180);
-        double previousPriority = double.NegativeInfinity;
-        bool lateJacketPending = !session.Jackets.Glow;
-        void DrawLateJacket()
-        {
-            DrawImages(session, time, previousPriority, -490);
-            DrawJacket(session, time);
-            if (effects && session.DistortBgEnabled) customEffects.RenderBackground(scene, session, time);
-            canvas.Begin(scene, RenderWidth, RenderHeight, 320, 180);
-            previousPriority = -490;
-            lateJacketPending = false;
-        }
-        // 背景 FX 层按深度反号成图片优先级，并夹在 -301 之内；相邻两次 DrawImages 的区间首尾相接，
-        // 不能留空隙也不能重叠，否则同一批图片会漏画或画两遍。
-        foreach (var layer in session.Fx.Layers.Where(l => l.Depth >= 0 && l.Name is "Effect_1" or "glow").OrderByDescending(l => l.Depth))
-        {
-            double priority = Math.Min(-301, -layer.Depth);
-            if (lateJacketPending && priority > -490) DrawLateJacket();
-            DrawImages(session, time, previousPriority, priority);
-            if (effects)
+        var proxyPlacement=session.FrameProxy;
+        bool nativeApplicationProxy=proxyPlacement==ProxyPlacement.AfterRoom;
+        bool applicationProxy=proxyPlacement is ProxyPlacement.BeforeRoom or ProxyPlacement.AfterRoom;
+        var definition=session.NativeGimmick.Data;
+        bool common=effects&&(definition?.UseCommonPostProcessing??true);
+        bool nativePost=definition is {} d&&(d.PostModes.Count!=0||d.PostPasses.Count!=0);
+        bool defaultMain=common&&(definition==null||session.Chart.ObjectName is "obj_base_gimmick" or "obj_custom_gimmick");
+        bool compositeActive=effects && definition?.SceneComposite!=null &&
+            !(definition.SceneComposite=="desktop" && UsesNativeApplication(session));
+        var roomPlan=common?customEffects.PlanRoom(session,time):default;
+        string? maskProbe=session.NativeGimmick.HasBehavior("masked-starfield")?Environment.GetEnvironmentVariable("KUROAKI_SC_MASK_VIEW"):null;
+        var frame=FramePipeline.BuildComposition(
+            proxyPlacement switch
             {
-                customEffects.RenderBackdrop(scene, session, time, layer.Name);
+                ProxyPlacement.BeforeRoom => FramePipeline.ProxyBoundary.BeforeRoom,
+                ProxyPlacement.AfterRoom => FramePipeline.ProxyBoundary.AfterRoom,
+                ProxyPlacement.Field => FramePipeline.ProxyBoundary.Field,
+                _ => FramePipeline.ProxyBoundary.None
+            },
+            worldForeground:true,
+            mask:definition?.MaskLayers.Count>0 || maskProbe is "mask" or "after-mask",
+            roomFilters:common,
+            objectShader:effects&&(nativePost||defaultMain),
+            postAfterProxy:definition?.PostAfterApplicationProxy==true,
+            quantize:roomPlan.Terminal,
+            unfilteredProxy:definition?.ApplicationProxyUsesUnfilteredSource==true,
+            afterEffects:definition!=null,
+            composite:compositeActive,
+            compositeAfterGui:definition?.CompositeAfterGui==true,
+            compositeSource:definition?.CompositeSource,
+            inspectApplication:inspectionProxy!=null,
+            finalGui:compositeActive && definition?.CompositeAfterGui==true);
+        Texture current=scene.Texture;
+        Span<FramePipeline.FrameStep> storage=stackalloc FramePipeline.FrameStep[FramePipeline.MaxFrameSteps];
+        foreach(var step in FramePipeline.CompileFrame(frame,storage))
+        {
+            Texture input=step.Input switch
+            {
+                FramePipeline.FrameImage.ProxySnapshot=>attachments[FramePipeline.Attachment.UnfilteredProxySource].Texture,
+                FramePipeline.FrameImage.ApplicationSnapshot=>attachments[FramePipeline.Attachment.CompositeApplication].Texture,
+                _=>current
+            };
+            switch(step.Pass)
+            {
+                case FramePipeline.FramePass.Background:
+                    DrawWorldBackground();
+                    if(maskProbe=="before-mask"){canvas.Pass(output,scene.Texture,canvas.Basic);return;}
+                    break;
+                case FramePipeline.FramePass.Mask:
+                    nativeGimmick.DrawMask(scene,session,time);
+                    if(maskProbe is "mask" or "after-mask")
+                    {canvas.Pass(output,maskProbe=="mask"?nativeGimmick.StarcrashersMaskProbeTexture:scene.Texture,canvas.Basic);return;}
+                    break;
+                case FramePipeline.FramePass.WorldGeometry: DrawWorldGeometry();break;
+                case FramePipeline.FramePass.EarlyProxy: DrawEarlyProxy();break;
+                case FramePipeline.FramePass.WorldForeground: DrawWorldForeground();break;
+                case FramePipeline.FramePass.RoomFilters: current=customEffects.RenderRoom(input,session,time,roomPlan);break;
+                case FramePipeline.FramePass.Quantize:
+                    var quantized=step.Grid==FramePipeline.WriteGrid.InputScratch?customEffects.Intermediate(input):output;
+                    customEffects.Quantize(quantized,input,session,time,roomPlan);current=quantized.Texture;break;
+                case FramePipeline.FramePass.SaveProxySource:canvas.Pass(attachments[FramePipeline.Attachment.UnfilteredProxySource],input,canvas.Basic);break;
+                case FramePipeline.FramePass.ObjectShader:
+                    var target=step.Grid==FramePipeline.WriteGrid.OutputScratch?customEffects.Intermediate(output.Texture):output;
+                    if(nativePost)nativeGimmick.RenderPost(target,input,session,time);
+                    else customEffects.RunMain(target,input,session,time);
+                    current=target.Texture;break;
+                case FramePipeline.FramePass.AfterEffects:
+                    ResolveOutput();canvas.Begin(output,output.Texture.Width,output.Texture.Height,320,180);
+                    nativeGimmick.DrawStage(session,time,GimmickStages.AfterEffects,notes);canvas.Flush();break;
+                case FramePipeline.FramePass.SaveApplication:canvas.Pass(attachments[FramePipeline.Attachment.CompositeApplication],input,canvas.Basic);break;
+                case FramePipeline.FramePass.LateProxy:
+                    canvas.Pass(field,input,canvas.Basic);
+                    var proxy=BeginNativeProxySurface(session,time);
+                    CompositeField(session,time,true,definition!.ClearProxyFooter,proxy);
+                    ApplyNativeFeedback(session,time);current=proxy.Texture;break;
+                case FramePipeline.FramePass.WorldComposite:
+                case FramePipeline.FramePass.GuiComposite:
+                    ResolveOutput();
+                    RenderNativeComposite(session,time,output,step.Input==FramePipeline.FrameImage.Current?output.Texture:input,step.Input);
+                    break;
+                case FramePipeline.FramePass.PresentWorld:ResolveOutput();break;
+                case FramePipeline.FramePass.Gui:DrawGuiContent();break;
+                case FramePipeline.FramePass.FinalGui:
+                    canvas.Begin(output,output.Texture.Width,output.Texture.Height,320,180);
+                    DrawFeedbackHud();canvas.Flush();break;
+                default:throw new InvalidOperationException("Unexpected frame pass: "+step.Pass);
             }
-            previousPriority = priority;
         }
-        if (lateJacketPending) DrawLateJacket();
-        nativeGimmick.DrawComponents(GimmickComponentStage.FrontParticles, session, time, scene, gameUi);
-        DrawImages(session, time, previousPriority, -301);
-        checker.Draw(session, time, 1, scene, RenderWidth, RenderHeight);
-        DrawImages(session, time, -301, -300);
-        if (effects && session.Fx.Find("FX_zoom") is { Depth: >= 0 })
-            customEffects.RenderBackdrop(scene, session, time, "FX_zoom");
-        nativeGimmick.DrawStage(session, time, GimmickStages.BeforeRails, notes);
-        DrawImages(session, time, -300, -260);
-        customGimmicks.DrawSides(session, time);
-        if (session.NativeGimmick.Data?.Sequence?.SlashesBeforeJacket != true) nativeSequence.Slashes(session, time);
-        nativeGimmick.DrawStage(session, time, GimmickStages.BeforePlayfield, notes);
-        nativeGimmick.DrawComponents(GimmickComponentStage.BeforePlayfield, session, time, scene, gameUi);
-        DrawImages(session, time, -260, -255);
-        customGimmicks.DrawLoreleiSides(session, time);
-        DrawSlashes(session, time);
-        DrawLoreleiSlashes(session, time);
-        DrawImages(session, time, -255, -250);
-        customGimmicks.DrawFireworks(scene, session, time);
-        customGimmicks.DrawDf(session, time);
-        nativeGimmick.DrawComponents(GimmickComponentStage.NeutralSlashes, session, time, scene, gameUi);
-        DrawImages(session, time, -250, -200);
-        canvas.Flush();
-        // 特殊原生对象保留分段合成；Base / Custom 先组装完整画面再统一采样。
-        bool proxyMode = !applicationProxy && session.NativeGimmick.Data?.DisableProxy != true && session.HasProxyEvents;
-        DrawNotes(session, time, notes);
-        CompositeField(session, time, proxyMode, clearFooter: session.NativeGimmick.Data?.ClearProxyFooter ?? true);
-        // Base / Custom 只把 PAUSE / Escape / score 放进 application proxy。
-        // 其它对象保持固定：非 application proxy 仍在这里按旧顺序绘制；application proxy 稍后补画。
-        canvas.Begin(field, RenderWidth, RenderHeight, 320, 180, new(0, 0, 0, 0));
-        gameUi.DrawProxyHud(session, time);
-        if (!applicationProxy || nativeApplicationProxy)
+        void ResolveOutput()
         {
-            gameUi.DrawFixedHud(session, time);
-            nativeSequence.Hud(session, time);
+            if(current!=output.Texture)canvas.Pass(output,current,canvas.Basic);
+            current=output.Texture;
         }
-        canvas.Flush();
-        canvas.Begin(scene, RenderWidth, RenderHeight, 320, 180);
-        canvas.Quad(field.Texture, new(0, 0, 320, 180), Color.White.Alpha(proxyMode ? 1 - M("hom") : 1), shader: fieldComposite);
-        canvas.Flush();
-        // 优先级 >= 1000 的图片可以同时盖住音符与固定 HUD。
-        // 它们仍然走原本的 proxy 变换，不要把谱面美术（包括伪造的 PAUSE/标题图片）
-        // 变成固定在屏幕上的覆盖层。
-        if ((!applicationProxy || nativeApplicationProxy) && session.Images.Items.Any(item => item.LayerPriority >= 1000))
+        void DrawFeedbackHud()
         {
-            canvas.Begin(field, RenderWidth, RenderHeight, 320, 180, new(0, 0, 0, 0));
-            DrawImages(session, time, 1000, double.PositiveInfinity, field);
+            gameUi.DrawGuiHud(session,time);
+            DrawComboParticles(session,time);
+        }
+
+        void DrawWorldBackground()
+        {
+            canvas.Begin(scene, RenderWidth, RenderHeight, 320, 180, new Color(0, 0, 0));
+            nativeGimmick.DrawBackground(scene, session, time, effects);
+            nativeGimmick.DrawRoomLayers(scene, session, time,
+                minimumDepth: (int)(session.NativeGimmick.Data?.PlayfieldLayerDepth ?? int.MinValue));
+            if (session.NativeGimmick.HasBehavior("target-track")) customGimmicks.DrawStars(session, time, false);
+            nativeGimmick.DrawComponents(GimmickComponentStage.BeforeMask, session, time, scene, gameUi);
+        }
+
+        void DrawWorldGeometry()
+        {
+            nativeSequence.Backgrounds(scene, session, time, effects);
+            nativeGimmick.DrawParticles(session, time);
+            nativeGimmick.DrawComponents(GimmickComponentStage.AfterRoom, session, time, scene, gameUi);
+            // 深度 801：白色底衬使深度 700 处以乘算绘制的 jacket 可见。
+            if (session.DistortBgEnabled && M("ditortedBG_alp") > 0)
+            {
+                canvas.Fill(new(0, 0, 320, 180), Color.White.Alpha(M("ditortedBG_alp")));
+            }
+            checker.Draw(session, time, 0, scene, RenderWidth, RenderHeight);
+            customGimmicks.DrawStars(session, time, true);
+            nativeGimmick.DrawComponents(GimmickComponentStage.BeforeJacket, session, time, scene, gameUi);
+            if (session.NativeGimmick.Data?.Sequence?.SlashesBeforeJacket == true) nativeSequence.Slashes(session, time);
+            DrawParticles(session, time);
+            nativeGimmick.DrawComponents(GimmickComponentStage.BackParticles, session, time, scene, gameUi);
+            if (session.Jackets.Glow && !nativeGimmick.DrawConfiguredJacket(session, time)) DrawJacket(session, time);
+            nativeGimmick.DrawComponents(GimmickComponentStage.AfterJacket, session, time, scene, gameUi);
+            if (session.NativeGimmick.Data?.BurstAfterJacket == true)
+            {
+                DrawParticles(session, time, burstsOnly: true);
+            }
+            if (effects && session.DistortBgEnabled && session.Jackets.Glow)
+            {
+                customEffects.RenderBackground(scene, session, time);
+            }
+            canvas.Begin(scene, RenderWidth, RenderHeight, 320, 180);
+            double previousPriority = double.NegativeInfinity;
+            bool lateJacketPending = !session.Jackets.Glow;
+            void DrawLateJacket()
+            {
+                DrawImages(session, time, previousPriority, -490);
+                DrawJacket(session, time);
+                if (effects && session.DistortBgEnabled) customEffects.RenderBackground(scene, session, time);
+                canvas.Begin(scene, RenderWidth, RenderHeight, 320, 180);
+                previousPriority = -490;
+                lateJacketPending = false;
+            }
+            // 背景 FX 层按深度反号成图片优先级，并夹在 -301 之内；相邻两次 DrawImages 的区间首尾相接，
+            // 不能留空隙也不能重叠，否则同一批图片会漏画或画两遍。
+            foreach (var layer in session.Fx.Layers.Where(l => l.Depth >= 0 && l.Name is "Effect_1" or "glow").OrderByDescending(l => l.Depth))
+            {
+                double priority = Math.Min(-301, -layer.Depth);
+                if (lateJacketPending && priority > -490) DrawLateJacket();
+                DrawImages(session, time, previousPriority, priority);
+                if (effects)
+                {
+                    customEffects.RenderBackdrop(scene, session, time, layer.Name);
+                }
+                previousPriority = priority;
+            }
+            if (lateJacketPending) DrawLateJacket();
+            nativeGimmick.DrawComponents(GimmickComponentStage.FrontParticles, session, time, scene, gameUi);
+            DrawImages(session, time, previousPriority, -301);
+            checker.Draw(session, time, 1, scene, RenderWidth, RenderHeight);
+            DrawImages(session, time, -301, -300);
+            if (effects && session.Fx.Find("FX_zoom") is { Depth: >= 0 })
+                customEffects.RenderBackdrop(scene, session, time, "FX_zoom");
+            nativeGimmick.DrawStage(session, time, GimmickStages.BeforeRails, notes);
+            DrawImages(session, time, -300, -260);
+            customGimmicks.DrawSides(session, time);
+            if (session.NativeGimmick.Data?.Sequence?.SlashesBeforeJacket != true) nativeSequence.Slashes(session, time);
+            nativeGimmick.DrawStage(session, time, GimmickStages.BeforePlayfield, notes);
+            nativeGimmick.DrawComponents(GimmickComponentStage.BeforePlayfield, session, time, scene, gameUi);
+            DrawImages(session, time, -260, -255);
+            customGimmicks.DrawLoreleiSides(session, time);
+            DrawSlashes(session, time);
+            DrawLoreleiSlashes(session, time);
+            DrawImages(session, time, -255, -250);
+            customGimmicks.DrawFireworks(scene, session, time);
+            customGimmicks.DrawDf(session, time);
+            nativeGimmick.DrawComponents(GimmickComponentStage.NeutralSlashes, session, time, scene, gameUi);
+            DrawImages(session, time, -250, KenomaGMK.Graphics.Scene.PlayfieldLayerBands.PreFieldMaxPriority);
             canvas.Flush();
-            CompositeField(session, time, proxyMode, clearFooter: false);
+            // 特殊原生对象保留分段合成；Base / Custom 先组装完整画面再统一采样。
+            bool proxyMode = proxyPlacement==ProxyPlacement.Field;
+            DrawNotes(session, time, notes);
+            CompositeField(session, time, proxyMode, clearFooter: session.NativeGimmick.Data?.ClearProxyFooter ?? true);
+            // Base / Custom 只把 PAUSE / Escape / score 放进 application proxy。
+            // 其它对象保持固定：非 application proxy 仍在这里按旧顺序绘制；application proxy 稍后补画。
+            canvas.Begin(field, RenderWidth, RenderHeight, 320, 180, new(0, 0, 0, 0));
+            gameUi.DrawProxyHud(session, time);
+            if (!applicationProxy || nativeApplicationProxy)
+            {
+                gameUi.DrawFixedHud(session, time);
+                nativeSequence.Hud(session, time);
+            }
+            canvas.Flush();
+            canvas.Begin(scene, RenderWidth, RenderHeight, 320, 180);
+            canvas.Quad(field.Texture, new(0, 0, 320, 180), Color.White.Alpha(proxyMode ? 1 - M("hom") : 1), shader: fieldComposite);
+            canvas.Flush();
+            // 优先级 >= 1000 的图片可以同时盖住音符与固定 HUD。
+            // 它们仍然走原本的 proxy 变换，不要把谱面美术（包括伪造的 PAUSE/标题图片）
+            // 变成固定在屏幕上的覆盖层。
+            if ((!applicationProxy || nativeApplicationProxy) && session.Images.Items.Any(item => item.LayerPriority >= 1000))
+            {
+                canvas.Begin(field, RenderWidth, RenderHeight, 320, 180, new(0, 0, 0, 0));
+                DrawImages(session, time, KenomaGMK.Graphics.Scene.PlayfieldLayerBands.BeforeHudMaxPriority, double.PositiveInfinity, field);
+                canvas.Flush();
+                CompositeField(session, time, proxyMode, clearFooter: false);
+            }
+            canvas.Begin(scene, RenderWidth, RenderHeight, 320, 180);
+            canvas.Flush();
+            // Custom 字幕已在 field 的 depth -10 绘制，不能在 cover 上方重复补画。
+            if (session.Chart.ObjectName != "obj_custom_gimmick")
+            {
+                sceneFont.Draw(canvas, session, time);
+            }
+            canvas.Flush();
         }
-        canvas.Begin(scene, RenderWidth, RenderHeight, 320, 180);
-        canvas.Flush();
-        // Custom 字幕已在 field 的 depth -10 绘制，不能在 cover 上方重复补画。
-        if (session.Chart.ObjectName != "obj_custom_gimmick")
-        {
-            sceneFont.Draw(canvas, session, time);
-        }
-        canvas.Flush();
-        if (applicationProxy && !nativeApplicationProxy)
+
+        void DrawEarlyProxy()
         {
             // field 现在只包含允许随 proxy 移动的 application source。清空目标后重建固定侧边与 proxy，
             // 防止未变换的中央轨道泄漏出来。
@@ -377,100 +460,51 @@ public sealed partial class SceneRenderer : IDisposable
             if (session.Images.Items.Any(item => item.LayerPriority >= 1000))
             {
                 canvas.Begin(field, RenderWidth, RenderHeight, 320, 180, new(0, 0, 0, 0));
-                DrawImages(session, time, 1000, double.PositiveInfinity, field);
+                DrawImages(session, time, KenomaGMK.Graphics.Scene.PlayfieldLayerBands.BeforeHudMaxPriority, double.PositiveInfinity, field);
                 canvas.Flush();
                 CompositeField(session, time, true, clearFooter: false);
             }
         }
-        // 到这里 scene 已包含 PAUSE / score、固定 HUD 与全部 VSP 图片，因此 fx_red 等公共后处理会覆盖它们；
-        // combo / judgement 刻意留在 Final 之后的 GUI pass，不受 fx_red 影响。这个边界同时是 #9 / #11 的契约。
-        // 后处理的回退优先级：关闭 effects 时只做一次 Basic 复制；对象有 post mode 时由对象链负责，
-        // 并按 UseCommonPostProcessing 决定是否再套一层公共链；两者都没有时同样退回 Basic 复制。
-        // 任何一条分支都必须把 scene 写进 Final，不能让 Final 留着上一帧内容。
-        bool commonPost = session.NativeGimmick.Data?.UseCommonPostProcessing ?? true;
-        bool postAfterApplicationProxy = nativeApplicationProxy && session.NativeGimmick.Data?.PostAfterApplicationProxy == true;
-        bool unfilteredNativeProxy = nativeApplicationProxy && session.NativeGimmick.Data?.ApplicationProxyUsesUnfilteredSource == true;
-        nativeGimmick.DrawSequenceSceneBackground(session, time);
-        nativeGimmick.DrawStage(session, time, GimmickStages.BeforePost, notes);
-        nativeGimmick.DrawComponents(GimmickComponentStage.BeforePost, session, time, scene, gameUi);
-        if (!effects)
-        {
-            if (unfilteredNativeProxy) CaptureNativeProxySource(scene.Texture);
-            canvas.Pass(output, scene.Texture, canvas.Basic);
-        }
-        else if (!postAfterApplicationProxy && session.NativeGimmick.Data is { } nativeDefinition
-            && (nativeDefinition.PostModes.Count > 0 || nativeDefinition.PostPasses.Count > 0))
-        {
-            if (commonPost && unfilteredNativeProxy)
-            {
-                // This proxy taps the completed common room image, not the native object shader.
-                // Quantize once before the fork, then feed the same snapshot to both consumers.
-                var snapshot = NativeProxySourceTarget(scene.Texture);
-                customEffects.Render(snapshot, scene.Texture, session, time, (target, input) => canvas.Pass(target, input, canvas.Basic));
-                nativeGimmick.RenderPost(output, snapshot.Texture, session, time);
-            }
-            else if (commonPost)
-                customEffects.Render(output, scene.Texture, session, time,
-                    (target, input) => nativeGimmick.RenderPost(target, input, session, time));
-            else
-            {
-                if (unfilteredNativeProxy) CaptureNativeProxySource(scene.Texture);
-                nativeGimmick.RenderPost(output, scene.Texture, session, time);
-            }
-        }
-        else if (commonPost)
-        {
-            if (session.NativeGimmick.Data != null && session.Chart.ObjectName is not ("obj_base_gimmick" or "obj_custom_gimmick"))
-            {
-                customEffects.Render(output, scene.Texture, session, time, (target, input) => canvas.Pass(target, input, canvas.Basic));
-                if (unfilteredNativeProxy) CaptureNativeProxySource(output.Texture);
-            }
-            else customEffects.Render(output, scene.Texture, session, time);
-        }
-        else
-        {
-            if (unfilteredNativeProxy) CaptureNativeProxySource(scene.Texture);
-            canvas.Pass(output, scene.Texture, canvas.Basic);
-        }
-        DrawNativeAfterEffects(session, time, notes, output, nativeApplicationProxy, effects && postAfterApplicationProxy);
-        if (effects) RenderNativeComposite(session, time, output, afterGui: false);
-        // 检查画面只包含所选 proxy，不包括固定的连击与剧情 HUD。
-        if (inspectionProxy != null)
-        {
-            canvas.Flush();
-            return;
-        }
-        canvas.Begin(output, output.Texture.Width, output.Texture.Height, 320, 180);
-        // o_combodisplay / judgement 属于固定 GUI，不进入 application proxy，也不跟 uialpha 淡出。
-        nativeGimmick.DrawComponents(GimmickComponentStage.EarlyGui, session, time, output, gameUi);
-        gameUi.DrawGuiHud(session, time);
-        DrawComboParticles(session, time);
-        if (session.NativeGimmick.Data != null)
-        {
-            nativeGimmick.DrawGui(session, time, notes, text => gameUi.DrawNativeText(session, time, text));
-            nativeGimmick.DrawComponents(GimmickComponentStage.Gui, session, time, output, gameUi);
-            nativeSequence.Gui(session, time);
-            nativeGimmick.DrawSequenceSceneGui(session, time);
-            gameUi.DrawSequenceStory(session, time);
-            nativeGimmick.DrawComponents(GimmickComponentStage.EndingGui, session, time, output, gameUi);
 
-            nativeSequence.EndFade(session, time);
-        }
-        customGimmicks.DrawEndBlip(session, time);
-        // 谱面内剧情不依赖原生 gimmick：任何自定义曲写了 custom_episode 都能触发，所以在门控之外。
-        gameUi.DrawEpisodeStory(session, time);
-        if (nativeInterludeState is { } interlude)
+        void DrawWorldForeground()
         {
-            nativeGimmick.Interlude(session, interlude);
-            gameUi.Interlude(session, interlude);
+            nativeGimmick.DrawSequenceSceneBackground(session, time);
+            nativeGimmick.DrawStage(session, time, GimmickStages.BeforePost, notes);
+            nativeGimmick.DrawComponents(GimmickComponentStage.BeforePost, session, time, scene, gameUi);
         }
-        if (session.Chart.ObjectName != "obj_custom_gimmick" && session.NativeGimmick.Data?.UseCommonWhiteFlash != false && M("wflash") > 0)
+
+        void DrawGuiContent()
         {
-            canvas.Fill(new(0, 0, 320, 180), Color.White.Alpha(M("wflash")));
+            canvas.Begin(output, output.Texture.Width, output.Texture.Height, 320, 180);
+            // o_combodisplay / judgement 属于固定 GUI，不进入 application proxy，也不跟 uialpha 淡出。
+            nativeGimmick.DrawComponents(GimmickComponentStage.EarlyGui, session, time, output, gameUi);
+            if(!frame.FinalGui)DrawFeedbackHud();
+            if (session.NativeGimmick.Data != null)
+            {
+                nativeGimmick.DrawGui(session, time, notes, text => gameUi.DrawNativeText(session, time, text));
+                nativeGimmick.DrawComponents(GimmickComponentStage.Gui, session, time, output, gameUi);
+                nativeSequence.Gui(session, time);
+                nativeGimmick.DrawSequenceSceneGui(session, time);
+                gameUi.DrawSequenceStory(session, time);
+                nativeGimmick.DrawComponents(GimmickComponentStage.EndingGui, session, time, output, gameUi);
+
+                nativeSequence.EndFade(session, time);
+            }
+            customGimmicks.DrawEndBlip(session, time);
+            // 谱面内剧情不依赖原生 gimmick：任何自定义曲写了 custom_episode 都能触发，所以在门控之外。
+            gameUi.DrawEpisodeStory(session, time);
+            if (nativeInterludeState is { } interlude)
+            {
+                nativeGimmick.Interlude(session, interlude);
+                gameUi.Interlude(session, interlude);
+            }
+            if (session.Chart.ObjectName != "obj_custom_gimmick" && session.NativeGimmick.Data?.UseCommonWhiteFlash != false && M("wflash") > 0)
+            {
+                canvas.Fill(new(0, 0, 320, 180), Color.White.Alpha(M("wflash")));
+            }
+            nativeGimmick.DrawComponents(GimmickComponentStage.Cover, session, time, output, gameUi);
+            canvas.Flush();
         }
-        nativeGimmick.DrawComponents(GimmickComponentStage.Cover, session, time, output, gameUi);
-        canvas.Flush();
-        if (effects) RenderNativeComposite(session, time, output, afterGui: true);
     }
 
     /// <summary>结果与除数同号的取模；负时间或负角度不会落到负区间。</summary>
@@ -507,9 +541,6 @@ public sealed partial class SceneRenderer : IDisposable
     public void Dispose()
     {
         DisposeNativeFeedback();
-        nativeCompositeInput?.Dispose();
-        nativeApplicationSnapshot?.Dispose();
-        nativeProxySource?.Dispose();
         jacketTexture?.Dispose();
         customEffects.Dispose();
         customGimmicks.Dispose();
@@ -530,12 +561,9 @@ public sealed partial class SceneRenderer : IDisposable
         {
             texture.Dispose();
         }
-        scene.Dispose();
-        field.Dispose();
+        attachments.Dispose();
         Final.Dispose();
         windowField?.Dispose();
-        proxyShader.Dispose();
-        projectiveProxyShader.Dispose();
         proxyGuideShader.Dispose();
         proxyInspection?.Dispose();
         fieldComposite.Dispose();

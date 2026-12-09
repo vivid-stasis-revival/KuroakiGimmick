@@ -219,35 +219,6 @@ public static unsafe partial class Sdl
         public byte padding2;
     }
 
-    /// <summary>
-    /// code/code_size 指向的 shader 字节码与 entrypoint 字符串必须在调用期间保持固定（pin 住）。
-    /// num_samplers 等四个资源数量要与 shader 里实际声明的一致，多报少报都会导致绑定错位。
-    /// </summary>
-    [StructLayout(LayoutKind.Sequential)]
-    public struct GPUShaderCreateInfo
-    {
-        /// <summary>shader 代码的字节数。</summary>
-        public nuint code_size;
-        /// <summary>shader 代码首地址。</summary>
-        public nint code;
-        /// <summary>以空字节结尾的 UTF-8 入口函数名地址。</summary>
-        public nint entrypoint;
-        /// <summary>代码使用的 SDL_GPUShaderFormat。</summary>
-        public uint format;
-        /// <summary>程序所属的 shader 阶段。</summary>
-        public uint stage;
-        /// <summary>程序声明的采样器数量。</summary>
-        public uint num_samplers;
-        /// <summary>程序声明的存储纹理数量。</summary>
-        public uint num_storage_textures;
-        /// <summary>程序声明的存储缓冲区数量。</summary>
-        public uint num_storage_buffers;
-        /// <summary>程序声明的 uniform 缓冲区数量。</summary>
-        public uint num_uniform_buffers;
-        /// <summary>扩展属性的 SDL_PropertiesID，无扩展时为 0。</summary>
-        public uint props;
-    }
-
     /// <summary>num_levels 是 mip 层数（1 表示不带 mipmap）；layer_count_or_depth 按 type 解释为层数或深度，二者共用同一字段。</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct GPUTextureCreateInfo
@@ -425,41 +396,6 @@ public static unsafe partial class Sdl
         public uint props;
     }
 
-    /// <summary>
-    /// clear_color 只在 load_op 为 Clear 时使用；cycle 让 SDL 在资源仍被占用时自动换一份内部缓冲。
-    /// 末尾 padding1/padding2 是 ABI 占位，不要删。
-    /// </summary>
-    [StructLayout(LayoutKind.Sequential)]
-    public struct GPUColorTargetInfo
-    {
-        /// <summary>用作颜色附件的纹理。</summary>
-        public nint texture;
-        /// <summary>颜色附件使用的 mip 级别。</summary>
-        public uint mip_level;
-        /// <summary>数组层索引或三维深度切片。</summary>
-        public uint layer_or_depth_plane;
-        /// <summary>以 CLEAR 开始渲染时写入的颜色。</summary>
-        public FColor clear_color;
-        /// <summary>渲染开始时如何处理附件的原内容。</summary>
-        public uint load_op;
-        /// <summary>渲染结束时如何保存附件内容。</summary>
-        public uint store_op;
-        /// <summary>多重采样解析结果的目标纹理。</summary>
-        public nint resolve_texture;
-        /// <summary>接收解析结果的 mip 级别。</summary>
-        public uint resolve_mip_level;
-        /// <summary>接收解析结果的纹理层。</summary>
-        public uint resolve_layer;
-        /// <summary>启用时允许 SDL 在附件已绑定且无需加载旧内容时轮换纹理。</summary>
-        public byte cycle;
-        /// <summary>解析目标仍被绑定时是否允许轮换。</summary>
-        public byte cycle_resolve_texture;
-        /// <summary>维持原生结构布局的填充字节。</summary>
-        public byte padding1;
-        /// <summary>维持原生结构布局的填充字节。</summary>
-        public byte padding2;
-    }
-
     /// <summary>将缓冲区从指定偏移处绑定到输入槽位。</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct GPUBufferBinding
@@ -478,14 +414,6 @@ public static unsafe partial class Sdl
         public nint texture;
         /// <summary>与纹理配对的采样器。</summary>
         public nint sampler;
-    }
-
-    /// <summary>SDL 的浮点颜色，分量为线性 0-1，不是 0-255。</summary>
-    [StructLayout(LayoutKind.Sequential)]
-    public struct FColor
-    {
-        /// <summary>依次为红、绿、蓝及不透明度的浮点分量。</summary>
-        public float r, g, b, a;
     }
 
     /// <summary>对应 SDL_Rect：x/y 为左上角，w/h 为尺寸；单位是物理像素。</summary>

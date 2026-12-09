@@ -228,6 +228,30 @@ public sealed partial class Canvas : IDisposable
         vertices.Clear();
     }
 
+    /// <summary>通过共享 KenomaGMK.SDL3.ProxyShaders 执行单次 Proxy 四边形绘制（仿射或齐次 W 透视）。</summary>
+    internal void DrawProxy(Texture texture, in KenomaGMK.Graphics.Scene.RenderPipeline.ProxyQuadDraw draw)
+    {
+        Flush();
+        if (clip is { w: <= 0 } or { h: <= 0 }) return;
+        Span<KenomaGMK.Graphics.Scene.RenderPipeline.ProxyVertex> quad = stackalloc KenomaGMK.Graphics.Scene.RenderPipeline.ProxyVertex[6];
+        KenomaGMK.Graphics.Scene.RenderPipeline.EmitProxyQuadVertices(draw, quad);
+        if (!draw.Projective && (width != 320f || height != 180f) && width > 0 && height > 0)
+        {
+            float sx = 320f / width, sy = 180f / height;
+            for (int i = 0; i < 6; i++)
+                quad[i] = quad[i] with { Position = new(quad[i].Position.X * sx, quad[i].Position.Y * sy) };
+        }
+        if (presentationOpacity != 1f)
+        {
+            for (int i = 0; i < 6; i++)
+                quad[i] = quad[i] with { Color = new(quad[i].Color.X, quad[i].Color.Y, quad[i].Color.Z, quad[i].Color.W * presentationOpacity) };
+        }
+        var projection = draw.Projective ? KenomaGMK.SDL3.ProxyProjectionUniforms.FromMatrix(draw.Projection) : default;
+        var uniforms = new KenomaGMK.SDL3.ProxyUniforms(draw.WaveX, draw.WaveY, draw.MaskStart, draw.MaskFade);
+        Gpu.DrawProxy(target, pixelWidth, pixelHeight, draw.SolidBlack ? White : texture, clip,
+            blendSource, blendDestination, draw.Projective, projection, uniforms, quad);
+    }
+
     /// <summary>执行一次全屏离屏滤镜。输入纹理不能与输出目标为同一纹理。</summary>
     /// <param name="output">接收绘制结果的目标。</param>
     /// <param name="input">作为输入画面的纹理。</param>
@@ -243,8 +267,18 @@ public sealed partial class Canvas : IDisposable
         try
         {
             uniforms?.Invoke(shader);
-            Quad(input, new(0, 0, output.Texture.Width, output.Texture.Height), Color.White, shader: shader);
-            Flush();
+            if(shader.DefaultSurfaceVertex)
+            {
+                shader.Vec2("u_resolution",width,height);
+                shader.Int("gm_BaseTexture",0);
+                Gpu.DrawSurface(output,shader,input,blendSource,blendDestination);
+            }
+            else
+            {
+                // A user vertex program may transform or project geometry. Its vertices are not interchangeable with a surface quad.
+                Quad(input,new(0,0,output.Texture.Width,output.Texture.Height),Color.White,shader:shader);
+                Flush();
+            }
         }
         finally
         {

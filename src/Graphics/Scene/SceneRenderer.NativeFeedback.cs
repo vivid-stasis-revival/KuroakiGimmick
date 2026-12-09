@@ -6,7 +6,7 @@ namespace KuroakiGimmick.Graphics;
 
 public sealed partial class SceneRenderer
 {
-    Target? nativeProxySurface, nativeProxyPost, nativeHistory, nativeFeedbackSnapshot;
+    Target? nativeProxySurface, nativeHistory, nativeFeedbackSnapshot;
     readonly SortedDictionary<long, Target> nativeFeedbackCheckpoints = [];
     Session? feedbackOwner;
     long feedbackTick = -1;
@@ -15,8 +15,7 @@ public sealed partial class SceneRenderer
     int feedbackWidth;
     int feedbackVisualKey;
 
-    bool UsesNativeApplication(Session session) => session.NativeApplicationProxyEnabled ||
-        (session.Chart.ObjectName is "obj_base_gimmick" or "obj_custom_gimmick" && session.Chart.Proxies > 0 && session.HasProxyEvents);
+    bool UsesNativeApplication(Session session) => session.FrameProxy is ProxyPlacement.BeforeRoom or ProxyPlacement.AfterRoom;
 
     void RenderWithNativeFeedback(Session session, double time, bool notes, bool effects, bool interactive = false)
     {
@@ -119,7 +118,6 @@ public sealed partial class SceneRenderer
         else
             canvas.Begin(nativeProxySurface, 320, 180, 320, 180, Color.Hex(0));
         canvas.Begin(nativeProxySurface, 320, 180, 320, 180);
-        canvas.Fill(new(0, 0, 320, 180), Color.Hex(0).Alpha(1 - session.Timeline.Get("hom", time)));
         canvas.Flush();
         return nativeProxySurface;
     }
@@ -128,16 +126,18 @@ public sealed partial class SceneRenderer
     {
         if (nativeProxySurface == null) return;
         double hom = session.Timeline.Get("hom", time);
-        if (hom > 0)
+        KenomaGMK.Graphics.Scene.RenderPipeline.ExecuteProxyFeedback(hom,session.Timeline.Bpm.Beat(time),()=>
         {
-            // Other_20 取本帧 proxy 绘制完成后的 surface 建立精灵，再缩放回相同目标；若采样上一帧，反馈递推结果会不同。
-            nativeFeedbackSnapshot ??= new(canvas.Gpu, 320, 180);
-            canvas.Pass(nativeFeedbackSnapshot, nativeProxySurface.Texture, canvas.Basic);
-            canvas.Begin(nativeProxySurface, 320, 180, 320, 180);
-            float angle = (float)(-2 * Math.Sin(session.Timeline.Bpm.Beat(time) * Math.PI / 16));
-            canvas.Quad(nativeFeedbackSnapshot.Texture, new(-4.8f, -2.7f, 329.6f, 185.4f), Color.White.Alpha(hom * .96), angle: angle);
+            nativeFeedbackSnapshot ??= new(canvas.Gpu,320,180);
+            canvas.Pass(nativeFeedbackSnapshot,nativeProxySurface.Texture,canvas.Basic);
+            return nativeFeedbackSnapshot.Texture;
+        },(snapshot,draw)=>
+        {
+            canvas.Begin(nativeProxySurface,320,180,320,180);
+            var b=draw.Bounds;
+            canvas.Quad(snapshot,new(b.X,b.Y,b.Z,b.W),Color.White.Alpha(draw.Opacity),angle:draw.AngleDegrees);
             canvas.Flush();
-        }
+        });
         nativeHistory ??= new(canvas.Gpu, 320, 180);
         canvas.Pass(nativeHistory, nativeProxySurface.Texture, canvas.Basic);
     }
@@ -153,7 +153,6 @@ public sealed partial class SceneRenderer
     {
         ClearNativeFeedback();
         nativeProxySurface?.Dispose();
-        nativeProxyPost?.Dispose();
         nativeHistory?.Dispose();
         nativeFeedbackSnapshot?.Dispose();
     }

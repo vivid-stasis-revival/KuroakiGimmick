@@ -8,13 +8,6 @@ namespace KuroakiGimmick.Native;
 
 public static unsafe partial class Sdl
 {
-    /// <summary>按创建描述在设备上创建shader。</summary>
-    /// <param name="device">所属的 SDL GPU 设备句柄。</param>
-    /// <param name="info">传给 SDL 的资源创建描述。</param>
-    /// <returns>成功时返回原生句柄，失败时为 0。</returns>
-    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
-    public static extern nint SDL_CreateGPUShader(nint device, in GPUShaderCreateInfo info);
-
     /// <summary>按创建描述在设备上创建纹理。</summary>
     /// <param name="device">所属的 SDL GPU 设备句柄。</param>
     /// <param name="info">传给 SDL 的资源创建描述。</param>
@@ -49,16 +42,6 @@ public static unsafe partial class Sdl
     /// <returns>成功时返回原生句柄，失败时为 0。</returns>
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
     public static extern nint SDL_CreateGPUGraphicsPipeline(nint device, in GPUGraphicsPipelineCreateInfo info);
-
-    // color 用 in 传首元素；count 大于 1 时原生侧按数组连续读取，因此调用方必须保证这些结构体在内存中相邻。
-    /// <summary>在命令缓冲区中开始向所给附件绘制。</summary>
-    /// <param name="command">记录本次操作的 GPU 命令缓冲区。</param>
-    /// <param name="color">颜色附件描述数组的首元素。</param>
-    /// <param name="count">连续数组中的元素数。</param>
-    /// <param name="depth">可选的深度模板附件描述地址，0 表示省略。</param>
-    /// <returns>成功时返回原生句柄，失败时为 0。</returns>
-    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
-    public static extern nint SDL_BeginGPURenderPass(nint command, in GPUColorTargetInfo color, uint count, nint depth);
 
     /// <summary>结束当前渲染 pass。</summary>
     /// <param name="pass">记录这些命令的活动 pass 句柄。</param>

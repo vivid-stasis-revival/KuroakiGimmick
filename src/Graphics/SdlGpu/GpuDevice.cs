@@ -36,18 +36,17 @@ public sealed unsafe partial class GpuDevice : IDisposable
     public bool Vulkan => Driver.Equals("vulkan", StringComparison.OrdinalIgnoreCase);
 
     // 每个设备单独拥有已登记程序的 GPU 句柄，离屏导出与主窗口使用同一份转换缓存。
-    private readonly Dictionary<string,(ShaderCompiler.Compiled Program,nint Handle)> builtins = [];
+    private readonly Dictionary<string,(KenomaGMK.SDL3.PackedShader Program,nint Handle)> builtins = [];
     private string PackDirectory => Path.Combine(KuroakiGimmick.Core.Paths.Assets,"KenomaShaders");
     bool shaderStartupComplete;
     internal bool ShaderStartupComplete => shaderStartupComplete;
 
-    private (ShaderCompiler.Compiled Program,nint Handle) LoadStage(string key)
+    private (KenomaGMK.SDL3.PackedShader Program,nint Handle) LoadStage(string key)
     {
         if (builtins.TryGetValue(key,out var existing)) return existing;
         using var stream = File.OpenRead(Path.Combine(PackDirectory,key+".ksp"));
         var pack = KenomaGMK.SDL3.PortableShader.Read(stream);
-        var output = pack.Prepare(ShaderCompiler.SharedLibrary,(uint)ShaderFormat);
-        var program = new ShaderCompiler.Compiled(output.Code,output.Entry,output.Uniforms,output.Samplers,"",ShaderFormat);
+        var program = pack.Prepare(ShaderCompiler.SharedLibrary,(uint)ShaderFormat);
         ShaderCompiler.SharedLibrary.RecordShaderPreparation(
             ShaderCompiler.SharedLibrary.Options.Mode == KenomaGMK.SDL3.ShaderCompilationMode.OnDemand,
             builtIn: true, unexpected: shaderStartupComplete);
@@ -56,7 +55,7 @@ public sealed unsafe partial class GpuDevice : IDisposable
         return result;
     }
 
-    internal (ShaderCompiler.Compiled Program,nint Handle,bool Owned) Stage(string source,bool vertex, bool builtIn)
+    internal (KenomaGMK.SDL3.PackedShader Program,nint Handle,bool Owned) Stage(string source,bool vertex, bool builtIn)
     {
         string key = SwitchShaderPack.Key(source,vertex);
         if (builtins.TryGetValue(key,out var existing)) return (existing.Program,existing.Handle,false);
@@ -89,10 +88,22 @@ public sealed unsafe partial class GpuDevice : IDisposable
         Console.WriteLine($"[KenomaGMK] {Driver}: {builtins.Count} GPU shaders, cache hits={ShaderCompiler.SharedLibrary.Hits} misses={ShaderCompiler.SharedLibrary.Misses}, {timer.Elapsed.TotalMilliseconds:F2} ms");
     }
 
+    nint surfaceVertex;
+    internal nint SurfaceVertex=>surfaceVertex!=0?surfaceVertex:surfaceVertex=KenomaGMK.SDL3.FullscreenQuad.CreateStage(
+        Handle,ShaderCompiler.SharedLibrary,(uint)ShaderFormat);
+
+    KenomaGMK.SDL3.ProxyShaders? proxyShaders;
+    internal KenomaGMK.SDL3.ProxyShaders ProxyShaders => proxyShaders ??= new(Handle, ShaderCompiler.SharedLibrary,
+        new KenomaGMK.SDL3.ProxyPipelineDescription(Rgba8, 32));
+
     private void ReleaseStages()
     {
         foreach (var item in builtins.Values) SDL_ReleaseGPUShader(Handle,item.Handle);
         builtins.Clear();
+        proxyShaders?.Dispose();
+        proxyShaders = null;
+        if(surfaceVertex!=0)SDL_ReleaseGPUShader(Handle,surfaceVertex);
+        surfaceVertex=0;
     }
 
     public void MarkShaderStartupComplete() => shaderStartupComplete = true;
@@ -164,7 +175,8 @@ public sealed unsafe partial class GpuDevice : IDisposable
         byte[]? FragmentUniforms = null, int FragmentUniformLength = 0,
         GPUTextureSamplerBinding[]? Textures = null, int TextureCount = 0,
         IntRect? Clip = null, BlendFactor Source = BlendFactor.SourceAlpha,
-        BlendFactor Destination = BlendFactor.InverseSourceAlpha, uint First = 0, uint Count = 0);
+        BlendFactor Destination = BlendFactor.InverseSourceAlpha, uint First = 0, uint Count = 0,
+        bool Surface = false, bool Proxy = false, bool Projective = false);
 
     /// <summary>建立下一帧前轮询有界的主窗口 GPU 队列，队列繁忙时仍处理 SDL 事件。</summary>
     /// <returns>当前窗口允许继续构建呈现帧时为 true。</returns>
@@ -272,11 +284,17 @@ public sealed unsafe partial class GpuDevice : IDisposable
             return null;
         }
         var result = ArrayPool<GPUTextureSamplerBinding>.Shared.Rent(count);
-        for (int i = 0; i < count; i++)
+        try
         {
-            result[i] = ResolveBinding(shader.SamplerUnits[i], primary);
+            for (int i = 0; i < count; i++)
+                result[i] = ResolveBinding(shader.SamplerUnits[i], primary);
+            return result;
         }
-        return result;
+        catch
+        {
+            ArrayPool<GPUTextureSamplerBinding>.Shared.Return(result);
+            throw;
+        }
     }
 
     /// <summary>把可写的 uniform 暂存数组复制进池化数组；长度为 0 时不租借，返回 null。</summary>
@@ -353,7 +371,79 @@ public sealed unsafe partial class GpuDevice : IDisposable
     /// <summary>记录目标/清屏边界，不立即开启原生 pass；上传必须先于所有绘制。</summary>
     internal void Begin(Target? target, int width, int height, Color? clear)
     {
-        if (!aborted) batches.Add(new(target?.Texture.Id ?? 0, width, height, clear));
+        if(aborted)return;
+        if(batches.Count>=MaxRecordedBatches)Submit();
+        batches.Add(new(target?.Texture.Id ?? 0, width, height, clear));
+    }
+
+    internal void DrawSurface(Target target,Shader shader,Texture primary,BlendFactor source,BlendFactor destination)
+    {
+        if(aborted)return;
+        var texture=target.Texture;
+        byte[]? uniform=null; GPUTextureSamplerBinding[]? bindings=null;
+        try
+        {
+            uniform=RentBytes(shader.FragmentUniforms,out int size);
+            bindings=RentBindings(shader,primary,out int count);
+            for(int i=0;i<count;i++)
+                if(bindings![i].texture==texture.Id)
+                    throw new InvalidOperationException("Surface pass cannot sample its output attachment.");
+            var draw=new Batch(texture.Id,texture.Width,texture.Height,null,shader,FragmentUniforms:uniform,
+                FragmentUniformLength:size,Textures:bindings,TextureCount:count,Source:source,Destination:destination,Surface:true);
+            // Begin already queued the load/clear. Fold it into this draw when there is no intervening work.
+            if(batches.Count>0 && batches[^1] is {Shader:null, Proxy:false} begin && begin.Target==texture.Id)
+                batches[^1]=draw with{Clear=begin.Clear};
+            else batches.Add(draw);
+        }
+        catch
+        {
+            if(uniform!=null)ArrayPool<byte>.Shared.Return(uniform);
+            if(bindings!=null)ArrayPool<GPUTextureSamplerBinding>.Shared.Return(bindings);
+            throw;
+        }
+    }
+
+    internal void DrawProxy(Target? target, int width, int height, Texture primary, IntRect? clip,
+        BlendFactor source, BlendFactor destination, bool projective,
+        in KenomaGMK.SDL3.ProxyProjectionUniforms projection, in KenomaGMK.SDL3.ProxyUniforms uniforms,
+        ReadOnlySpan<KenomaGMK.Graphics.Scene.RenderPipeline.ProxyVertex> quadVertices)
+    {
+        if (aborted || quadVertices.IsEmpty) return;
+        ReadOnlySpan<float> data = MemoryMarshal.Cast<KenomaGMK.Graphics.Scene.RenderPipeline.ProxyVertex, float>(quadVertices);
+        if (vertices.Count > 0 && (vertices.Count > MaxRecordedFloatCount - data.Length || batches.Count >= MaxRecordedBatches)) Submit();
+        uint first = checked((uint)vertices.Count * 4);
+        uint count = (uint)quadVertices.Length;
+        vertices.AddRange(data);
+        nint targetId = target?.Texture.Id ?? 0;
+
+        byte[]? vertexUniforms = null, fragmentUniforms = null;
+        GPUTextureSamplerBinding[]? bindings = null;
+        try
+        {
+            int vLen = projective ? sizeof(KenomaGMK.SDL3.ProxyProjectionUniforms) : 0;
+            if (projective)
+            {
+                vertexUniforms = ArrayPool<byte>.Shared.Rent(vLen);
+                MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(in projection, 1)).CopyTo(vertexUniforms);
+            }
+            int fLen = sizeof(KenomaGMK.SDL3.ProxyUniforms);
+            fragmentUniforms = ArrayPool<byte>.Shared.Rent(fLen);
+            MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(in uniforms, 1)).CopyTo(fragmentUniforms);
+            bindings = ArrayPool<GPUTextureSamplerBinding>.Shared.Rent(1);
+            bindings[0] = new GPUTextureSamplerBinding { texture = primary.Id, sampler = primary.Sampler };
+            batches.Add(new Batch(
+                targetId, width, height, null, null,
+                vertexUniforms, vLen, fragmentUniforms, fLen,
+                bindings, 1, clip, source, destination, first, count,
+                Proxy: true, Projective: projective));
+        }
+        catch
+        {
+            if (vertexUniforms != null) ArrayPool<byte>.Shared.Return(vertexUniforms);
+            if (fragmentUniforms != null) ArrayPool<byte>.Shared.Return(fragmentUniforms);
+            if (bindings != null) ArrayPool<GPUTextureSamplerBinding>.Shared.Return(bindings);
+            throw;
+        }
     }
 
     /// <summary>复制顶点、uniform 和采样器状态。相邻完全相同的状态直接合并成一个 draw。</summary>
@@ -382,7 +472,7 @@ public sealed unsafe partial class GpuDevice : IDisposable
         if (batches.Count > 0)
         {
             var last = batches[^1];
-            if (last.Clear == null && ReferenceEquals(last.Shader, shader) && last.Target == targetId &&
+            if (!last.Surface && !last.Proxy && last.Clear == null && ReferenceEquals(last.Shader, shader) && last.Target == targetId &&
                 last.Width == width && last.Height == height && last.Source == source && last.Destination == destination &&
                 last.First + last.Count * stride == first && SameRect(last.Clip, clip) &&
                 SameBytes(shader.VertexUniforms, last.VertexUniforms, last.VertexUniformLength) &&
