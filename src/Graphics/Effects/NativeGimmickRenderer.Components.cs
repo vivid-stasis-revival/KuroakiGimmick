@@ -1,6 +1,8 @@
 // 按合成阶段调度对象定义中的绘制组件。
 
 using KuroakiGimmick.Core;
+using KenomaGMK.Graphics.Scene;
+using KenomaGMK.Runtime.Behaviors;
 
 namespace KuroakiGimmick.Graphics;
 
@@ -37,6 +39,49 @@ public enum GimmickComponentStage
 
 public sealed partial class NativeGimmickRenderer
 {
+    // Scratch belongs to this renderer, not the session: parallel exporters own separate renderers.
+    readonly List<NativeSpriteCommand> behaviorSprites = [];
+    readonly List<NativeTextCommand> behaviorText = [];
+    readonly List<NativeRectCommand> behaviorRects = [];
+
+    void DrawBehaviorSprites(Session session, double time)
+    {
+        foreach (var cmd in behaviorSprites)
+        {
+            if (cmd.StretchToScreen)
+            {
+                Prepare(session);
+                if (Image(cmd.Sprite, cmd.Frame) is { } texture)
+                    canvas.Quad(texture, new(0, 0, 320, 180), Color.GameMaker(cmd.ColorBgr).Alpha(cmd.Alpha));
+            }
+            else
+                DrawSequenceSprite(session, cmd.Sprite, cmd.Frame, cmd.Position.X, cmd.Position.Y,
+                    cmd.Scale.X, cmd.Scale.Y, cmd.Alpha, time);
+        }
+    }
+
+    void DrawTargetTrack(Session session, double time, GameUiRenderer ui)
+    {
+        behaviorSprites.Clear();
+        behaviorText.Clear();
+        int order = 0;
+        NativeBehaviorEmitter.EmitTargetTrack(session.NativeGimmick.Data, name => session.Timeline.Get(name, time),
+            behaviorSprites, behaviorText, ref order);
+        foreach (var label in behaviorText) ui.DrawBehaviorLabel(session, label);
+        DrawBehaviorSprites(session, time);
+        canvas.Flush();
+    }
+
+    void DrawSpriteLyricsText(Session session, double time)
+    {
+        if (!session.NativeGimmick.HasBehavior("lyric-sprite")) return;
+        behaviorSprites.Clear();
+        int order = 0;
+        NativeBehaviorEmitter.EmitLyricSprite(PersistentSpriteTextState.Sample(session.Timeline.Callbacks, time),
+            behaviorSprites, ref order);
+        DrawBehaviorSprites(session, time);
+    }
+
     /// <summary>依次遍历已声明组件，在当前合成阶段分派绘制。</summary>
     /// <param name="stage">组件的绘制阶段。</param>
     /// <param name="session">提供谱面、时间轴及已加载资源的会话。</param>
@@ -92,8 +137,7 @@ public sealed partial class NativeGimmickRenderer
                     DrawInputInstructionsEndBlip(session, time);
                     break;
                 case ("target-track", GimmickComponentStage.Gui):
-                    ui.DrawTargetTrackLabels(session, time);
-                    DrawTargetTrackEnding(session, time);
+                    DrawTargetTrack(session, time, ui);
                     break;
                 case ("instruction-panel", GimmickComponentStage.Gui):
                     ui.DrawInputInstructionsInputs(session, time, this);

@@ -67,11 +67,13 @@ public sealed partial class NativeGimmickRenderer
     }
     void DrawNativeEndBlip(Session session, double time, double birth)
     {
-        Prepare(session);
-        canvas.Fill(new(0, 0, 320, 180), Color.Hex(0));
-        double progress = Math.Clamp(time - birth, 0, 1);
-        double scale = progress >= 1 ? 0 : 10 * Math.Pow(2, -10 * progress);
-        DrawSequenceSprite(session, "sp_sg_endblip", 0, 160, 90, 10, scale, 1, time);
+        behaviorSprites.Clear();
+        behaviorRects.Clear();
+        int order = 0;
+        KenomaGMK.Runtime.Behaviors.NativeBehaviorEmitter.EmitEndBlip(birth, time, behaviorSprites, behaviorRects, ref order);
+        foreach (var cmd in behaviorRects)
+            canvas.Fill(new(cmd.Rect.X, cmd.Rect.Y, cmd.Rect.Z, cmd.Rect.W), Color.GameMaker(cmd.ColorBgr).Alpha(cmd.Alpha));
+        DrawBehaviorSprites(session, time);
         canvas.Flush();
     }
 }

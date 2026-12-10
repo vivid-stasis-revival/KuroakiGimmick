@@ -2,7 +2,7 @@
 
 using System.Numerics;
 using System.Text.Json;
-using System.Text.RegularExpressions;
+using KenomaGMK.Graphics.Scene;
 using KuroakiGimmick.Core;
 
 namespace KuroakiGimmick.Graphics;
@@ -105,26 +105,7 @@ public sealed class SceneFont : IDisposable
     }
 
     float Width(string s) => s.EnumerateRunes().Sum(r => GlyphFor(r.ToString()).advance);
-    // 复刻 GameMaker 的 draw_text_ext：只在空格处断行；maxwidth 的单位是字号，缩放之前生效。
-    List<string> Wrap(string text, double maxWidth)
-    {
-        var rows = new List<string>();
-        foreach (string paragraph in text.Replace("\r", "").Replace("\t", "    ").Split('\n'))
-        {
-            string row = "";
-            foreach (string token in Regex.Split(paragraph, "(?<= )"))
-            {
-                if (maxWidth > 0 && row.Length > 0 && Width(row + token.TrimEnd()) > maxWidth)
-                {
-                    rows.Add(row.TrimEnd());
-                    row = "";
-                }
-                row += token;
-            }
-            rows.Add(row.TrimEnd());
-        }
-        return rows;
-    }
+
 
     /// <summary>
     /// 按拍取每条文本轨道的当前内容并绘制。legacy 轨道（Id 为空）沿用旧工程的语义：不换行、
@@ -166,10 +147,14 @@ public sealed class SceneFont : IDisposable
             bool legacy = track.Id == "";
             float x = (float)(M("textX") + (legacy ? 0 : values?.Invoke("textX" + suffix + "b") ?? tl.Get("textX" + suffix + "b", time))),
                 y = (float)(M("textY") + (legacy ? 0 : values?.Invoke("textY" + suffix + "b") ?? tl.Get("textY" + suffix + "b", time)));
-            var rows = Wrap(text, legacy ? -1 : M("textmaxwidth") * 10);
+            double maxWidth = legacy ? -1 : M("textmaxwidth") * 10;
+            var rows = CustomTextLayout.WrapLines(text, maxWidth, Width);
+            // KG measures trailing spaces for glyph advances; retain its trimmed unwrapped bounds.
+            if (maxWidth <= 0)
+                for (int i = 0; i < rows.Count; i++) rows[i] = rows[i].TrimEnd();
             // sep 是原版 draw_text_ext 的基线间距；小于 0（原版写 -1）表示取字体高度。
-            int alignH = legacy ? 1 : Mod3(M("textalignh")), alignV = legacy ? 0 : Mod3(M("textalignv"));
-            var layout = KenomaGMK.Graphics.Scene.CustomTextLayout.Create(x, y, (float)scale, (float)M("textrot"),
+            int alignH = legacy ? 1 : CustomTextLayout.Mod3(M("textalignh")), alignV = legacy ? 0 : CustomTextLayout.Mod3(M("textalignv"));
+            var layout = CustomTextLayout.Create(x, y, (float)scale, (float)M("textrot"),
                 fontHeight, legacy ? -1 : M("textsep"), rows.Count, alignV);
             float top = layout.Top, height = layout.Height, step = layout.Step;
             uint rgb = (uint)Math.Clamp(M(legacy ? "textcolhex" : "textcolrgb"), 0, 16777215);
@@ -208,8 +193,6 @@ public sealed class SceneFont : IDisposable
         }
     }
 
-    /// <summary>对齐值先四舍五入再对 3 取模，负数同样落进 0-2：0=左/上，1=中，2=右/下。</summary>
-    static int Mod3(double v) => ((int)Math.Round(v) % 3 + 3) % 3;
     /// <inheritdoc/>
     public void Dispose()
     {

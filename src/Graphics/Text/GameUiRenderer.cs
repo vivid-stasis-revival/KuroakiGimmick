@@ -88,6 +88,16 @@ public sealed partial class GameUiRenderer : IDisposable
         return width * f.ScaleX;
     }
 
+    internal void DrawBehaviorLabel(Session session, KenomaGMK.Graphics.Scene.NativeTextCommand command)
+    {
+        Use(session.GameUi);
+        if (current?.Data == null) return;
+        string font = Font(session);
+        float x = command.X - command.Align * .5f * Width(font, command.Text) * command.Scale;
+        var color = Color.GameMaker(command.ColorBgr).Alpha(command.Alpha);
+        Text(font, command.Text, x, command.Y, color, color, scale: command.Scale);
+    }
+
     /// <summary>居中分支复用 Width，两处的 kerning 规则必须一致；top/bottom 是原版字面的上下渐变色，不是描边。</summary>
     void Text(string font, string text, float x, float y, Color top, Color bottom, bool center = false, float scale = 1)
     {
