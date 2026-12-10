@@ -1,3 +1,4 @@
+using ProxyBoundary = KenomaGMK.Graphics.Scene.RenderPipeline.ProxyBoundary;
 using FramePipeline = KenomaGMK.Graphics.Scene.RenderPipeline;
 // 将房间、游戏区域、原版及自定义演出合成到场景与呈现目标。
 
@@ -122,7 +123,7 @@ public sealed partial class SceneRenderer : IDisposable
         customEffects = new(canvas,attachments);
         customGimmicks = new(canvas,attachments);
         nativeGimmick = new(canvas,attachments,fieldComposite);
-        nativeSequence = new(canvas, nativeGimmick, customEffects);
+        nativeSequence = new(canvas, nativeGimmick, customEffects, attachments);
     }
 
     /// <summary>
@@ -226,8 +227,8 @@ public sealed partial class SceneRenderer : IDisposable
         // Base Draw_64 和 Custom Draw_74 采样玩法 application surface，其中仅包含部分 HUD。
         // PAUSE / Escape / score belong to the sampled source; combo、判定与底部信息在 proxy 之后按各自层级补画。
         var proxyPlacement=session.FrameProxy;
-        bool nativeApplicationProxy=proxyPlacement==ProxyPlacement.AfterRoom;
-        bool applicationProxy=proxyPlacement is ProxyPlacement.BeforeRoom or ProxyPlacement.AfterRoom;
+        bool nativeApplicationProxy=proxyPlacement==ProxyBoundary.AfterRoom;
+        bool applicationProxy=proxyPlacement is ProxyBoundary.BeforeRoom or ProxyBoundary.AfterRoom;
         var definition=session.NativeGimmick.Data;
         bool common=effects&&(definition?.UseCommonPostProcessing??true);
         bool nativePost=definition is {} d&&(d.PostModes.Count!=0||d.PostPasses.Count!=0);
@@ -237,13 +238,7 @@ public sealed partial class SceneRenderer : IDisposable
         var roomPlan=common?customEffects.PlanRoom(session,time):default;
         string? maskProbe=session.NativeGimmick.HasBehavior("masked-starfield")?Environment.GetEnvironmentVariable("KUROAKI_SC_MASK_VIEW"):null;
         var frame=FramePipeline.BuildComposition(
-            proxyPlacement switch
-            {
-                ProxyPlacement.BeforeRoom => FramePipeline.ProxyBoundary.BeforeRoom,
-                ProxyPlacement.AfterRoom => FramePipeline.ProxyBoundary.AfterRoom,
-                ProxyPlacement.Field => FramePipeline.ProxyBoundary.Field,
-                _ => FramePipeline.ProxyBoundary.None
-            },
+            proxyPlacement,
             worldForeground:true,
             mask:definition?.MaskLayers.Count>0 || maskProbe is "mask" or "after-mask",
             roomFilters:common,
@@ -438,7 +433,7 @@ public sealed partial class SceneRenderer : IDisposable
             DrawImages(session, time, -250, KenomaGMK.Graphics.Scene.PlayfieldLayerBands.PreFieldMaxPriority);
             canvas.Flush();
             // 特殊原生对象保留分段合成；Base / Custom 先组装完整画面再统一采样。
-            bool proxyMode = proxyPlacement==ProxyPlacement.Field;
+            bool proxyMode = proxyPlacement==ProxyBoundary.Field;
             DrawNotes(session, time, notes);
             CompositeField(session, time, proxyMode, clearFooter: session.NativeGimmick.Data?.ClearProxyFooter ?? true);
             // Base / Custom 只把 PAUSE / Escape / score 放进 application proxy。
@@ -583,7 +578,6 @@ public sealed partial class SceneRenderer : IDisposable
         jacketTexture?.Dispose();
         customEffects.Dispose();
         customGimmicks.Dispose();
-        nativeSequence.Dispose();
         nativeGimmick.Dispose();
         checker.Dispose();
         gameUi.Dispose();

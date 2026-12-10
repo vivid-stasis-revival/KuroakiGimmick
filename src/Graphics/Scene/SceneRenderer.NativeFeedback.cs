@@ -1,3 +1,4 @@
+using ProxyBoundary = KenomaGMK.Graphics.Scene.RenderPipeline.ProxyBoundary;
 // 捕获并复用原版演出反馈所需的画面与中间目标。
 
 using KuroakiGimmick.Core;
@@ -15,7 +16,7 @@ public sealed partial class SceneRenderer
     int feedbackWidth;
     int feedbackVisualKey;
 
-    bool UsesNativeApplication(Session session) => session.FrameProxy is ProxyPlacement.BeforeRoom or ProxyPlacement.AfterRoom;
+    bool UsesNativeApplication(Session session) => session.FrameProxy is ProxyBoundary.BeforeRoom or ProxyBoundary.AfterRoom;
 
     void RenderWithNativeFeedback(Session session, double time, bool notes, bool effects, bool interactive = false)
     {

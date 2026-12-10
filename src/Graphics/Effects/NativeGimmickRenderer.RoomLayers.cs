@@ -55,22 +55,32 @@ public sealed partial class NativeGimmickRenderer
                 continue;
             }
             if (!current.Sprites.TryGetValue(selectedSprite, out var spec) || Image(selectedSprite, sampled.Frame) is not { } img) continue;
-            if (layer.Effect != null)
+            void DrawTiles(Color color)
             {
-                canvas.Flush();
-                canvas.Begin(background, background.Texture.Width, background.Texture.Height, 320, 180, new(0, 0, 0, 0));
-                tint = Color.GameMaker(layer.ColorBgr);
+                foreach (var tile in RoomLayerGeometry.Tiles(sampled,spec.Width,spec.Height))
+                    canvas.Quad(img,tile,color);
             }
-            foreach (var tile in RoomLayerGeometry.Tiles(sampled, spec.Width, spec.Height))
-                canvas.Quad(img, tile, tint);
-            if (layer.Effect is { } effect)
-            {
-                canvas.Flush();
-                bool available = ApplyShader(filtered, background.Texture, session, time, effect, preserveAlpha: true, evaluated: sampled.Effect);
-                canvas.Begin(scene, scene.Texture.Width, scene.Texture.Height, 320, 180);
-                if (available) canvas.Quad(filtered.Texture, new(0, 0, 320, 180), Color.White.Alpha(alpha), shader: roomLayerComposite);
-                canvas.Flush();
-            }
+            if (layer.Effect is not { } effect) { DrawTiles(tint); continue; }
+            canvas.Flush();
+            bool drawn = attachments.ExecuteLayer(RenderPipeline.Attachment.IsolatedLayer,scene,
+                source =>
+                {
+                    canvas.Begin(source,source.Texture.Width,source.Texture.Height,320,180,new(0,0,0,0));
+                    DrawTiles(Color.GameMaker(layer.ColorBgr));
+                    canvas.Flush();
+                },
+                (destination,sample) =>
+                {
+                    canvas.Begin(destination,destination.Texture.Width,destination.Texture.Height,320,180);
+                    canvas.Quad(sample.Texture,new(0,0,320,180),Color.White.Alpha(alpha),shader:roomLayerComposite);
+                    canvas.Flush();
+                },
+                (Target source,Target output,out Target sample) =>
+                {
+                    sample=output;
+                    return ApplyShader(output,source.Texture,session,time,effect,preserveAlpha:true,evaluated:sampled.Effect);
+                });
+            if (!drawn) canvas.Begin(scene,scene.Texture.Width,scene.Texture.Height,320,180);
         }
         canvas.Flush();
     }

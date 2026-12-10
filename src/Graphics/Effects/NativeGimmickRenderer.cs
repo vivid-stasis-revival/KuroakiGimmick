@@ -15,7 +15,6 @@ public sealed partial class NativeGimmickRenderer : IDisposable
     private readonly Canvas canvas;
     readonly KenomaGMK.SDL3.FrameTargets<Target> attachments;
     readonly bool ownsAttachments;
-    Target background => attachments[Slot.IsolatedLayer];
     Target filtered => attachments[Slot.IsolatedResult];
     Target mask => attachments[Slot.Mask];
     private readonly Shader roomLayerComposite;
@@ -169,17 +168,24 @@ public sealed partial class NativeGimmickRenderer : IDisposable
         {
             return;
         }
-        canvas.Begin(background, background.Texture.Width, background.Texture.Height, 320, 180, new(0, 0, 0));
-        Draw(session, layer.Drawing, time, time, -1);
-        canvas.Flush();
-        Texture input = background.Texture;
-        if (effects && layer.Effect is { } effect && ApplyShader(filtered, input, session, time, effect))
+        attachments.ExecuteLayer(Slot.IsolatedLayer,scene,source =>
         {
-            input = filtered.Texture;
+            canvas.Begin(source,source.Texture.Width,source.Texture.Height,320,180,new(0,0,0));
+            Draw(session,layer.Drawing,time,time,-1);
+            canvas.Flush();
+        }, (destination,sample) =>
+        {
+            canvas.Begin(destination,destination.Texture.Width,destination.Texture.Height,320,180);
+            canvas.Quad(sample.Texture,new(0,0,320,180),Color.White);
+            canvas.Flush();
+        }, effects && layer.Effect!=null ? Filter : null);
+
+        bool Filter(Target source,Target output,out Target sample)
+        {
+            // Backgrounds draw the original image if a filter is unavailable.
+            sample=ApplyShader(output,source.Texture,session,time,layer.Effect!) ? output : source;
+            return true;
         }
-        canvas.Begin(scene, scene.Texture.Width, scene.Texture.Height, 320, 180);
-        canvas.Quad(input, new(0, 0, 320, 180), Color.White);
-        canvas.Flush();
     }
 
     /// <summary>绘制烘焙好的对象粒子。速度按原版 60 Hz 逻辑 tick 定义，与显示帧率无关；精灵原点来自 profile，不假定居中。</summary>
@@ -192,24 +198,10 @@ public sealed partial class NativeGimmickRenderer : IDisposable
         {
             return;
         }
-        var particles = session.Timeline.ObjectParticles;
-        for (int index = SortedSearch.LowerBound(particles, time - emitter.Lifetime, particle => particle.Time); index < particles.Count
-            && particles[index].Time <= time; index++)
-        {
-            var particle = particles[index];
-            if (time >= particle.Death)
-            {
-                continue;
-            }
-            double age = time - particle.Time;
-            if (!current.Sprites.TryGetValue(emitter.Sprite, out var sprite) || Image(emitter.Sprite, particle.Frame) is not { } image)
-            {
-                continue;
-            }
-            canvas.Quad(image, new(particle.X + particle.Vx * (float)age * 60 - sprite.OriginX,
-                particle.Y + particle.Vy * (float)age * 60 - sprite.OriginY, sprite.Width, sprite.Height), Color.Hsv(particle.Hue,
-                particle.Saturation).Alpha(1 - age / particle.Life));
-        }
+        behaviorSprites.Clear();
+        int order=0;
+        NativeBehaviorEmitter.EmitObjectParticles(emitter,session.Timeline.ObjectParticles,time,behaviorSprites,ref order);
+        DrawBehaviorSprites(session);
     }
 
     /// <summary>调用方先选择离屏目标；阶段内不擅自切换场景/轨道/最终合成目标。</summary>

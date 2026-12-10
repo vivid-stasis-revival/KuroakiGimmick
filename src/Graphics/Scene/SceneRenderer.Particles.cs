@@ -47,27 +47,12 @@ public sealed partial class SceneRenderer
         var slashes = session.Timeline.LoreleiSlashes;
         int first = LowerBound(slashes, time - 1, e => e.Time);
         if (first >= slashes.Count || slashes[first].Time > time) return;
-        for (int pass = 0; pass < 2; pass++)
-        {
-            canvas.Blend(pass == 0 ? BlendFactor.SourceAlpha : BlendFactor.InverseDestinationColor,
-                pass == 0 ? BlendFactor.InverseSourceAlpha : BlendFactor.Zero);
-            for (int i = first; i < slashes.Count && slashes[i].Time <= time; i++)
-            {
-                var e = slashes[i];
-                double age = time - e.Time;
-                if (age >= 1 || (e.Color == 0) != (pass == 0)) continue;
-                var color = Color.GameMaker(e.Color);
-                float width = (float)(12 * (1 - age) * (1 - age));
-                for (int n = 0; n < e.Count; n++)
-                {
-                    uint seed = unchecked((uint)e.Index * 65537 + (uint)n * 127 + 3127);
-                    float side = Timeline.Hash(seed) < .5f ? 0 : 207;
-                    canvas.Line(side + Timeline.Hash(seed + 1) * 110, -10,
-                        side + Timeline.Hash(seed + 2) * 110, 190, width, color);
-                }
-            }
-        }
-        canvas.Blend(BlendFactor.SourceAlpha, BlendFactor.InverseSourceAlpha);
+        int end=first+1;
+        while(end<slashes.Count && slashes[end].Time<=time) end++;
+        slashLines.Clear();
+        int order=0;
+        KenomaGMK.Runtime.Timeline.NativeLorelei.AppendLines(slashes,first,end,time,slashLines,ref order);
+        canvas.SceneLines(slashLines);
     }
 
     readonly List<NativeLineCommand> slashLines = [];
@@ -78,6 +63,6 @@ public sealed partial class SceneRenderer
         slashLines.Clear();
         CustomGimmickEmitter.AppendSlashes(time, timeline.Callbacks, timeline.SlashSpans,
             birth => timeline.Get("set_slash_col", birth), slashLines, slashInstanceCache);
-        foreach (var line in slashLines) canvas.SceneLine(line);
+        canvas.SceneLines(slashLines);
     }
 }

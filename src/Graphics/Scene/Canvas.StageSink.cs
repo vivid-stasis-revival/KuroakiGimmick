@@ -1,5 +1,4 @@
 using KenomaGMK.Graphics.Scene;
-using KuroakiGimmick.Core;
 
 namespace KuroakiGimmick.Graphics;
 

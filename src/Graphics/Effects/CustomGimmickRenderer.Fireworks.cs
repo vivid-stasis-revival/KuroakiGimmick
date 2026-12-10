@@ -20,26 +20,31 @@ public sealed partial class CustomGimmickRenderer
         var timeline = session.Timeline;
         var groups = CustomGimmickEmitter.FireworkBatches(time, timeline.Fireworks, timeline.CustomFireworkColor);
         if (groups.Count == 0) return;
-        var fireworkMask = attachments[KenomaGMK.Graphics.Scene.RenderPipeline.Attachment.FireworkMask];
-        // 同色对象在同一原生分辨率遮罩上执行 XOR；重叠后为黑色的区域在合成时透明。
         foreach (var group in groups)
         {
-            canvas.Begin(fireworkMask, 320, 180, 320, 180, new(0, 0, 0, 0));
-            canvas.Blend(BlendFactor.InverseDestinationColor, BlendFactor.InverseSourceColor);
-            foreach (var cmd in group.Sprites)
+            attachments.ExecuteLayer(KenomaGMK.Graphics.Scene.RenderPipeline.Attachment.FireworkMask,scene,DrawMask,Composite);
+
+            void DrawMask(Target fireworkMask)
             {
-                if (Image(session,cmd.Sprite+"_"+cmd.Frame) is not { } texture) continue;
-                bool rocket = cmd.Sprite == "sp_sc_firework_star";
-                int extent = rocket ? 14 : 9, origin = rocket ? 7 : 4;
-                canvas.Quad(texture,new(cmd.Position.X-origin*cmd.Scale.X, cmd.Position.Y-origin*cmd.Scale.Y,
-                    extent*cmd.Scale.X, extent*cmd.Scale.Y), Color.White,angle:-cmd.Angle,shader:fireworkCutout);
+                canvas.Begin(fireworkMask, 320, 180, 320, 180, new(0, 0, 0, 0));
+                canvas.Blend(BlendFactor.InverseDestinationColor, BlendFactor.InverseSourceColor);
+                foreach (var cmd in group.Sprites)
+                {
+                    if (Image(session,cmd.Sprite+"_"+cmd.Frame) is not { } texture) continue;
+                    bool rocket = cmd.Sprite == "sp_sc_firework_star";
+                    int extent = rocket ? 14 : 9, origin = rocket ? 7 : 4;
+                    canvas.Quad(texture,new(cmd.Position.X-origin*cmd.Scale.X, cmd.Position.Y-origin*cmd.Scale.Y,
+                        extent*cmd.Scale.X, extent*cmd.Scale.Y), Color.White,angle:-cmd.Angle,shader:fireworkCutout);
+                }
+                canvas.Flush();
+                canvas.Blend(BlendFactor.SourceAlpha, BlendFactor.InverseSourceAlpha);
             }
-            canvas.Flush();
-            canvas.Blend(BlendFactor.SourceAlpha, BlendFactor.InverseSourceAlpha);
-            canvas.Begin(scene, scene.Texture.Width, scene.Texture.Height, 320, 180);
-            // col_convert 交换 GML 输入的 BGR 通道，谱面提供的是 RGB。
-            canvas.Quad(fireworkMask.Texture, new(0, 0, 320, 180), Color.Hex(group.Rgb), shader: fireworkComposite);
-            canvas.Flush();
+            void Composite(Target destination,Target mask)
+            {
+                canvas.Begin(destination,destination.Texture.Width,destination.Texture.Height,320,180);
+                canvas.Quad(mask.Texture,new(0,0,320,180),Color.Hex(group.Rgb),shader:fireworkComposite);
+                canvas.Flush();
+            }
         }
     }
 }

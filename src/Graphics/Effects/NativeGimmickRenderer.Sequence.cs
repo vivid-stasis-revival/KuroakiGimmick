@@ -1,7 +1,6 @@
 using KenomaGMK.Graphics.Scene;
 // 为剧情序列加载纹理并绘制精灵。
 
-using System.Numerics;
 using KuroakiGimmick.Core;
 
 namespace KuroakiGimmick.Graphics;

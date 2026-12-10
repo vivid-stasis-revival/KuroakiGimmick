@@ -1,3 +1,4 @@
+using ProxyBoundary = KenomaGMK.Graphics.Scene.RenderPipeline.ProxyBoundary;
 // 按资源依赖顺序装配谱面、演出、音轨、索引与播放映射。
 
 using System.Text.Json;
@@ -25,8 +26,8 @@ public sealed partial class Session
     /// <summary>时间轴上存在 proxy 轨道或 MPF 写入。</summary>
     public bool HasProxyEvents { get; }
     /// <summary>仅在定义启用 application proxy 且存在有效 proxy 事件或强制开启标志时启用。</summary>
-    public ProxyPlacement FrameProxy => FrameBinding.PlaceProxy(Chart.ObjectName,Chart.Proxies,HasProxyEvents,NativeGimmick.Data);
-    public bool NativeApplicationProxyEnabled => FrameProxy==ProxyPlacement.AfterRoom;
+    public ProxyBoundary FrameProxy => FrameBinding.PlaceProxy(Chart.ObjectName,Chart.Proxies,HasProxyEvents,NativeGimmick.Data);
+    public bool NativeApplicationProxyEnabled => FrameProxy==ProxyBoundary.AfterRoom;
     readonly (string Path, long Length, long Written)? noteSourceStamp;
     readonly Chart? vscSource;
     readonly (double Bpm, double Offset, double? Fixed, string? Definition, string Profile, string NativeBpm) noteBpmSettings;

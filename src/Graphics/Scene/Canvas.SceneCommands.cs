@@ -57,6 +57,27 @@ public sealed partial class Canvas
         finally { if (inverse) Blend(BlendFactor.SourceAlpha, BlendFactor.InverseSourceAlpha); }
     }
 
+    // A full slash batch can contain thousands of lines. Switch blend only at group
+    // boundaries; a per-line switch would flush every primitive independently.
+    internal void SceneLines(List<NativeLineCommand> lines)
+    {
+        if (lines.Count==0) return;
+        var source=blendSource;
+        var destination=blendDestination;
+        try
+        {
+            foreach(var line in lines)
+            {
+                bool inverse=line.Blend is "invert" or "inverse-destination-zero";
+                var src=inverse?BlendFactor.InverseDestinationColor:source;
+                var dst=inverse?(line.Blend=="invert"?BlendFactor.InverseSourceColor:BlendFactor.Zero):destination;
+                if(blendSource!=src || blendDestination!=dst) Blend(src,dst);
+                Line(line.Start.X,line.Start.Y,line.End.X,line.End.Y,line.Width,Color.GameMaker(line.ColorBgr).Alpha(line.Alpha));
+            }
+        }
+        finally { if(blendSource!=source || blendDestination!=destination) Blend(source,destination); }
+    }
+
     internal void SceneRectangle(NativeRectCommand command)
     {
         var r = command.Rect;

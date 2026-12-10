@@ -7,26 +7,24 @@ namespace KuroakiGimmick.Graphics;
 
 /// <summary>
 /// 由 manifest 角色驱动的分层背景、CG、HP 覆盖层与定时斜线。本类不认识曲名，缺角色即跳过该项，不用别的素材顶替。
-/// 自有两块离屏目标，尺寸跟随场景变化。
+/// 背景暂存面由帧管线分配，不持有私有 GPU 目标。
 /// </summary>
-public sealed class NativeSequenceRenderer : IDisposable
+public sealed class NativeSequenceRenderer
 {
     readonly Canvas canvas;
     readonly NativeGimmickRenderer native;
     readonly CustomEffects effects;
-    /// <summary>角色背景的中转与滤镜输出目标；两者尺寸跟随传入的 scene，只在 Backgrounds 里按需缩放。</summary>
-    readonly Target layer, filtered;
+    readonly KenomaGMK.SDL3.FrameTargets<Target> attachments;
     /// <summary>为原版剧情序列准备绘制使用的画布资源。</summary>
     /// <param name="canvas">提交绘制命令的画布。</param>
     /// <param name="native">原版对象渲染器。</param>
     /// <param name="effects">演出效果渲染器。</param>
-    public NativeSequenceRenderer(Canvas canvas, NativeGimmickRenderer native, CustomEffects effects)
+    public NativeSequenceRenderer(Canvas canvas, NativeGimmickRenderer native, CustomEffects effects, KenomaGMK.SDL3.FrameTargets<Target> attachments)
     {
         this.canvas = canvas;
         this.native = native;
         this.effects = effects;
-        layer = new(canvas.Gpu, 320, 180);
-        filtered = new(canvas.Gpu, 320, 180);
+        this.attachments = attachments;
     }
     readonly List<NativeLineCommand> slashCommands = [];
     readonly List<NativeSpriteCommand> healthCommands = [];
@@ -43,27 +41,29 @@ public sealed class NativeSequenceRenderer : IDisposable
     public void Backgrounds(Target scene, Session session, double time, bool useEffects)
     {
         if (session.NativeGimmick.Data?.Sequence is not { } spec) return;
-        if (layer.Texture.Width != scene.Texture.Width || layer.Texture.Height != scene.Texture.Height)
-        {
-            canvas.Flush();
-            layer.Resize(scene.Texture.Width, scene.Texture.Height);
-            filtered.Resize(scene.Texture.Width, scene.Texture.Height);
-        }
         foreach (var (name, command) in NativeSequenceEmitter.Backgrounds(spec, mod => session.Timeline.Get(mod, time)))
         {
             if (native.SequenceTexture(session, command.Sprite, command.Frame) is not { } image) continue;
-            canvas.Begin(layer, layer.Texture.Width, layer.Texture.Height, 320, 180, Color.Hex(0));
-            canvas.Quad(image, new(0, 0, 320, 180), Color.White);
-            canvas.Flush();
-            Texture input = layer.Texture;
-            if (useEffects && name != null && session.Fx.Find(name) is { Enabled: true } fx)
+            var fx = useEffects && name != null ? session.Fx.Find(name) : null;
+            attachments.ExecuteLayer(RenderPipeline.Attachment.IsolatedLayer,scene,
+                source =>
+                {
+                    canvas.Begin(source,source.Texture.Width,source.Texture.Height,320,180,Color.Hex(0));
+                    canvas.Quad(image,new(0,0,320,180),Color.White);
+                    canvas.Flush();
+                },
+                (destination,sample) =>
+                {
+                    canvas.Begin(destination,destination.Texture.Width,destination.Texture.Height,320,180);
+                    canvas.Quad(sample.Texture,new(0,0,320,180),Color.White.Alpha(command.Alpha));
+                    canvas.Flush();
+                }, fx is { Enabled:true } ? Filter : null);
+            bool Filter(Target source,Target output,out Target sample)
             {
-                effects.RenderNativeLayer(filtered, input, fx, session, time);
-                input = filtered.Texture;
+                effects.RenderNativeLayer(output,source.Texture,fx!,session,time);
+                sample=output;
+                return true;
             }
-            canvas.Begin(scene, scene.Texture.Width, scene.Texture.Height, 320, 180);
-            canvas.Quad(input, new(0, 0, 320, 180), Color.White.Alpha(command.Alpha));
-            canvas.Flush();
         }
     }
     /// <summary>
@@ -84,7 +84,7 @@ public sealed class NativeSequenceRenderer : IDisposable
         }
         slashCommands.Clear();
         NativeSequenceEmitter.AppendSlashes(spec, slashEvents, time * 1000, slashCommands);
-        foreach (var cmd in slashCommands) canvas.SceneLine(cmd);
+        canvas.SceneLines(slashCommands);
     }
     /// <summary>返回替换用的 hold 覆盖贴图（固定取第 3 帧）；返回 null 表示条件不成立，调用方继续用公共的 sp_holdnote_overlay。</summary>
     /// <param name="session">提供谱面、时间轴及已加载资源的会话。</param>
@@ -118,12 +118,6 @@ public sealed class NativeSequenceRenderer : IDisposable
             NativeSequenceEmitter.Cg(spec, mod => session.Timeline.Get(mod, time)) is not { } cmd) return;
         native.DrawSequenceSprite(session, cmd.Sprite, cmd.Frame, cmd.Position.X, cmd.Position.Y, cmd.Scale.X,
             cmd.Scale.Y, cmd.Alpha, time, true, spec.CgEffect);
-    }
-    /// <inheritdoc/>
-    public void Dispose()
-    {
-        layer.Dispose();
-        filtered.Dispose();
     }
     /// <summary>
     /// 结尾白场。时间过了 EndFadeTime 还不够，必须同时存在已触发的 EndFadeTrigger mod 事件，跳到尾部预览才不会凭空全白。

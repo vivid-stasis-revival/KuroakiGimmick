@@ -210,17 +210,8 @@ public sealed partial class CustomGimmickRenderer : IDisposable
     public void DrawSides(Session session, double time)
     {
         bool custom = session.Chart.ObjectName == "obj_custom_gimmick";
-        var bindings = session.NativeGimmick.Data?.SideCallbacks;
-        if (!custom && (bindings == null || bindings.Count == 0)) return;
         ClearCommands();
-        var callbacks = session.Timeline.Callbacks;
-        for (int i=SortedSearch.LowerBound(callbacks,time-1,e=>e.Time); i<callbacks.Count && callbacks[i].Time<=time; i++)
-        {
-            var cb = callbacks[i];
-            string? kind = custom ? cb.Name switch { "apocalypse_sidething" => "apocalypse", "astellion_sidething" => "astellion",
-                "unraveling_sidething" or "sides" => "unravel", _ => null } : bindings!.GetValueOrDefault(cb.Name);
-            if (kind != null) GimmickStageEmitter.AppendSideInstance(kind,time-cb.Time,cb.Index,sprites);
-        }
+        GimmickStageEmitter.AppendSideCallbacks(session.NativeGimmick.Data,custom,session.Timeline.Callbacks,time,sprites);
         foreach (var cmd in sprites) DrawSprite(session,cmd);
     }
 }
