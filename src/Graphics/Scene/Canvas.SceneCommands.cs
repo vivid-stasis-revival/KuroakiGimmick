@@ -26,6 +26,16 @@ public sealed partial class Canvas
         finally { if (command.Clip != null) Clip(null); }
     }
 
+    // Composite a resolved whole surface onto its logical quad. Pixel dimensions may differ
+    // (e.g. a high-resolution application mapped to 320x180, or the cached 324x196 title).
+    internal void SceneSurface(Texture texture, Vector4 rect, Matrix3x2 transform, float alpha)
+    {
+        Polygon(texture, Vector2.Transform(new(rect.X, rect.Y), transform),
+            Vector2.Transform(new(rect.X + rect.Z, rect.Y), transform),
+            Vector2.Transform(new(rect.X, rect.Y + rect.W), transform),
+            Vector2.Transform(new(rect.X + rect.Z, rect.Y + rect.W), transform), Color.White.Alpha(alpha));
+    }
+
     internal void SceneRectangle(NativeRectCommand command)
     {
         var r = command.Rect;

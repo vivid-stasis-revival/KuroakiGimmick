@@ -1,6 +1,7 @@
 // 合成模拟桌面并管理其渲染目标。
 
-using System.Numerics;
+using KenomaGMK.Graphics.Scene;
+using KenomaGMK.Runtime.Behaviors;
 using KuroakiGimmick.Core;
 
 namespace KuroakiGimmick.Graphics;
@@ -9,6 +10,8 @@ public sealed partial class NativeGimmickRenderer
 {
     Target? desktopFiltered, desktopTitle;
     Session? desktopTitleOwner;
+    readonly List<NativeSurfaceCommand> desktopSurfaces = [];
+    readonly List<SceneStageCommand> orderedStage = [];
     /// <summary>使用对象的桌面配置将窗口内容合成到输出目标。</summary>
     /// <param name="output">接收绘制结果的目标。</param>
     /// <param name="input">作为输入画面的纹理。</param>
@@ -28,45 +31,38 @@ public sealed partial class NativeGimmickRenderer
         }
         if (spec.WindowShader == null || !ApplyShader(desktopFiltered, input, session, time, spec.WindowShader))
             canvas.Pass(desktopFiltered, input, canvas.Basic);
+        behaviorSprites.Clear();
+        behaviorRects.Clear();
+        behaviorText.Clear();
+        desktopSurfaces.Clear();
+        double beat = session.Timeline.Bpm.Beat(time);
+        var clock = text?.DesktopClock(session, time) ?? ("", 0f);
+        int order = 0;
+        NativeBehaviorEmitter.EmitDesktop(current.Data, beat, session.Timeline.Difficulty, clock.Item2,
+            name => session.Timeline.Get(name, time), clock.Item1, behaviorSprites, behaviorRects, behaviorText,
+            desktopSurfaces, ref order);
+        var frame = new SceneFrame(time * 1000, beat, false, false, [], noMaskGlobals, behaviorSprites, [])
+        { Text = behaviorText, Rectangles = behaviorRects, Surfaces = desktopSurfaces };
+        frame.CollectStageCommands("desktop", orderedStage);
+
         desktopTitle ??= new(canvas.Gpu, 324, 196);
-        if (!ReferenceEquals(desktopTitleOwner, session))
+        if (!ReferenceEquals(desktopTitleOwner, session) && behaviorText.Find(t => t.Transform.HasValue) is { } title)
         {
             desktopTitleOwner = session;
             canvas.Begin(desktopTitle, 324, 196, 324, 196, new(0, 0, 0, 0));
-            if (spec.WindowTitles.Length > 0)
-            {
-                int index = Math.Min(spec.WindowTitles.Length - 1, (int)(Timeline.Hash(8266) * spec.WindowTitles.Length));
-                text?.DrawDesktopTitle(session, spec.WindowTitles[index]);
-            }
+            text?.DrawDesktopTitle(session, title.Text);
             canvas.Flush();
         }
         canvas.Begin(output, output.Texture.Width, output.Texture.Height, 320, 180, Color.Hex(0));
-        if (Image(spec.Desktop) is { } bg) canvas.Quad(bg, new(0, 0, 320, 180), Color.White);
-        double beat = session.Timeline.Bpm.Beat(time);
-        if (beat > 276 && beat < 279 && spec.Cameo is { } cameo && Image(cameo) is { } cameoImage)
-            canvas.Quad(cameoImage, new(172, 73, 30, 35), Color.White);
-        text?.DrawDesktopClock(session, time);
-        foreach (var window in NativeDesktopState.Windows(session.Timeline, time))
+        foreach (var cmd in orderedStage)
         {
-            var transform = Matrix3x2.CreateTranslation(-160, -90) * Matrix3x2.CreateScale((float)window.ScaleX, (float)window.ScaleY)
-                * Matrix3x2.CreateRotation((float)(-window.Angle * Math.PI / 180)) * Matrix3x2.CreateTranslation((float)window.X, (float)window.Y);
-            void Quad(Texture image, Rect rect, Color color)
-            {
-                canvas.Polygon(image, Vector2.Transform(new(rect.X, rect.Y), transform), Vector2.Transform(new(rect.X + rect.W, rect.Y), transform),
-                    Vector2.Transform(new(rect.X, rect.Y + rect.H), transform), Vector2.Transform(new(rect.X + rect.W, rect.Y + rect.H), transform), color);
-            }
-            Quad(canvas.White, new(0, 0, 320, 180), Color.Hex(0));
-            Quad(desktopFiltered.Texture, new(0, 0, 320, 180), Color.White);
-            if (Image(spec.WindowFrame) is { } frame) Quad(frame, new(-2, -14, 324, 196), Color.White);
-            Quad(canvas.White, new(0, 0, 320, 180), Color.White.Alpha(session.Timeline.Get("wflash", time)));
-            Quad(desktopTitle.Texture, new(-2, -14, 324, 196), Color.White);
-        }
-        double alpha = session.Timeline.Get("static", time);
-        if (alpha > 0 && spec.Static is { } snow)
-        {
-            int frame = (int)((Math.Floor(beat * 16) % 4 + 4) % 4), i = 0;
-            foreach (var (x, y) in new[] { (0, 0), (160, 0), (160, 90), (0, 90) })
-                if (Image(snow, (frame + i++) % 4) is { } image) canvas.Quad(image, new(x, y, 160, 90), Color.White.Alpha(alpha));
+            if (cmd.Sprite is { } sprite) DrawBehaviorSprite(sprite);
+            else if (cmd.Rectangle is { } rect) canvas.SceneRectangle(rect);
+            else if (cmd.Surface is { Source: "application" } surface)
+                canvas.SceneSurface(desktopFiltered.Texture, surface.SourceRect, surface.Transform, surface.Alpha);
+            else if (cmd.Text is { Transform: { } matrix })
+                canvas.SceneSurface(desktopTitle.Texture, new(-2, -14, 324, 196), matrix, 1);
+            else if (cmd.Text is { } label) text?.DrawBehaviorLabel(session, label);
         }
         canvas.Flush();
         return true;
