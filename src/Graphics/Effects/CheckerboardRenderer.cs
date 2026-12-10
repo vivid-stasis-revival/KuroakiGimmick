@@ -66,25 +66,11 @@ public sealed class CheckerboardRenderer : IDisposable
         {
             // 原版在两次刷新之间保留这块 surface，因此透明的瓦片像素会露出下面的旧内容；
             // 首次绘制和向后跳转都要清空并从第 0 代重放，向前则只补画新增的几代。
-            if (generation < 0 || wanted < generation)
+            Checkerboard.Replay(generation,wanted, reset =>
             {
-                canvas.Begin(pattern, 320, 180, 320, 180, new(0, 0, 0, 0));
-                generation = -1;
-            }
-            else
-            {
-                canvas.Begin(pattern, 320, 180, 320, 180);
-            }
-            for (int step = generation + 1; step <= wanted; step++)
-            {
-                for (int x = 0; x < 32; x++)
-                {
-                    for (int y = 0; y < 18; y++)
-                    {
-                        canvas.Quad(tiles[Checkerboard.CellFrame(step, x * 18 + y)], new(x * 10, y * 10, 10, 10), Color.White);
-                    }
-                }
-            }
+                if (reset) canvas.Begin(pattern,320,180,320,180,new(0,0,0,0));
+                else canvas.Begin(pattern,320,180,320,180);
+            }, (x,y,frame) => canvas.Quad(tiles[frame],new(x,y,10,10),Color.White));
             canvas.Flush();
             generation = wanted;
         }

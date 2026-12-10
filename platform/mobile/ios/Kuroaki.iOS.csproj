@@ -20,11 +20,9 @@
     <MtouchUseLlvm>false</MtouchUseLlvm>
   </PropertyGroup>
   <Import Project="../Kuroaki.Mobile.props" />
+  <Import Project="$(KGRoot)/ThirdParty/KenomaGMK/src/KenomaGMK.Native/KenomaNative.iOS.props" />
   <ItemGroup>
     <Compile Include="*.cs" />
-    <!-- The shared net10.0 assembly resolves these P/Invokes in the main executable.
-         Tell the iOS linker to root/export each entry as it does for __Internal imports. -->
-    <ReferenceNativeSymbol Include="kenoma_parse_vsb;kg_core_abi_version;kg_core_build_bpm;kg_core_build_bpm_unlimited;kg_core_free_packet;kg_core_motion_batch;kg_core_motion_indexed;kg_core_parse_vsc;kg_core_parse_vsc_compact;kg_core_parse_vsc_unlimited;kg_core_parse_vsm;kg_core_parse_vsm_unlimited;kg_core_tracks_abi_version;kg_core_tracks_create;kg_core_tracks_eval;kg_core_tracks_free" SymbolType="Function" />
     <BundleResource Include="$(KGMobileAssets)/**/*" Link="Assets/%(RecursiveDir)%(Filename)%(Extension)" />
     <NativeReference Include="$(KGRoot)/dist/mobile-native/$(RuntimeIdentifier)/libkg_native_core.a">
       <Kind>Static</Kind><ForceLoad>true</ForceLoad>

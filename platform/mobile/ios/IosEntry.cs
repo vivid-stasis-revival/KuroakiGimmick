@@ -31,8 +31,7 @@ internal static class IosEntry
     static extern void SDL_SetiOSEventPump([MarshalAs(UnmanagedType.I1)] bool enabled);
     static int Main(string[] args)
     {
-        NativeLibrary.SetDllImportResolver(typeof(KenomaGMK.Native.NoteMotion).Assembly,
-            static (name, _, _) => name == "kenoma_native" ? NativeLibrary.GetMainProgramHandle() : 0);
+        KenomaGMK.Native.NativeProcessBinding.BindStaticIosLibrary();
         // 在 UIApplicationMain 之前注册：冷启动和运行中打开文件共用相同的 NSURL 处理逻辑。
         using var openProject = new NSString("KGOpenSGV");
         using var observer = NSNotificationCenter.DefaultCenter.AddObserver(openProject, notification =>
