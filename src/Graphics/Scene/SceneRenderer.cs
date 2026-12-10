@@ -385,39 +385,21 @@ public sealed partial class SceneRenderer : IDisposable
                 customEffects.RenderBackground(scene, session, time);
             }
             canvas.Begin(scene, RenderWidth, RenderHeight, 320, 180);
-            double previousPriority = double.NegativeInfinity;
-            bool lateJacketPending = !session.Jackets.Glow;
+            KenomaGMK.Graphics.Scene.RoomFilterOrder.DrawBackdrop(session.Fx.Layers,
+                static layer=>KenomaGMK.Graphics.Scene.RoomFilterOrder.Band(layer.Name,layer.Depth),static layer=>layer.Depth,
+                layer=>{ if(effects) customEffects.RenderBackdrop(scene,session,time,layer.Name); },
+                (low,high)=>DrawImages(session,time,low,high),
+                ()=>nativeGimmick.DrawComponents(GimmickComponentStage.FrontParticles,session,time,scene,gameUi),
+                ()=>checker.Draw(session,time,1,scene,RenderWidth,RenderHeight),
+                session.Jackets.Glow?null:DrawLateJacket);
             void DrawLateJacket()
             {
-                DrawImages(session, time, previousPriority, -490);
-                DrawJacket(session, time);
-                if (effects && session.DistortBgEnabled) customEffects.RenderBackground(scene, session, time);
-                canvas.Begin(scene, RenderWidth, RenderHeight, 320, 180);
-                previousPriority = -490;
-                lateJacketPending = false;
+                DrawJacket(session,time);
+                if(effects && session.DistortBgEnabled) customEffects.RenderBackground(scene,session,time);
+                canvas.Begin(scene,RenderWidth,RenderHeight,320,180);
             }
-            // 背景 FX 层按深度反号成图片优先级，并夹在 -301 之内；相邻两次 DrawImages 的区间首尾相接，
-            // 不能留空隙也不能重叠，否则同一批图片会漏画或画两遍。
-            foreach (var layer in session.Fx.Layers.Where(l => KenomaGMK.Graphics.Scene.RoomFilterOrder.Band(l.Name,l.Depth) == KenomaGMK.Graphics.Scene.RoomFilterBand.BackdropAfterJacket).OrderByDescending(l => l.Depth))
-            {
-                double priority = Math.Min(-301, -layer.Depth);
-                if (lateJacketPending && priority > -490) DrawLateJacket();
-                DrawImages(session, time, previousPriority, priority);
-                if (effects)
-                {
-                    customEffects.RenderBackdrop(scene, session, time, layer.Name);
-                }
-                previousPriority = priority;
-            }
-            if (lateJacketPending) DrawLateJacket();
-            nativeGimmick.DrawComponents(GimmickComponentStage.FrontParticles, session, time, scene, gameUi);
-            DrawImages(session, time, previousPriority, -301);
-            checker.Draw(session, time, 1, scene, RenderWidth, RenderHeight);
-            DrawImages(session, time, -301, -300);
-            if (effects && session.Fx.Find("FX_zoom") is {} zoom && KenomaGMK.Graphics.Scene.RoomFilterOrder.Band(zoom.Name,zoom.Depth) == KenomaGMK.Graphics.Scene.RoomFilterBand.AfterChecker)
-                customEffects.RenderBackdrop(scene, session, time, "FX_zoom");
             nativeGimmick.DrawStage(session, time, GimmickStages.BeforeRails, notes);
-            DrawImages(session, time, -300, -260);
+            DrawImages(session, time, KenomaGMK.Graphics.Scene.RoomFilterOrder.BeforeRailsPriority, -260);
             customGimmicks.DrawSides(session, time);
             if (session.NativeGimmick.Data?.Sequence?.SlashesBeforeJacket != true) nativeSequence.Slashes(session, time);
             nativeGimmick.DrawStage(session, time, GimmickStages.BeforePlayfield, notes);
