@@ -1,6 +1,7 @@
 // 将原版剧情序列的各阶段接入场景渲染。
 
 using KuroakiGimmick.Core;
+using KenomaGMK.Graphics.Scene;
 
 namespace KuroakiGimmick.Graphics;
 
@@ -27,8 +28,10 @@ public sealed class NativeSequenceRenderer : IDisposable
         layer = new(canvas.Gpu, 320, 180);
         filtered = new(canvas.Gpu, 320, 180);
     }
-    /// <summary>按 manifest 角色名查 mod 再求值；角色未声明时返回 fallback，不抛错也不猜测同名 mod。</summary>
-    double M(Session session, string role, double time, double fallback = 0) => session.NativeGimmick.Data?.Sequence?.Mod(role) is { } mod ? session.Timeline.Get(mod, time) : fallback;
+    readonly List<NativeLineCommand> slashCommands = [];
+    readonly List<NativeSpriteCommand> healthCommands = [];
+    Timeline? slashOwner;
+    NativeEffectEvent[] slashEvents = [];
     /// <summary>
     /// chorus / enddrop 两个角色背景各自先画进 layer，按需过一遍房间 FX 图层，再以角色 alpha 贴回 scene。
     /// 顺序固定，不按 alpha 大小重排；目标缩放前先 Flush。
@@ -40,27 +43,26 @@ public sealed class NativeSequenceRenderer : IDisposable
     public void Backgrounds(Target scene, Session session, double time, bool useEffects)
     {
         if (session.NativeGimmick.Data?.Sequence is not { } spec) return;
-        if (layer.Texture.Width != scene.Texture.Width)
+        if (layer.Texture.Width != scene.Texture.Width || layer.Texture.Height != scene.Texture.Height)
         {
             canvas.Flush();
             layer.Resize(scene.Texture.Width, scene.Texture.Height);
             filtered.Resize(scene.Texture.Width, scene.Texture.Height);
         }
-        foreach (string role in new[] { "chorus", "enddrop" })
+        foreach (var (name, command) in NativeSequenceEmitter.Backgrounds(spec, mod => session.Timeline.Get(mod, time)))
         {
-            double alpha = M(session, role + "Alpha", time);
-            if (alpha <= 0 || !spec.Sprites.TryGetValue(role, out var sprite) || native.SequenceTexture(session, sprite) is not { } image) continue;
+            if (native.SequenceTexture(session, command.Sprite, command.Frame) is not { } image) continue;
             canvas.Begin(layer, layer.Texture.Width, layer.Texture.Height, 320, 180, Color.Hex(0));
             canvas.Quad(image, new(0, 0, 320, 180), Color.White);
             canvas.Flush();
             Texture input = layer.Texture;
-            if (useEffects && spec.BackgroundLayers.TryGetValue(role, out var name) && session.Fx.Find(name) is { Enabled: true } fx)
+            if (useEffects && name != null && session.Fx.Find(name) is { Enabled: true } fx)
             {
                 effects.RenderNativeLayer(filtered, input, fx, session, time);
                 input = filtered.Texture;
             }
             canvas.Begin(scene, scene.Texture.Width, scene.Texture.Height, 320, 180);
-            canvas.Quad(input, new(0, 0, 320, 180), Color.White.Alpha(alpha));
+            canvas.Quad(input, new(0, 0, 320, 180), Color.White.Alpha(command.Alpha));
             canvas.Flush();
         }
     }
@@ -73,21 +75,16 @@ public sealed class NativeSequenceRenderer : IDisposable
     public void Slashes(Session session, double time)
     {
         if (session.NativeGimmick.Data?.Sequence is not { } spec) return;
-        var events = session.Timeline.Callbacks.Where(c => c.Time <= time && c.Time + 1 > time && (c.Name == spec.Mod("slash") || c.Name == spec.Mod("gun")));
-        canvas.Blend(BlendFactor.InverseDestinationColor, BlendFactor.Zero);
-        foreach (var e in events)
+        if (!ReferenceEquals(slashOwner, session.Timeline))
         {
-            double age = time - e.Time;
-            float width = (float)(12 * (1 - age) * (1 - age));
-            Color color = Color.Hex(e.Name == spec.Mod("slash") ? 0xFF00DCu : 0x4800FFu);
-            for (int i = 0; i < e.Value; i++)
-            {
-                uint seed = unchecked((uint)e.Index * 65537 + (uint)i * 127 + 3127);
-                if (Timeline.Hash(seed) < .5) canvas.Line(Timeline.Hash(seed + 1) * 320, -6, Timeline.Hash(seed + 2) * 320, 186, width, color);
-                else canvas.Line(-6, Timeline.Hash(seed + 1) * 180, 326, Timeline.Hash(seed + 2) * 180, width, color);
-            }
+            slashOwner = session.Timeline;
+            string? slash = spec.Mod("slash"), gun = spec.Mod("gun");
+            slashEvents = session.Timeline.Callbacks.Where(c => c.Name == slash || c.Name == gun)
+                .Select(c => new NativeEffectEvent(c.Name, c.Time * 1000, 0, 0, Math.Ceiling(c.Value), 1, c.Index)).ToArray();
         }
-        canvas.Blend(BlendFactor.SourceAlpha, BlendFactor.InverseSourceAlpha);
+        slashCommands.Clear();
+        NativeSequenceEmitter.AppendSlashes(spec, slashEvents, time * 1000, slashCommands);
+        foreach (var cmd in slashCommands) canvas.SceneLine(cmd);
     }
     /// <summary>返回替换用的 hold 覆盖贴图（固定取第 3 帧）；返回 null 表示条件不成立，调用方继续用公共的 sp_holdnote_overlay。</summary>
     /// <param name="session">提供谱面、时间轴及已加载资源的会话。</param>
@@ -95,9 +92,9 @@ public sealed class NativeSequenceRenderer : IDisposable
     /// <returns>可用的长条覆盖纹理，无有效覆盖时为 null。</returns>
     public Texture? HoldOverlay(Session session, double time)
     {
-        var spec = session.NativeGimmick.Data?.Sequence;
-        return spec != null && M(session, "whiteOverlay", time) >= .5 && spec.Sprites.TryGetValue("holdOverlay", out var sprite)
-            ? native.SequenceTexture(session, sprite, 3) : null;
+        return session.NativeGimmick.Data?.Sequence is { } spec &&
+            NativeSequenceEmitter.HoldOverlay(spec, mod => session.Timeline.Get(mod, time)) is { } cmd
+            ? native.SequenceTexture(session, cmd.Sprite, cmd.Frame) : null;
     }
     /// <summary>HP 条 HUD，与固定游戏 HUD 同一遍绘制。受 GameUiEnabled 与 uialpha 双重门控；填充条按 hpAmount/100 横向缩放。</summary>
     /// <param name="session">提供谱面、时间轴及已加载资源的会话。</param>
@@ -105,23 +102,22 @@ public sealed class NativeSequenceRenderer : IDisposable
     public void Hud(Session session, double time)
     {
         if (!session.Project.GameUiEnabled || session.Timeline.Get("uialpha", time) == 0 || session.NativeGimmick.Data?.Sequence is not { } spec) return;
-        double alpha = M(session, "hpAlpha", time);
-        if (spec.Sprites.TryGetValue("hpBar", out var bar)) native.DrawSequenceSprite(session, bar, 0, 0, 165, 1, 1, alpha, time);
-        if (spec.Sprites.TryGetValue("hpFill", out var fill))
-        {
-            var shake = alpha > 0 && spec.Mod("hpShake") is { } shakeMod
-                ? ExtendnovaHudState.Shake(session.Timeline, session.Score, time, shakeMod) : (X: 0.0, Y: 0.0);
-            native.DrawSequenceSprite(session, fill, 0, 56 + shake.X, 169 + shake.Y, M(session, "hpAmount", time) / 100, 1, alpha, time);
-        }
+        healthCommands.Clear();
+        NativeSequenceEmitter.AppendHealthBar(spec, mod => session.Timeline.Get(mod, time),
+            shake => ExtendnovaHudState.Shake(session.Timeline, session.Score, time, shake), healthCommands);
+        foreach (var cmd in healthCommands)
+            native.DrawSequenceSprite(session, cmd.Sprite, cmd.Frame, cmd.Position.X, cmd.Position.Y,
+                cmd.Scale.X, cmd.Scale.Y, cmd.Alpha, time);
     }
     /// <summary>CG 画在 GUI 阶段，位于后处理之后，因此不受公共后处理影响；filtered 为真，走 post mode 0 的 shader。</summary>
     /// <param name="session">提供谱面、时间轴及已加载资源的会话。</param>
     /// <param name="time">采样时刻，单位为秒。</param>
     public void Gui(Session session, double time)
     {
-        if (session.NativeGimmick.Data?.Sequence is not { } spec || !spec.Sprites.TryGetValue("cg", out var sprite)) return;
-        native.DrawSequenceSprite(session, sprite, (int)Math.Floor(M(session, "cgFrame", time)), 160, 0,
-            M(session, "cgScale", time) / 4, .25, M(session, "cgAlpha", time, 1), time, true, spec.CgEffect);
+        if (session.NativeGimmick.Data?.Sequence is not { } spec ||
+            NativeSequenceEmitter.Cg(spec, mod => session.Timeline.Get(mod, time)) is not { } cmd) return;
+        native.DrawSequenceSprite(session, cmd.Sprite, cmd.Frame, cmd.Position.X, cmd.Position.Y, cmd.Scale.X,
+            cmd.Scale.Y, cmd.Alpha, time, true, spec.CgEffect);
     }
     /// <inheritdoc/>
     public void Dispose()
@@ -137,8 +133,10 @@ public sealed class NativeSequenceRenderer : IDisposable
     /// <param name="time">采样时刻，单位为秒。</param>
     public void EndFade(Session session, double time)
     {
-        if (session.NativeGimmick.Data?.Sequence is not { EndFadeTime: { } start } spec || time < start ||
-            !session.Chart.Mods.Any(e => e.Name == spec.EndFadeTrigger && session.Timeline.Bpm.Time(e.Beat) <= time)) return;
-        canvas.Fill(new(-1, -1, 322, 182), Color.White.Alpha((time - start) / spec.EndFadeDuration));
+        if (session.NativeGimmick.Data?.Sequence is not { } spec) return;
+        // KG must see an actual chart event; a configured automatic trigger is not evidence it was authored.
+        double TriggerMs(string? name) => session.Chart.Mods.Where(e => e.Name == name)
+            .Select(e => session.Timeline.Bpm.Time(e.Beat) * 1000).DefaultIfEmpty(double.PositiveInfinity).Min();
+        if (NativeSequenceEmitter.EndFade(spec, time * 1000, TriggerMs) is { } cmd) canvas.SceneRectangle(cmd);
     }
 }

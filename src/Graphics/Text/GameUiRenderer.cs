@@ -90,6 +90,15 @@ public sealed partial class GameUiRenderer : IDisposable
         return width * f.ScaleX;
     }
 
+    internal void DrawNativeText(Session session, double time, GimmickTextOverlay overlay)
+    {
+        Use(session.GameUi);
+        if (current?.Data == null) return;
+        string font = Font(session);
+        if (GimmickStageEmitter.EvaluateTextOverlay(overlay, name => session.Timeline.Get(name, time), font) is { } label)
+            DrawLabel(label, font);
+    }
+
     internal void DrawBehaviorLabel(Session session, KenomaGMK.Graphics.Scene.NativeTextCommand command)
     {
         Use(session.GameUi);
