@@ -50,7 +50,8 @@ public sealed partial class NativeGimmickRenderer
     /// 任何一项不合格都返回 false 由调用方走复制路径，不留下画到一半的输出。背景滤镜与全屏后处理共用此入口。
     /// sampler 绑定从单元 1 开始（0 留给 gm_BaseTexture）。
     /// </summary>
-    private bool ApplyShader(Target output, Texture input, Session session, double time, GimmickShaderMode mode, bool preserveAlpha = false)
+    private bool ApplyShader(Target output, Texture input, Session session, double time, GimmickShaderMode mode, bool preserveAlpha = false,
+        KenomaGMK.Graphics.Scene.NativeShaderPass? evaluated = null)
     {
         var pinned = new List<Texture>();
         if (current == null || !current.IsModeAvailable(mode) || failedModes.Contains(mode) || !shaders.TryGetValue(mode.Shader, out var shader))
@@ -59,7 +60,7 @@ public sealed partial class NativeGimmickRenderer
         }
         try
         {
-            var uniforms=FrameBinding.Evaluate(mode,scalar=>scalar.Value(session.Timeline,time));
+            var uniforms = evaluated?.Uniforms ?? FrameBinding.Evaluate(mode, scalar => scalar.Value(session.Timeline, time));
             foreach(var (name,values) in uniforms)
                 if(values.Any(value=>!double.IsFinite(value)||Math.Abs(value)>float.MaxValue))
                     throw new InvalidDataException("Shader uniform is not a finite float: "+name);

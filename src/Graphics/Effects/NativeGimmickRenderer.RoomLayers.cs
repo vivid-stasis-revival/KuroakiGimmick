@@ -1,11 +1,15 @@
 // 提供声明式房间背景与反向可见性遮罩源，Starcrashers 的动态对象另行绘制。
 
 using KuroakiGimmick.Core;
+using KenomaGMK.Graphics.Scene;
 
 namespace KuroakiGimmick.Graphics;
 
 public sealed partial class NativeGimmickRenderer
 {
+    Timeline? roomEventOwner;
+    NativeEffectEvent[] roomSelectors = [];
+
     /// <summary>按 GameMaker 深度绘制原版背景层，并从当前 mod 时间轴求取可见性。副歌前景按 Step_1 每秒滚动 -60 个逻辑像素，其余原版 bg_* 层固定位置并通过 AlphaMod 交叉淡化。</summary>
     /// <param name="scene">要绘制到的场景目标。</param>
     /// <param name="session">提供谱面、时间轴及已加载资源的会话。</param>
@@ -17,73 +21,52 @@ public sealed partial class NativeGimmickRenderer
         Prepare(session);
         if (current?.Data is not { } definition || definition.RoomLayers.Count == 0) return;
         canvas.Begin(scene, scene.Texture.Width, scene.Texture.Height, 320, 180);
+        if (!ReferenceEquals(roomEventOwner, session.Timeline))
+        {
+            var names = definition.RoomLayers.Select(layer => layer.FrameSelectionEvent).OfType<string>().ToHashSet();
+            roomSelectors = names.Count == 0 ? [] : session.Timeline.Callbacks.Where(cb => names.Contains(cb.Name))
+                .Select(cb => new NativeEffectEvent(cb.Name, cb.Time * 1000, 0, 0, cb.Value, 1, cb.SourceOrder)).ToArray();
+            roomEventOwner = session.Timeline;
+        }
         var priorities = KenomaGMK.Graphics.Scene.LayerRange.FromDescendingDepth(minimumDepth, maximumDepth);
         foreach (var layer in definition.RoomLayers.Where(l => priorities.Includes(-(double)l.Depth)).OrderByDescending(l => l.Depth))
         {
             foreach (var drawing in layer.Drawings) Draw(session, drawing, time, time, -1);
             if (layer.Drawings.Count > 0 && layer.Sprite == null) continue;
-            double alpha = GimmickRoomLayerTimeline.Alpha(layer, session.Timeline, time);
-            if (alpha <= 0) continue;
+            int count = layer.Sprite != null && current.Sprites.TryGetValue(layer.Sprite, out var original) ? original.Frames.Count : 0;
+            var sampled = GimmickStageEmitter.EvaluateRoomLayer(definition, layer, roomSelectors, time * 1000,
+                name => session.Timeline.Get(name, time), scalar => session.Timeline.EvaluateScalar(scalar, time),
+                mod => GimmickRoomLayerTimeline.IntegratedFrames(session.Timeline, mod, time), count, evaluateHiddenEffect: false);
+            if (sampled == null || sampled.Alpha <= 0) continue;
+            double alpha = sampled.Alpha;
             if (layer.FilterOnly)
             {
                 canvas.Flush();
-                if (layer.Effect is { } fullLayer && ApplyShader(filtered, scene.Texture, session, time, fullLayer))
+                if (layer.Effect is { } fullLayer && ApplyShader(filtered, scene.Texture, session, time, fullLayer, evaluated: sampled.Effect))
                     canvas.Pass(scene, filtered.Texture, canvas.Basic);
                 canvas.Begin(scene, scene.Texture.Width, scene.Texture.Height, 320, 180);
                 continue;
             }
             var tint = Color.GameMaker(layer.ColorBgr).Alpha(alpha);
-            if (layer.Sprite is not { Length: > 0 })
+            if (sampled.Sprite is not { Length: > 0 } selectedSprite)
             {
                 // 房间色值按 GameMaker 的 BGR 顺序打包。
                 canvas.Fill(new(0, 0, 320, 180), tint);
                 continue;
             }
-            if (!current.Sprites.TryGetValue(layer.Sprite, out var spec)) continue;
-            string selectedSprite = layer.Sprite;
-            int selectedFrame = GimmickRoomLayerTimeline.Frame(layer, session.Timeline, time, spec.Frames.Count);
-            if (definition.Console is { } stopmotion && layer.FrameSelectionEvent is { } selectionEvent)
-            {
-                var selected = OperationConsoleState.Background(stopmotion, selectedSprite, selectedFrame,
-                    selectionEvent, session.Timeline, time, layer.FrameSelectionSeed);
-                selectedSprite = selected.Sprite;
-                selectedFrame = selected.Frame;
-                if (!current.Sprites.TryGetValue(selectedSprite, out spec)) continue;
-            }
-            if (Image(selectedSprite, selectedFrame) is not { } img)
-                continue;
-            float w = layer.Stretch ? 320 : spec.Width;
-            float h = layer.Stretch ? 180 : spec.Height;
-            if (w <= 0 || h <= 0) continue;
-            double x = GimmickRoomLayerTimeline.X(layer, session.Timeline, time);
-            double y = GimmickRoomLayerTimeline.Y(layer, session.Timeline, time);
-            if (!double.IsFinite(x) || !double.IsFinite(y) || Math.Abs(x) > float.MaxValue || Math.Abs(y) > float.MaxValue) continue;
-            // 房间偏移使整套平铺网格平移并回绕，保留各帧间的偏移，不在重绘时清零。
-            float left = layer.TileHorizontal ? (float)(GimmickRoomLayerTimeline.Wrap(x, w) - w) : (float)x;
-            float top = layer.TileVertical ? (float)(GimmickRoomLayerTimeline.Wrap(y, h) - h) : (float)y;
-            int horizontal = layer.TileHorizontal ? Math.Min(2048, (int)Math.Ceiling((320 - left) / w) + 1) : 1;
-            int vertical = layer.TileVertical ? Math.Min(2048, (int)Math.Ceiling((180 - top) / h) + 1) : 1;
+            if (!current.Sprites.TryGetValue(selectedSprite, out var spec) || Image(selectedSprite, sampled.Frame) is not { } img) continue;
             if (layer.Effect != null)
             {
                 canvas.Flush();
                 canvas.Begin(background, background.Texture.Width, background.Texture.Height, 320, 180, new(0, 0, 0, 0));
                 tint = Color.GameMaker(layer.ColorBgr);
             }
-            for (int iy = 0; iy < vertical; iy++)
-            {
-                float py = top + iy * h;
-                if (py >= 180 || py + h <= 0) continue;
-                for (int ix = 0; ix < horizontal; ix++)
-                {
-                    float px = left + ix * w;
-                    if (px >= 320 || px + w <= 0) continue;
-                    canvas.Quad(img, new(px, py, w, h), tint);
-                }
-            }
+            foreach (var tile in RoomLayerGeometry.Tiles(sampled, spec.Width, spec.Height))
+                canvas.Quad(img, tile, tint);
             if (layer.Effect is { } effect)
             {
                 canvas.Flush();
-                bool available = ApplyShader(filtered, background.Texture, session, time, effect, preserveAlpha: true);
+                bool available = ApplyShader(filtered, background.Texture, session, time, effect, preserveAlpha: true, evaluated: sampled.Effect);
                 canvas.Begin(scene, scene.Texture.Width, scene.Texture.Height, 320, 180);
                 if (available) canvas.Quad(filtered.Texture, new(0, 0, 320, 180), Color.White.Alpha(alpha), shader: roomLayerComposite);
                 canvas.Flush();
