@@ -364,6 +364,12 @@ internal static class Program
                 // --time 单位是秒，缺省取 45 秒这一通常已进入演出主体的位置。
                 double time = options.TryGetValue("time", out var t) ? double.Parse(t, CultureInfo.InvariantCulture) : 45;
                 viewer.SetTime(time);
+                if(options.TryGetValue("pass-capture",out var tracePath))
+                {
+                    Directory.CreateDirectory(tracePath);
+                    if(Directory.EnumerateFileSystemEntries(tracePath).Any())throw new IOException("Pass capture requires an empty directory.");
+                    viewer.Renderer.CaptureNextFramePasses=Path.GetFullPath(tracePath);
+                }
                 viewer.Draw(1440, 940);
                 string output = Path.GetFullPath(options.GetValueOrDefault("out", "KuroakiGimmick.ppm"));
                 // --scene 取渲染器离屏结果，否则取带 GUI 覆盖层的界面目标；两者不是同一张图。
@@ -505,6 +511,7 @@ internal static class Program
             "reference",
             "window-motion",
             "report",
+            "pass-capture",
             "gimmick-definition",
             "out",
             "time",

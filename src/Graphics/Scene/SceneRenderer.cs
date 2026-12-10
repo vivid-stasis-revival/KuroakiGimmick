@@ -14,6 +14,7 @@ public sealed partial class SceneRenderer : IDisposable
     internal const string CompositeFragmentSource = "#version 330 core\nin vec2 v_vTexcoord;in vec4 v_vColour;uniform sampler2D gm_BaseTexture;out vec4 fragColor;void main(){vec4 c=texture(gm_BaseTexture,v_vTexcoord);if(c.a>0.)c.rgb/=c.a;fragColor=c*v_vColour;}";
 
     readonly Canvas canvas;
+    internal string? CaptureNextFramePasses { get; set; }
     readonly NoteSkin noteSkin;
     readonly Texture laneTexture, holdOverlay;
     /// <summary>dustTextures 是 pt_diamonddust 的四帧，gimmick 粒子与命中钻尘共用；noteParticles 是 sp_noteparticle 的五帧，下标即判定档位。</summary>
@@ -256,9 +257,22 @@ public sealed partial class SceneRenderer : IDisposable
             compositeSource:definition?.CompositeSource,
             inspectApplication:inspectionProxy!=null,
             finalGui:compositeActive && definition?.CompositeAfterGui==true);
+        var traceDirectory=CaptureNextFramePasses;
+        CaptureNextFramePasses=null;
+        int traceIndex=0;
+        void Trace(FramePipeline.FramePass pass,Texture image)
+        {
+            canvas.Flush();
+            byte[] rgba=canvas.Gpu.Read(image);
+            string path=Path.Combine(traceDirectory!, $"{++traceIndex:D2}-{pass}.png");
+            using var stream=new FileStream(path,FileMode.CreateNew);
+            new StbImageWriteSharp.ImageWriter().WritePng(rgba,image.Width,image.Height,
+                StbImageWriteSharp.ColorComponents.RedGreenBlueAlpha,stream);
+        }
         FramePipeline.ExecuteFrame(frame, scene.Texture, new FramePipeline.FrameOperations<Texture>
         {
             Geometry = DrawLayer,
+            Trace = traceDirectory==null ? null : Trace,
             Capture = (input, slot) =>
             {
                 var snapshot = attachments[slot];
