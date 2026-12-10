@@ -18,7 +18,7 @@ public sealed partial class NativeGimmickRenderer
         var frame = new KenomaGMK.Graphics.Scene.SceneFrame(state.SongTime * 1000,
             session.Timeline.Bpm.Beat(state.SongTime), false, false, [], emptyGlobals, behaviorSprites, [])
         { Rectangles = behaviorRects };
-        ExecuteStage(frame, GimmickStages.Gui, linearPortraits: true);
+        ExecuteStage(frame, GimmickStages.Gui);
         canvas.Flush();
     }
 }

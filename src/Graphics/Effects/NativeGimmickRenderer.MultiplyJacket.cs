@@ -45,7 +45,7 @@ public sealed partial class NativeGimmickRenderer
         canvas.Blend(BlendFactor.DestinationColor, BlendFactor.Zero);
         try
         {
-            foreach (var cmd in behaviorSprites) DrawBehaviorSprite(cmd, component.Flag("linear", true));
+            foreach (var cmd in behaviorSprites) DrawBehaviorSprite(cmd);
         }
         finally { canvas.Blend(BlendFactor.SourceAlpha, BlendFactor.InverseSourceAlpha); }
         canvas.Flush();

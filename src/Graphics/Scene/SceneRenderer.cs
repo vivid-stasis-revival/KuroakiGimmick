@@ -403,7 +403,7 @@ public sealed partial class SceneRenderer : IDisposable
             }
             // 背景 FX 层按深度反号成图片优先级，并夹在 -301 之内；相邻两次 DrawImages 的区间首尾相接，
             // 不能留空隙也不能重叠，否则同一批图片会漏画或画两遍。
-            foreach (var layer in session.Fx.Layers.Where(l => l.Depth >= 0 && l.Name is "Effect_1" or "glow").OrderByDescending(l => l.Depth))
+            foreach (var layer in session.Fx.Layers.Where(l => KenomaGMK.Graphics.Scene.RoomFilterOrder.Band(l.Name,l.Depth) == KenomaGMK.Graphics.Scene.RoomFilterBand.BackdropAfterJacket).OrderByDescending(l => l.Depth))
             {
                 double priority = Math.Min(-301, -layer.Depth);
                 if (lateJacketPending && priority > -490) DrawLateJacket();
@@ -419,7 +419,7 @@ public sealed partial class SceneRenderer : IDisposable
             DrawImages(session, time, previousPriority, -301);
             checker.Draw(session, time, 1, scene, RenderWidth, RenderHeight);
             DrawImages(session, time, -301, -300);
-            if (effects && session.Fx.Find("FX_zoom") is { Depth: >= 0 })
+            if (effects && session.Fx.Find("FX_zoom") is {} zoom && KenomaGMK.Graphics.Scene.RoomFilterOrder.Band(zoom.Name,zoom.Depth) == KenomaGMK.Graphics.Scene.RoomFilterBand.AfterChecker)
                 customEffects.RenderBackdrop(scene, session, time, "FX_zoom");
             nativeGimmick.DrawStage(session, time, GimmickStages.BeforeRails, notes);
             DrawImages(session, time, -300, -260);

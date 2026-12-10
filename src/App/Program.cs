@@ -580,7 +580,7 @@ internal static class Program
     KuroakiGimmick --render project.sgv --out clip.mp4
                         [--start 30] [--end 45] [--fps 60] [--width 1920]
                         [--no-notes] [--no-fx]
-    KuroakiGimmick --snapshot project.sgv --time 45 --out ui.ppm [--scene]
+    KuroakiGimmick --snapshot project.sgv --time 45 --out ui.ppm [--scene] [--pass-capture empty-directory]
     Info card:  --card chart.vsb --out card.png [--width 1280|1920|2560|3840]
                         (16:9 PNG for the chart's difficulty; default follows Settings)
     UI language: --language auto|zh-CN|en (also available in Settings)

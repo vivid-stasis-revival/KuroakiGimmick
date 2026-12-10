@@ -52,9 +52,9 @@ public sealed partial class NativeGimmickRenderer
             DrawBehaviorSprite(cmd);
     }
 
-    void DrawBehaviorSprite(NativeSpriteCommand cmd, bool linear = false)
+    void DrawBehaviorSprite(NativeSpriteCommand cmd)
     {
-        if (Image(cmd.Sprite, cmd.Frame, linear: linear) is not { } texture) return;
+        if (Image(cmd.Sprite, cmd.Frame, linear: cmd.LinearSampling) is not { } texture) return;
         if (current!.Sprites.TryGetValue(cmd.Sprite, out var spec))
             canvas.SceneSprite(cmd, texture, new(spec.Width, spec.Height), new(spec.OriginX, spec.OriginY));
         else if (cmd.StretchToScreen)
@@ -67,12 +67,12 @@ public sealed partial class NativeGimmickRenderer
     // The emitter owns logical geometry and ordering. Only the host knows the selected
     // font atlas and the texture captured for a named application surface.
     void ExecuteStage(SceneFrame frame, string stage,
-        Action<NativeTextCommand>? drawText = null, Action<NativeSurfaceCommand>? drawSurface = null, bool linearPortraits = false)
+        Action<NativeTextCommand>? drawText = null, Action<NativeSurfaceCommand>? drawSurface = null)
     {
         frame.CollectStageCommands(stage, orderedStage);
         foreach (var cmd in orderedStage)
         {
-            if (cmd.Sprite is { } sprite) DrawBehaviorSprite(sprite, linearPortraits && !sprite.StretchToScreen);
+            if (cmd.Sprite is { } sprite) DrawBehaviorSprite(sprite);
             else if (cmd.Rectangle is { } rect) canvas.SceneRectangle(rect);
             else if (cmd.Line is { } line) canvas.SceneLine(line);
             else if (cmd.Text is { } label)
