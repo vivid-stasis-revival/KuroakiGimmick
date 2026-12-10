@@ -140,7 +140,7 @@ public sealed partial class NativeGimmickRenderer
                     DrawTargetTrack(session, time, ui);
                     break;
                 case ("instruction-panel", GimmickComponentStage.Gui):
-                    ui.DrawInputInstructionsInputs(session, time, this);
+                    DrawInputMappings(session, time, ui);
                     break;
                 case ("side-starfield", GimmickComponentStage.Gui):
                     DrawSideStarFieldStars(session, time, false);
