@@ -133,14 +133,8 @@ public sealed class CustomEffects : IDisposable
     {
         double M(string n) => session.Timeline.Get(n, time);
         bool custom = session.Chart.ObjectName == "obj_custom_gimmick";
-        bool nativeFx = session.NativeGimmick.UseNativeColorControls;
-        System.Numerics.Vector4? tint=null;
-        if(layer.Name=="FX_red"&&(custom||session.NativeGimmick.Data?.UseRecolorTint==true))
-        {
-            var c=Color.Hsv((float)M("curcolor")/255,1);
-            tint=new(c.R*255f,c.G*255f,c.B*255f,c.A);
-        }
-        var material=RoomMaterial.Evaluate(layer,time,new(custom,session.NonBaseFxEnabled,nativeFx,tint),(name,_)=>M(name));
+        var material=RoomEffectEvaluator.EvaluateLayer(layer,time,custom,session.NonBaseFxEnabled,
+            session.NativeGimmick.UseNativeColorControls,session.NativeGimmick.Data?.UseRecolorTint==true,M);
         Texture? tex=layer.TexturePath==null?null:Noise(layer);
         DrawMaterial(output,input,new(material.Shader,material.Uniforms,material.Samplers,material.Samplers.Keys.ToArray(),[]),tex);
     }

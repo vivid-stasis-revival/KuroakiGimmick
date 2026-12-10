@@ -104,7 +104,6 @@ public sealed partial class SceneRenderer : IDisposable
         noteSkin = new(c);
         sceneFont = new(c.Gpu);
         gameUi = new(c);
-        checker = new(c);
         Texture Common(string name) => Texture.Load(g, Path.Combine(Paths.Assets, "GameCommon", name + ".png"));
         laneTexture = Common("sp_laneOverlay");
         holdOverlay = Common("sp_holdnote_overlay");
@@ -115,12 +114,13 @@ public sealed partial class SceneRenderer : IDisposable
         // 使 lane/音符的 alpha 只被乘一次。把它折进 Basic、或当成冗余删掉，都会让 alpha 被乘两次。
         fieldComposite = new(g, Canvas.VertexSource,
             CompositeFragmentSource);
+        checker = new(c,fieldComposite);
         proxyGuideShader = new(g, ProxyGuideVertexSource, ProxyGuideFragmentSource);
         attachments = new((slot,w,h)=>new(g,w,h,linear:FramePipeline.LinearSampling(slot)),t=>t.Dispose(),_=>canvas.Flush());
         Final = new(g, 320, 180);
         customEffects = new(canvas,attachments);
         customGimmicks = new(canvas,attachments);
-        nativeGimmick = new(canvas,attachments);
+        nativeGimmick = new(canvas,attachments,fieldComposite);
         nativeSequence = new(canvas, nativeGimmick, customEffects);
     }
 

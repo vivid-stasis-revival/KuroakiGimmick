@@ -18,8 +18,8 @@ public sealed partial class NativeGimmickRenderer : IDisposable
     Target background => attachments[Slot.IsolatedLayer];
     Target filtered => attachments[Slot.IsolatedResult];
     Target mask => attachments[Slot.Mask];
-    internal const string RoomLayerCompositeFragment = "#version 330 core\nin vec2 v_vTexcoord;in vec4 v_vColour;uniform sampler2D gm_BaseTexture;out vec4 fragColor;void main(){vec4 c=texture(gm_BaseTexture,v_vTexcoord);if(c.a>0.)c.rgb/=c.a;fragColor=c*v_vColour;}";
     private readonly Shader roomLayerComposite;
+    readonly bool ownsRoomComposite;
     private NativeGimmickProfile? current;
     private GimmickDrawScheduler? scheduler;
     private readonly Dictionary<(string Path, bool Repeat, bool Linear), Texture> textures = [];
@@ -39,13 +39,14 @@ public sealed partial class NativeGimmickRenderer : IDisposable
     }
     /// <summary>为指定画布初始化原版对象绘制资源。</summary>
     /// <param name="canvas">提交绘制命令的画布。</param>
-    public NativeGimmickRenderer(Canvas canvas) : this(canvas,null) { }
-    internal NativeGimmickRenderer(Canvas canvas,KenomaGMK.SDL3.FrameTargets<Target>? shared)
+    public NativeGimmickRenderer(Canvas canvas) : this(canvas,null,null) { }
+    internal NativeGimmickRenderer(Canvas canvas,KenomaGMK.SDL3.FrameTargets<Target>? shared, Shader? composite)
     {
         this.canvas = canvas;
         ownsAttachments=shared==null;
         attachments=shared??new((slot,w,h)=>new(canvas.Gpu,w,h,linear:KenomaGMK.Graphics.Scene.RenderPipeline.LinearSampling(slot)),t=>t.Dispose(),_=>canvas.Flush());
-        roomLayerComposite = new(canvas.Gpu, Canvas.VertexSource, RoomLayerCompositeFragment);
+        roomLayerComposite = composite ?? new(canvas.Gpu,Canvas.VertexSource,SceneRenderer.CompositeFragmentSource);
+        ownsRoomComposite=composite==null;
     }
 
     /// <summary>先 Flush 再缩放两块离屏目标，避免仍在队列中的批次引用旧尺寸纹理。</summary>
@@ -316,7 +317,7 @@ public sealed partial class NativeGimmickRenderer : IDisposable
         if(ownsAttachments)attachments.Dispose();
         DisposeMaskedStarFieldState();
         DisposeDesktopTargets();
-        roomLayerComposite.Dispose();
+        if(ownsRoomComposite)roomLayerComposite.Dispose();
     }
 }
 

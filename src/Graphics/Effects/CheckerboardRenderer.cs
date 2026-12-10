@@ -12,19 +12,18 @@ public sealed class CheckerboardRenderer : IDisposable
     readonly Canvas canvas;
     /// <summary>跨 generation 累积的持久棋盘面。瓦片带透明像素，所以只做增量叠加，不能每帧清空重画。</summary>
     readonly Target pattern;
-    /// <summary>本类自带的一份反预乘 shader；pattern 是透明目标，贴回场景前必须还原成直通 alpha。</summary>
+    /// <summary>借用场景所有的反预乘 shader；pattern 是透明目标，贴回场景前必须还原成直通 alpha。</summary>
     readonly Shader composite;
     Checkerboard? current;
     Texture[] tiles = [];
     int generation = -1;
     /// <summary>使用指定画布管理棋盘纹理及其绘制。</summary>
     /// <param name="c">提交绘制命令的画布。</param>
-    public CheckerboardRenderer(Canvas c)
+    internal CheckerboardRenderer(Canvas c,Shader composite)
     {
         canvas = c;
         pattern = new(c.Gpu, 320, 180);
-        composite = new(c.Gpu, Canvas.VertexSource,
-            SceneRenderer.CompositeFragmentSource);
+        this.composite=composite;
     }
 
     /// <summary>
@@ -89,7 +88,6 @@ public sealed class CheckerboardRenderer : IDisposable
             t.Dispose();
         }
         pattern.Dispose();
-        composite.Dispose();
     }
 }
 

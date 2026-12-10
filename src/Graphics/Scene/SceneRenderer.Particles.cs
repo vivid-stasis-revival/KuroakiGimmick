@@ -21,7 +21,6 @@ public sealed partial class SceneRenderer
         for (int i = LowerBound(timeline.Particles, time - 4, p => p.Time); i < timeline.Particles.Count && timeline.Particles[i].Time <= time; i++)
         {
             var p = timeline.Particles[i];
-            double age = time - p.Time;
             if (burstsOnly ? !p.Burst : session.NativeGimmick.Data?.BurstAfterJacket == true && p.Burst)
             {
                 continue;
@@ -35,15 +34,11 @@ public sealed partial class SceneRenderer
                 continue;
             }
             var offset = p.Burst && !p.FollowPower ? Vector2.Zero : now - timeline.ParticleOffset(p.Time);
-            float x = p.X + p.Vx * (float)age * 60 + offset.X, y = p.Y + p.Vy * (float)age * 60 + offset.Y;
-            if (x < -50 || x > 370 || y < -50 || y > 230)
-            {
-                continue;
-            }
+            if (!AmbientDust.TryPose(p,time,offset,out var position,out var fade)) continue;
             // pt_diamonddust 是 9×9、四帧、原点 (4,4) 的精灵。
             // 保留其透明中心与逐帧菱形描边，不用实心方块近似。
-            canvas.Quad(dustTextures[p.Frame], new(x - 4, y - 4, 9, 9), Color.Hsv(p.Hue,
-                p.Saturation).Alpha((p.Burst ? 1 : alpha) * (1 - age / p.Life)));
+            canvas.Quad(dustTextures[p.Frame], new(position.X - 4, position.Y - 4, 9, 9), Color.Hsv(p.Hue,
+                p.Saturation).Alpha((p.Burst ? 1 : alpha) * fade));
         }
     }
 
