@@ -36,6 +36,15 @@ public sealed partial class Canvas
             Vector2.Transform(new(rect.X + rect.Z, rect.Y + rect.W), transform), Color.White.Alpha(alpha));
     }
 
+    internal void SceneLine(NativeLineCommand line)
+    {
+        bool inverse = line.Blend is "invert" or "inverse-destination-zero";
+        if (inverse) Blend(BlendFactor.InverseDestinationColor,
+            line.Blend == "invert" ? BlendFactor.InverseSourceColor : BlendFactor.Zero);
+        try { Line(line.Start.X, line.Start.Y, line.End.X, line.End.Y, line.Width, Color.GameMaker(line.ColorBgr).Alpha(line.Alpha)); }
+        finally { if (inverse) Blend(BlendFactor.SourceAlpha, BlendFactor.InverseSourceAlpha); }
+    }
+
     internal void SceneRectangle(NativeRectCommand command)
     {
         var r = command.Rect;
