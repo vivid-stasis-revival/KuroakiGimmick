@@ -335,7 +335,8 @@ public sealed partial class NativeGimmickRenderer : IDisposable
         plauditeTimeline = null;
         plauditeObjects = null;
         sceneStoryTimeline = null;
-        sceneStoryState = null;
+        sceneStorySprites.Clear();
+        sceneStoryRects.Clear();
         sceneStoryTime = double.NaN;
         foreach (var image in textures.Values)
         {

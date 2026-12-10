@@ -1,6 +1,8 @@
 // 按背景与 GUI 阶段合成剧情序列。
 
 using KuroakiGimmick.Core;
+using KenomaGMK.Graphics.Scene;
+using KenomaGMK.Runtime.Sequence;
 
 namespace KuroakiGimmick.Graphics;
 
@@ -8,27 +10,21 @@ public sealed partial class NativeGimmickRenderer
 {
     Timeline? sceneStoryTimeline;
     double sceneStoryTime = double.NaN;
-    NativeInterludeState? sceneStoryState;
-    private NativeInterludeState? SceneStory(Session session, double time)
+    readonly List<NativeSpriteCommand> sceneStorySprites = [];
+    readonly List<NativeRectCommand> sceneStoryRects = [];
+
+    void SampleSceneStory(Session session, double time)
     {
         Prepare(session);
-        if (current?.Data?.Sequence is not { SceneActions.Count: > 0 } sequence) return null;
-        if (ReferenceEquals(sceneStoryTimeline, session.Timeline) && sceneStoryTime == time) return sceneStoryState;
+        if (ReferenceEquals(sceneStoryTimeline, session.Timeline) && sceneStoryTime == time) return;
+        sceneStorySprites.Clear();
+        sceneStoryRects.Clear();
         sceneStoryTimeline = session.Timeline;
         sceneStoryTime = time;
-        sceneStoryState = null;
-        var events = sequence.SceneActions.Select(x => (Time: Math.Max(x.Time, session.Timeline.SequenceTriggerTime(x.Trigger)), x.Action))
-            .Where(x => double.IsFinite(x.Time) && x.Time <= time).OrderBy(x => x.Time).ToArray();
-        if (events.Length == 0) return null;
-        var definition = new NativeInterludeDefinition { Trigger = "native-scene" };
-        double cursor = 0;
-        foreach (var item in events)
-        {
-            if (item.Time > cursor) definition.Steps.Add(new() { Duration = item.Time - cursor });
-            definition.Steps.Add(new() { Duration = 0, Actions = [item.Action] });
-            cursor = item.Time;
-        }
-        return sceneStoryState = new NativeInterludeSchedule(definition).Sample(time, time, keepVisible: true);
+        if (current?.Data?.Sequence is not { SceneActions.Count: > 0 } sequence) return;
+        NativeSequenceEmitter.AppendPortraits(sequence.SceneActions,
+            (at, trigger) => 1000 * (trigger == null ? at : Math.Max(at, session.Timeline.SequenceTriggerTime(trigger))),
+            time * 1000, sceneStorySprites, sceneStoryRects);
     }
 
     /// <summary>o_bg 在普通 Draw 阶段绘制，先于该对象 GUI-Begin 的后处理。</summary>
@@ -36,8 +32,11 @@ public sealed partial class NativeGimmickRenderer
     /// <param name="time">采样时刻，单位为秒。</param>
     public void DrawSequenceSceneBackground(Session session, double time)
     {
-        if (SceneStory(session, time)?.BackgroundSprite is not { } sprite || SequenceTexture(session, sprite) is not { } image) return;
-        canvas.Quad(image, new(0, 0, 320, 180), Color.White);
+        SampleSceneStory(session, time);
+        if (sceneStorySprites.Count == 0 && sceneStoryRects.Count == 0) return;
+        foreach (var cmd in sceneStorySprites)
+            if (cmd.StretchToScreen && SequenceTexture(session, cmd.Sprite, cmd.Frame) is { } image)
+                canvas.Quad(image, new(0, 0, 320, 180), Color.GameMaker(cmd.ColorBgr).Alpha(cmd.Alpha));
         canvas.Flush();
     }
 
@@ -46,11 +45,14 @@ public sealed partial class NativeGimmickRenderer
     /// <param name="time">采样时刻，单位为秒。</param>
     public void DrawSequenceSceneGui(Session session, double time)
     {
-        if (SceneStory(session, time) is not { } state) return;
-        foreach (var portrait in state.Portraits)
-            DrawSequenceSprite(session, portrait.Sprite, portrait.Frame, portrait.X, portrait.Y,
-                portrait.Scale * (portrait.Mirror ? -1 : 1), portrait.Scale, portrait.Alpha, time, linear: true);
-        if (state.TintAlpha > 0) canvas.Fill(new(0, 0, 320, 180), Color.GameMaker(state.TintColorBgr).Alpha(state.TintAlpha));
+        SampleSceneStory(session, time);
+        if (sceneStorySprites.Count == 0 && sceneStoryRects.Count == 0) return;
+        foreach (var cmd in sceneStorySprites)
+            if (!cmd.StretchToScreen)
+                DrawSequenceSprite(session, cmd.Sprite, cmd.Frame, cmd.Position.X, cmd.Position.Y,
+                    cmd.Scale.X, cmd.Scale.Y, cmd.Alpha, time, linear: true);
+        foreach (var cmd in sceneStoryRects)
+            canvas.Fill(new(cmd.Rect.X, cmd.Rect.Y, cmd.Rect.Z, cmd.Rect.W), Color.GameMaker(cmd.ColorBgr).Alpha(cmd.Alpha));
         canvas.Flush();
     }
 }
