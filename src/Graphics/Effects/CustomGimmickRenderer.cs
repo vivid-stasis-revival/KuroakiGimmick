@@ -1,6 +1,7 @@
 // 为自定义演出加载精灵并绘制星体、侧条和 DF 等效果。
 
 using KuroakiGimmick.Core;
+using System.Numerics;
 using KenomaGMK.Graphics.Scene;
 using KenomaGMK.Runtime.Behaviors;
 
@@ -67,44 +68,70 @@ public sealed partial class CustomGimmickRenderer : IDisposable
             return null;
         }
     }
-    readonly List<NativeSpriteCommand> starSprites = [];
-    readonly List<NativeRectCommand> blipRects = [];
+    readonly List<NativeSpriteCommand> sprites = [];
+    readonly List<NativeRectCommand> rectangles = [];
+    readonly List<SceneStageCommand> ordered = [];
+    static readonly IReadOnlyDictionary<string,double> noGlobals = new Dictionary<string,double>();
 
-    /// <summary>星星颜色按 y 在上下两端色之间插值：色相/饱和度在 HSV 空间线性插值，明度插完后再乘到 RGB 上，与原版一致。mask 通道不染色。</summary>
-    /// <param name="session">提供谱面、时间轴及已加载资源的会话。</param>
-    /// <param name="time">采样时刻，单位为秒。</param>
-    /// <param name="mask">是否绘制遮罩星体。</param>
+    void ClearCommands() { sprites.Clear(); rectangles.Clear(); }
+
+    void DrawSprite(Session session, NativeSpriteCommand cmd)
+    {
+        if (Image(session, cmd.Sprite + "_" + cmd.Frame) is not { } image) return;
+        if (cmd.Clip is { } clip)
+        {
+            // Grid commands clip the original full-screen quad and its UVs before rasterization.
+            canvas.Quad(image, new(clip.X, clip.Y, clip.Z, clip.W), Color.GameMaker(cmd.ColorBgr).Alpha(cmd.Alpha),
+                new(clip.X / 320, clip.Y / 180, clip.Z / 320, clip.W / 180));
+            return;
+        }
+        (Vector2 extent, Vector2 origin) = cmd.Sprite switch
+        {
+            "sp_df_sideline" => (new Vector2(1,180), Vector2.Zero),
+            "sp_sk_star" => (new(14,14), new(7,7)),
+            "sp_sg_endblip" => (new(32,54), new(16,27)),
+            "sp_sidebar3" or "sp_sidebar4" or "sp_lorelei_sidething" => (new(120,180), new(60,90)),
+            "sp_ast_particle" => (new(34,34),new(17,17)),
+            "sp_particle" => (new(32,32),new(16,16)),
+            "sp_static" => (new(64,64),Vector2.Zero),
+            _ => (new(image.Width,image.Height), Vector2.Zero)
+        };
+        if (session.Chart.ObjectName != "obj_custom_gimmick" && session.NativeGimmick.Sprites.TryGetValue(cmd.Sprite, out var spec))
+        {
+            extent = new(spec.Width, spec.Height);
+            origin = new(spec.OriginX, spec.OriginY);
+        }
+        canvas.SceneSprite(cmd,image,extent,origin);
+    }
+
+    void DrawStage(Session session, double time, string stage)
+    {
+        if (sprites.Count == 0 && rectangles.Count == 0) return;
+        var frame = new SceneFrame(time*1000,session.Timeline.Bpm.Beat(time),false,false,[],noGlobals,sprites,[]) { Rectangles=rectangles };
+        frame.CollectStageCommands(stage,ordered);
+        foreach (var cmd in ordered)
+        {
+            if (cmd.Sprite is { } sprite) DrawSprite(session,sprite);
+            else if (cmd.Rectangle is { } rect) canvas.SceneRectangle(rect);
+        }
+    }
+
     public void DrawStars(Session session, double time, bool mask)
     {
-        starSprites.Clear();
+        ClearCommands();
         int order = 0;
-        NativeBehaviorEmitter.EmitCustomStars(session.Stars.At(time, mask), starSprites, ref order);
-        foreach (var cmd in starSprites)
-            if (Image(session, cmd.Sprite + "_" + cmd.Frame) is { } image)
-                canvas.SceneSprite(cmd, image, new(14, 14), new(7, 7));
+        NativeBehaviorEmitter.EmitCustomStars(session.Stars.At(time, mask), sprites, ref order);
+        foreach (var cmd in sprites) DrawSprite(session, cmd);
     }
-    /// <summary>雪花噪点按拍推进帧号，四块 160×90 分屏各错开一帧；cover1 对应 sp_cover4_0，这组映射照抄原版，别按名字顺序“纠正”。</summary>
-    /// <param name="session">提供谱面、时间轴及已加载资源的会话。</param>
-    /// <param name="time">采样时刻，单位为秒。</param>
+
     public void DrawCovers(Session session, double time)
     {
         if (session.Chart.ObjectName != "obj_custom_gimmick") return;
-        double flash = session.Timeline.Get("wflash", time);
-        if (flash > 0) canvas.Fill(new(0, 0, 320, 180), Color.White.Alpha(flash));
-        double snow = session.Timeline.Get("static", time);
-        if (snow > 0)
-        {
-            int frame = (int)((Math.Floor(session.Timeline.Bpm.Beat(time) * 16) % 4 + 4) % 4);
-            var positions = new (float X, float Y)[] { (0, 0), (160, 0), (160, 90), (0, 90) };
-            for (int i = 0; i < 4; i++)
-                if (Image(session, "sp_static_" + ((frame + i) % 4)) is { } texture)
-                    canvas.Quad(texture, new(positions[i].X, positions[i].Y, 160, 90), Color.White.Alpha(snow));
-        }
-        foreach (var (mod, sprite) in new[] { ("cover2", "sp_cover2_0"), ("cover3", "sp_cover3_0"), ("cover1", "sp_cover4_0") })
-        {
-            double alpha = session.Timeline.Get(mod, time);
-            if (alpha > 0 && Image(session, sprite) is { } image) canvas.Quad(image, new(0, 0, 320, 180), Color.Hex(0).Alpha(alpha));
-        }
+        ClearCommands();
+        int order = 0;
+        CustomGimmickEmitter.AppendCovers(session.Timeline.Bpm.Beat(time), name => session.Timeline.Get(name,time),
+            sprites, rectangles, ref order);
+        DrawStage(session,time,GimmickStages.Cover);
     }
     /// <inheritdoc/>
     public void Dispose()
@@ -122,21 +149,11 @@ public sealed partial class CustomGimmickRenderer : IDisposable
     public void DrawEndBlip(Session session, double time)
     {
         if (session.Chart.ObjectName != "obj_custom_gimmick") return;
-        double? birth = null;
-        foreach (var callback in session.Timeline.Callbacks)
-        {
-            if (callback.Time > time) break;
-            if (callback.Name == "sg_endblip") birth = callback.Time;
-            else if (callback.Name == "sg_endblip_destroy") birth = null;
-        }
-        starSprites.Clear();
-        blipRects.Clear();
+        ClearCommands();
         int order = 0;
-        NativeBehaviorEmitter.EmitEndBlip(birth, time, starSprites, blipRects, ref order);
-        foreach (var cmd in blipRects) canvas.SceneRectangle(cmd);
-        foreach (var cmd in starSprites)
-            if (Image(session, cmd.Sprite + "_" + cmd.Frame) is { } image)
-                canvas.SceneSprite(cmd, image, new(32, 54), new(16, 27));
+        NativeBehaviorEmitter.EmitEndBlip(CustomGimmickEmitter.EndBlipBirth(session.Timeline.Callbacks,time),
+            time, sprites, rectangles, ref order);
+        DrawStage(session,time,GimmickStages.Gui);
     }
 
     /// <summary>Lorelei 实例只画自身侧条，不产生 Apocalypse 的拖尾；xscale 的符号决定镜像。</summary>
@@ -146,20 +163,17 @@ public sealed partial class CustomGimmickRenderer : IDisposable
     {
         if (session.Chart.ObjectName != "obj_custom_gimmick" && !session.NativeGimmick.HasBehavior("grid-sides")) return;
         string sprite = session.NativeGimmick.Behavior("grid-sides")?.Text("sides", "sp_lorelei_sidething") ?? "sp_lorelei_sidething";
+        ClearCommands();
+        int order = 0;
         var callbacks = session.Timeline.Callbacks;
-        for (int i = SortedSearch.LowerBound(callbacks, time - LoreleiSides.Lifetime, e => e.Time);
+        for (int i = SortedSearch.LowerBound(callbacks,time - LoreleiSides.Lifetime,e => e.Time);
             i < callbacks.Count && callbacks[i].Time <= time; i++)
         {
-            var callback = callbacks[i];
-            if (session.NativeGimmick.Data?.Callbacks.ContainsKey(callback.Name) == true) continue;
-            foreach (var side in LoreleiSides.At(callback.Name, time - callback.Time))
-            {
-                if (Image(session, sprite + "_" + side.Frame) is not { } texture) continue;
-                // 这些精灵尺寸为 120×180，绘制原点为 (60,90)。
-                canvas.Quad(texture, new((float)side.X - 60 * side.Direction, (float)side.Y - 90,
-                    120 * side.Direction, 180), Color.White.Alpha(side.Alpha));
-            }
+            var cb = callbacks[i];
+            if (session.NativeGimmick.Data?.Callbacks.ContainsKey(cb.Name) != true)
+                NativeBehaviorEmitter.EmitLoreleiSide(sprite,cb.Name,time-cb.Time,sprites,ref order);
         }
+        foreach (var cmd in sprites) DrawSprite(session,cmd);
     }
 
     /// <summary>DF 装饰：两条侧线、白底和可裁剪的网格。网格按 df_grid_top/bottom 同时裁几何与 UV，拉伸贴图不等价。</summary>
@@ -167,25 +181,14 @@ public sealed partial class CustomGimmickRenderer : IDisposable
     /// <param name="time">采样时刻，单位为秒。</param>
     public void DrawDf(Session session, double time)
     {
-        bool firstBreath = session.NativeGimmick.Behavior("grid-sides")?.Flag("redBackground") == true;
-        bool native = session.NativeGimmick.HasBehavior("grid-sides");
-        if (!native && !session.DfEnabled) return;
-        double M(string name) => session.Timeline.Get(name, time);
-        double lineAlpha = native ? 1 : M("df_sideline_alpha");
-        if (lineAlpha > 0 && Image(session, "sp_df_sideline_0") is { } line)
-        {
-            float left = (float)(-1 + M("df_sideline") * 114), right = (float)(320 - M("df_sideline") * 114);
-            canvas.Quad(line, new(left, 0, 1, 180), Color.White.Alpha(lineAlpha));
-            canvas.Quad(line, new(right, 0, 1, 180), Color.White.Alpha(lineAlpha));
-        }
-        if (native && M("lr_mountain_bg") > 0 && Image(session, (session.NativeGimmick.Behavior("grid-sides")?.Text("mountain", "sp_lorelei_mountain") ?? "sp_lorelei_mountain") + "_0") is { } mountain)
-            canvas.Quad(mountain, new(0, 0, 320, 180), Color.White.Alpha(M("lr_mountain_bg")));
-        if (M("df_whitebg") > 0) canvas.Fill(new(-1, -1, 322, 182),
-            (firstBreath ? Color.GameMaker(255) : Color.White).Alpha(M("df_whitebg")));
-        float top = (float)Math.Clamp(M("df_grid_top"), 0, 180), bottom = (float)Math.Clamp(M("df_grid_bottom"), 0, 180);
-        if (bottom > top && M("df_grid_alpha") > 0 && Image(session, (session.NativeGimmick.Behavior("grid-sides")?.Text("grid", "sp_df_grid") ?? "sp_df_grid") + "_0") is { } grid)
-            canvas.Quad(grid, new(0, top, 320, bottom - top), Color.White.Alpha(M("df_grid_alpha")), new(0, top / 180, 1, (bottom - top) / 180));
-        if (native) DrawDfFlashes(session, time);
+        var behavior = session.NativeGimmick.Behavior("grid-sides");
+        if (behavior == null && !session.DfEnabled) return;
+        ClearCommands();
+        int order = 0;
+        NativeBehaviorEmitter.EmitGridBase(behavior == null ? null : session.NativeGimmick.Data, behavior,
+            name => session.Timeline.Get(name,time), behavior == null, sprites, rectangles, ref order);
+        DrawStage(session,time,GimmickStages.BeforeRails);
+        if (behavior != null) DrawDfFlashes(session,time);
     }
     /// <summary>绘制 DF 效果的闪光覆盖层。</summary>
     /// <param name="session">提供谱面、时间轴及已加载资源的会话。</param>
@@ -193,15 +196,13 @@ public sealed partial class CustomGimmickRenderer : IDisposable
     public void DrawDfFlashes(Session session, double time)
     {
         if (session.Chart.ObjectName == "obj_custom_gimmick" && !session.DfEnabled) return;
-        if (Image(session, "sp_df_sideline_0") is { } flashLine)
-            foreach (var callback in session.Timeline.Callbacks.Where(e => e.Name == "df_sideline2" && e.Time <= time && time < e.Time + .75))
-            {
-                double t = (time - callback.Time) / .75;
-                float eased = (float)Math.Sqrt(1 - (t - 1) * (t - 1));
-                var tint = Color.GameMaker(0).Alpha(1 - eased);
-                canvas.Quad(flashLine, new(90 * eased, 0, 1, 180), tint);
-                canvas.Quad(flashLine, new(319 - 90 * eased, 0, 1, 180), tint);
-            }
+        ClearCommands();
+        int order = 0;
+        var callbacks = session.Timeline.Callbacks;
+        for (int i=SortedSearch.LowerBound(callbacks,time-.75,e=>e.Time); i<callbacks.Count && callbacks[i].Time<=time; i++)
+            if (callbacks[i].Name=="df_sideline2")
+                NativeBehaviorEmitter.EmitGridFlash(session.NativeGimmick.Data?.Sprites,time-callbacks[i].Time,sprites,ref order);
+        foreach (var cmd in sprites) DrawSprite(session,cmd);
     }
     /// <summary>
     /// 侧边展开演出。Unravel/Astellion 侧条寿命 .3875 秒，Apocalypse 侧条寿命 1/3 秒。
@@ -215,44 +216,15 @@ public sealed partial class CustomGimmickRenderer : IDisposable
         bool custom = session.Chart.ObjectName == "obj_custom_gimmick";
         var bindings = session.NativeGimmick.Data?.SideCallbacks;
         if (!custom && (bindings == null || bindings.Count == 0)) return;
-        foreach (var e in session.Timeline.Callbacks.Where(e => e.Time <= time && e.Time + 1 >= time &&
-            (custom ? CustomCompatibility.IsSideCallback(e.Name) : bindings!.ContainsKey(e.Name))))
+        ClearCommands();
+        var callbacks = session.Timeline.Callbacks;
+        for (int i=SortedSearch.LowerBound(callbacks,time-1,e=>e.Time); i<callbacks.Count && callbacks[i].Time<=time; i++)
         {
-            double age = time - e.Time;
-            string kind = custom ? e.Name switch { "apocalypse_sidething" => "apocalypse", "astellion_sidething" => "astellion", _ => "unravel" } : bindings![e.Name];
-            bool apocalypse = kind == "apocalypse", astellion = kind == "astellion";
-            // Apocalypse 初始完全不透明，以 1800 像素/秒² 减速，每秒降低 3 个单位的透明度。
-            double sideLife = apocalypse ? 1.0 / 3 : .3875;
-            double Distance(double t) => 800 * t - (apocalypse ? 900 * t * t : 0);
-            foreach (int dir in new[] { 1, -1 })
-            {
-                double startX = dir == 1 ? 150 : 170;
-                // Astellion 没有 unravel 拖尾；InitSides 在每侧各生成一个扩张的火花。
-                if (astellion && age < .25 && Image(session, "sp_ast_particle_0") is { } spark)
-                {
-                    uint seed = unchecked((uint)e.Index * 47 + (dir == 1 ? 9127u : 19213u));
-                    float x = (dir == 1 ? 0 : 200) + MathF.Floor(Timeline.Hash(seed) * 121);
-                    float y = MathF.Floor(Timeline.Hash(seed + 1) * 181);
-                    float size = 34 * (float)Math.Min(1, age / .125);
-                    double alpha = age <= .125 ? 1 : 1 - (age - .125) / .125;
-                    canvas.Quad(spark, new(x - size / 2, y - size / 2, size, size), Color.Hsv(Timeline.Hash(seed + 2), 1).Alpha(alpha));
-                }
-                if (!astellion && Image(session, "sp_particle_0") is { } particle)
-                    for (int i = 0; i * .0067 < sideLife && i * .0067 <= age; i++)
-                    {
-                        double birth = i * .0067, elapsed = age - birth;
-                        if (elapsed >= .6) continue;
-                        uint seed = unchecked((uint)e.Index * 65537 + (uint)i * 41 + (dir == 1 ? 7301u : 9413u));
-                        float x = (float)(startX - Distance(birth) * dir), y = Math.Min(160, MathF.Floor(Timeline.Hash(seed) * 141) + 20) - (float)(elapsed * 30);
-                        float size = (float)((.3 + .2 * Timeline.Hash(seed + 1)) * (1 - .5 * elapsed / .6) * 32);
-                        float hue = (dir == 1 ? (apocalypse ? 16 : 128) + MathF.Floor(Timeline.Hash(seed + 2) * (apocalypse ? 25 : 43)) : 192 + MathF.Floor(Timeline.Hash(seed + 2) * 33)) / 255;
-                        double alpha = .6 * Math.Min(elapsed / .06, (1 - elapsed / .6) / .9);
-                        canvas.Quad(particle, new(x - size / 2, y - size / 2, size, size), Color.Hsv(hue, 1).Alpha(alpha), angle: (float)(-540 * elapsed * dir));
-                    }
-                if (age <= sideLife && Image(session, astellion ? "sp_sidebar4_0" : "sp_sidebar3_0") is { } side)
-                    canvas.Quad(side, new((float)(startX - Distance(age) * dir) - 60 * dir, 0, 120 * dir, 180),
-                        Color.White.Alpha(apocalypse ? Math.Max(0, 1 - 3 * age) : .4));
-            }
+            var cb = callbacks[i];
+            string? kind = custom ? cb.Name switch { "apocalypse_sidething" => "apocalypse", "astellion_sidething" => "astellion",
+                "unraveling_sidething" or "sides" => "unravel", _ => null } : bindings!.GetValueOrDefault(cb.Name);
+            if (kind != null) GimmickStageEmitter.AppendSideInstance(kind,time-cb.Time,cb.Index,sprites);
         }
+        foreach (var cmd in sprites) DrawSprite(session,cmd);
     }
 }
