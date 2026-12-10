@@ -109,12 +109,8 @@ public sealed partial class CustomGimmickRenderer : IDisposable
     {
         if (sprites.Count == 0 && rectangles.Count == 0) return;
         var frame = new SceneFrame(time*1000,session.Timeline.Bpm.Beat(time),false,false,[],noGlobals,sprites,[]) { Rectangles=rectangles };
-        frame.CollectStageCommands(stage,ordered);
-        foreach (var cmd in ordered)
-        {
-            if (cmd.Sprite is { } sprite) DrawSprite(session,sprite);
-            else if (cmd.Rectangle is { } rect) canvas.SceneRectangle(rect);
-        }
+        frame.ExecuteStage(stage, ordered, new Canvas.StageSink<(CustomGimmickRenderer Renderer,Session Session)>(
+            canvas,(this,session),static (ctx,cmd) => ctx.Renderer.DrawSprite(ctx.Session,cmd)));
     }
 
     public void DrawStars(Session session, double time, bool mask)

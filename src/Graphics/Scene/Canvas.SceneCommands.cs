@@ -30,10 +30,9 @@ public sealed partial class Canvas
             if (command.StretchToScreen) Quad(texture, new(0, 0, 320, 180), tint,uv);
             else
             {
-                var transform = Matrix3x2.CreateTranslation(-origin) * Matrix3x2.CreateScale(command.Scale)
-                    * Matrix3x2.CreateRotation(-command.Angle * MathF.PI / 180) * Matrix3x2.CreateTranslation(command.Position);
-                Polygon(texture, Vector2.Transform(Vector2.Zero, transform), Vector2.Transform(new(extent.X, 0), transform),
-                    Vector2.Transform(new(0, extent.Y), transform), Vector2.Transform(extent, transform), tint, uv);
+                var pose = ImageQuad.SpritePose(origin, command.Scale, command.Angle, command.Position);
+                var q = ImageQuad.FromPixels(pose,0,0,extent.X,extent.Y);
+                Polygon(texture,q.TopLeft,q.TopRight,q.BottomLeft,q.BottomRight,tint,uv);
             }
         }
         finally { if (command.Clip != null) Clip(null); }

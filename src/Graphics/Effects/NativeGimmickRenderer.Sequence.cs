@@ -1,3 +1,4 @@
+using KenomaGMK.Graphics.Scene;
 // 为剧情序列加载纹理并绘制精灵。
 
 using System.Numerics;
@@ -52,9 +53,9 @@ public sealed partial class NativeGimmickRenderer
                 canvas.Flush();
                 program.BindMaterial(pass,inputs,texture,time);
             }
-            var matrix = Matrix3x2.CreateTranslation(-sprite.OriginX, -sprite.OriginY) * Matrix3x2.CreateScale((float)sx, (float)sy) * Matrix3x2.CreateTranslation((float)x, (float)y);
-            canvas.Polygon(texture, Vector2.Transform(Vector2.Zero, matrix), Vector2.Transform(new(sprite.Width, 0), matrix),
-                Vector2.Transform(new(0, sprite.Height), matrix), Vector2.Transform(new(sprite.Width, sprite.Height), matrix), Color.White.Alpha(alpha), shader: program);
+            var pose = ImageQuad.SpritePose(new(sprite.OriginX,sprite.OriginY),new((float)sx,(float)sy),0,new((float)x,(float)y));
+            var q = ImageQuad.FromPixels(pose,0,0,sprite.Width,sprite.Height);
+            canvas.Polygon(texture,q.TopLeft,q.TopRight,q.BottomLeft,q.BottomRight,Color.White.Alpha(alpha),shader:program);
             canvas.Flush();
         }
         catch(Exception e) when (ResourcePaths.IsResourceError(e))

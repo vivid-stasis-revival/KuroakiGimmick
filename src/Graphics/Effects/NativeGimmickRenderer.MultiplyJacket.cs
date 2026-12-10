@@ -18,7 +18,7 @@ public sealed partial class NativeGimmickRenderer
         Prepare(session);
         string mod = component.Mod("frame");
         int index = 0;
-        double frame = 0;
+        int? atlasFrames = null;
         if (component.SpriteLists.TryGetValue("variants", out var variants))
         {
             if (!ReferenceEquals(selectionOwner, session.Timeline))
@@ -30,18 +30,16 @@ public sealed partial class NativeGimmickRenderer
         }
         else
         {
-            // A missing atlas leaves jacket rendering to KG. Reduce the double before
-            // conversion so an arbitrarily long offline seek still wraps its frame.
+            // Missing host assets leave the ordinary jacket in place.
             if (current == null || !current.Sprites.TryGetValue(component.Sprite("atlas"), out var atlas)
                 || atlas.Frames.Count == 0) return false;
-            double value = session.Timeline.Get(mod, time);
-            if (!double.IsFinite(value)) return false;
-            frame = (Math.Floor(value) % atlas.Frames.Count + atlas.Frames.Count) % atlas.Frames.Count;
+            if (!double.IsFinite(session.Timeline.Get(mod,time))) return false;
+            atlasFrames = atlas.Frames.Count;
         }
         behaviorSprites.Clear();
         int order = 0;
         KenomaGMK.Runtime.Behaviors.NativeBehaviorEmitter.EmitMultiplyJacket(current?.Data, component,
-            index, _ => frame, behaviorSprites, ref order);
+            index, key => session.Timeline.Get(key,time), behaviorSprites, ref order, atlasFrames);
         canvas.Blend(BlendFactor.DestinationColor, BlendFactor.Zero);
         try
         {

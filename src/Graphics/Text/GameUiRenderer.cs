@@ -99,15 +99,15 @@ public sealed partial class GameUiRenderer : IDisposable
             DrawLabel(label, font);
     }
 
-    internal void DrawBehaviorLabel(Session session, NativeTextCommand command, bool wordWrap = false)
+    internal void DrawBehaviorLabel(Session session, NativeTextCommand command)
     {
         Use(session.GameUi);
         if (current?.Data == null) return;
         string font = command.Font is "" or "default" ? Font(session) : command.Font;
-        DrawLabel(command, font, wordWrap);
+        DrawLabel(command, font);
     }
 
-    void DrawLabel(NativeTextCommand command, string font, bool wordWrap = false)
+    void DrawLabel(NativeTextCommand command, string font)
     {
         void Line(string line, float y)
         {
@@ -124,19 +124,7 @@ public sealed partial class GameUiRenderer : IDisposable
             }
             Text(font, line, x, y, top, bottom, scale: command.Scale);
         }
-        if (command.WrapWidth <= 0) Line(command.Text, command.Y);
-        else
-        {
-            float y = command.Y;
-            float Measure(string text) => Width(font,text)*command.Scale;
-            var rows = wordWrap ? CustomTextLayout.WrapLines(command.Text,command.WrapWidth,Measure)
-                : NativeStoryState.Wrap(command.Text, Measure, command.WrapWidth);
-            foreach (var row in rows)
-            {
-                Line(row, y);
-                y += command.LineHeight;
-            }
-        }
+        NativeStoryState.DrawLines(command, str => Width(font,str)*command.Scale, Line);
     }
 
     /// <summary>居中分支复用 Width，两处的 kerning 规则必须一致；top/bottom 是原版字面的上下渐变色，不是描边。</summary>

@@ -65,7 +65,7 @@ public sealed partial class NativeGimmickRenderer
         string font=behavior.Text("font","fnt_stopmotion");
         if(session.GameUi.Data?.Fonts.ContainsKey(font)!=true)
             session.NativeGimmick.Fail("stopmotion-font","The original fnt_stopmotion atlas is missing.");
-        else foreach(var label in behaviorText) ui.DrawBehaviorLabel(session,label,wordWrap:true);
+        else foreach(var label in behaviorText) ui.DrawBehaviorLabel(session,label);
         canvas.Flush();
     }
 

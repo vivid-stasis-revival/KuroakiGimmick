@@ -69,17 +69,8 @@ public sealed partial class NativeGimmickRenderer
     void ExecuteStage(SceneFrame frame, string stage,
         Action<NativeTextCommand>? drawText = null, Action<NativeSurfaceCommand>? drawSurface = null)
     {
-        frame.CollectStageCommands(stage, orderedStage);
-        foreach (var cmd in orderedStage)
-        {
-            if (cmd.Sprite is { } sprite) DrawBehaviorSprite(sprite);
-            else if (cmd.Rectangle is { } rect) canvas.SceneRectangle(rect);
-            else if (cmd.Line is { } line) canvas.SceneLine(line);
-            else if (cmd.Text is { } label)
-                (drawText ?? throw new InvalidOperationException("Missing text atlas for stage " + stage))(label);
-            else if (cmd.Surface is { } surface)
-                (drawSurface ?? throw new InvalidOperationException("Missing surface resolver for stage " + stage))(surface);
-        }
+        frame.ExecuteStage(stage, orderedStage, new Canvas.StageSink<NativeGimmickRenderer>(canvas,this,
+            static (renderer,cmd) => renderer.DrawBehaviorSprite(cmd),drawText,drawSurface));
     }
 
     void DrawTargetTrack(Session session, double time, GameUiRenderer ui)
