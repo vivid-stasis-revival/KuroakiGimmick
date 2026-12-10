@@ -72,8 +72,8 @@ public sealed partial class NativeGimmickRenderer
         int order = 0;
         KenomaGMK.Runtime.Behaviors.NativeBehaviorEmitter.EmitEndBlip(birth, time, behaviorSprites, behaviorRects, ref order);
         foreach (var cmd in behaviorRects)
-            canvas.Fill(new(cmd.Rect.X, cmd.Rect.Y, cmd.Rect.Z, cmd.Rect.W), Color.GameMaker(cmd.ColorBgr).Alpha(cmd.Alpha));
-        DrawBehaviorSprites(session, time);
+            canvas.SceneRectangle(cmd);
+        DrawBehaviorSprites(session);
         canvas.Flush();
     }
 }

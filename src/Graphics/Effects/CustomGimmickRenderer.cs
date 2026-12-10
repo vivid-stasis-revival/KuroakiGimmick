@@ -1,6 +1,8 @@
 // 为自定义演出加载精灵并绘制星体、侧条和 DF 等效果。
 
 using KuroakiGimmick.Core;
+using KenomaGMK.Graphics.Scene;
+using KenomaGMK.Runtime.Behaviors;
 
 namespace KuroakiGimmick.Graphics;
 
@@ -65,35 +67,21 @@ public sealed partial class CustomGimmickRenderer : IDisposable
             return null;
         }
     }
-    static (float H, float S, float V) Hsv(uint rgb)
-    {
-        var c = Color.Hex(rgb);
-        float max = Math.Max(c.R, Math.Max(c.G, c.B)), min = Math.Min(c.R, Math.Min(c.G, c.B)), d = max - min;
-        float h = d == 0 ? 0 : max == c.R ? (c.G - c.B) / d % 6 : max == c.G ? (c.B - c.R) / d + 2 : (c.R - c.G) / d + 4;
-        return ((h / 6 + 1) % 1, max == 0 ? 0 : d / max, max);
-    }
+    readonly List<NativeSpriteCommand> starSprites = [];
+    readonly List<NativeRectCommand> blipRects = [];
+
     /// <summary>星星颜色按 y 在上下两端色之间插值：色相/饱和度在 HSV 空间线性插值，明度插完后再乘到 RGB 上，与原版一致。mask 通道不染色。</summary>
     /// <param name="session">提供谱面、时间轴及已加载资源的会话。</param>
     /// <param name="time">采样时刻，单位为秒。</param>
     /// <param name="mask">是否绘制遮罩星体。</param>
     public void DrawStars(Session session, double time, bool mask)
     {
-        foreach (var star in session.Stars.At(time, mask))
-        {
-            if (Image(session, "sp_sk_star_" + star.Frame) is not { } image) continue;
-            Color color = Color.White;
-            if (!mask)
-            {
-                var a = Hsv(star.Top);
-                var b = Hsv(star.Bottom);
-                float p = (float)(star.Y / 185);
-                float L(float x, float y) => x + (y - x) * p;
-                color = Color.Hsv(L(a.H, b.H), L(a.S, b.S));
-                float v = L(a.V, b.V);
-                color = new(color.R * v, color.G * v, color.B * v);
-            }
-            canvas.Quad(image, new((float)star.X - 7, (float)star.Y - 7, 14, 14), color.Alpha(star.Alpha));
-        }
+        starSprites.Clear();
+        int order = 0;
+        NativeBehaviorEmitter.EmitCustomStars(session.Stars.At(time, mask), starSprites, ref order);
+        foreach (var cmd in starSprites)
+            if (Image(session, cmd.Sprite + "_" + cmd.Frame) is { } image)
+                canvas.SceneSprite(cmd, image, new(14, 14), new(7, 7));
     }
     /// <summary>雪花噪点按拍推进帧号，四块 160×90 分屏各错开一帧；cover1 对应 sp_cover4_0，这组映射照抄原版，别按名字顺序“纠正”。</summary>
     /// <param name="session">提供谱面、时间轴及已加载资源的会话。</param>
@@ -141,11 +129,14 @@ public sealed partial class CustomGimmickRenderer : IDisposable
             if (callback.Name == "sg_endblip") birth = callback.Time;
             else if (callback.Name == "sg_endblip_destroy") birth = null;
         }
-        if (birth == null) return;
-        canvas.Fill(new(0, 0, 320, 180), Color.Hex(0));
-        double scale = 10 * (1 - Easings.Eval("outExpo", time - birth.Value));
-        if (scale > 0 && Image(session, "sp_sg_endblip_0") is { } image)
-            canvas.Quad(image, new(0, (float)(90 - 27 * scale), 320, (float)(54 * scale)), Color.White);
+        starSprites.Clear();
+        blipRects.Clear();
+        int order = 0;
+        NativeBehaviorEmitter.EmitEndBlip(birth, time, starSprites, blipRects, ref order);
+        foreach (var cmd in blipRects) canvas.SceneRectangle(cmd);
+        foreach (var cmd in starSprites)
+            if (Image(session, cmd.Sprite + "_" + cmd.Frame) is { } image)
+                canvas.SceneSprite(cmd, image, new(32, 54), new(16, 27));
     }
 
     /// <summary>Lorelei 实例只画自身侧条，不产生 Apocalypse 的拖尾；xscale 的符号决定镜像。</summary>

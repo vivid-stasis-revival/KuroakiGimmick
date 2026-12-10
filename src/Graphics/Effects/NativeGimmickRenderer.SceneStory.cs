@@ -52,7 +52,7 @@ public sealed partial class NativeGimmickRenderer
                 DrawSequenceSprite(session, cmd.Sprite, cmd.Frame, cmd.Position.X, cmd.Position.Y,
                     cmd.Scale.X, cmd.Scale.Y, cmd.Alpha, time, linear: true);
         foreach (var cmd in sceneStoryRects)
-            canvas.Fill(new(cmd.Rect.X, cmd.Rect.Y, cmd.Rect.Z, cmd.Rect.W), Color.GameMaker(cmd.ColorBgr).Alpha(cmd.Alpha));
+            canvas.SceneRectangle(cmd);
         canvas.Flush();
     }
 }

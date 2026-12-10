@@ -41,7 +41,7 @@ public sealed partial class NativeGimmickRenderer
         KenomaGMK.Runtime.Behaviors.NativeBehaviorEmitter.EmitInstructionPanel(null, time, inputs.Device,
             inputs.KeyboardLabels ?? NativeInputContext.DefaultKeys, inputs.GamepadIcons ?? [0, 1, 2, 3],
             true, behaviorSprites, behaviorRects, behaviorText, ref order);
-        DrawBehaviorSprites(session, time);
+        DrawBehaviorSprites(session);
         foreach (var label in behaviorText) ui.DrawBehaviorLabel(session, label);
         canvas.Flush();
     }

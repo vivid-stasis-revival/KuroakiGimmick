@@ -44,19 +44,17 @@ public sealed partial class NativeGimmickRenderer
     readonly List<NativeTextCommand> behaviorText = [];
     readonly List<NativeRectCommand> behaviorRects = [];
 
-    void DrawBehaviorSprites(Session session, double time)
+    void DrawBehaviorSprites(Session session)
     {
+        if (behaviorSprites.Count == 0) return;
+        Prepare(session);
         foreach (var cmd in behaviorSprites)
         {
-            if (cmd.StretchToScreen)
-            {
-                Prepare(session);
-                if (Image(cmd.Sprite, cmd.Frame) is { } texture)
-                    canvas.Quad(texture, new(0, 0, 320, 180), Color.GameMaker(cmd.ColorBgr).Alpha(cmd.Alpha));
-            }
-            else
-                DrawSequenceSprite(session, cmd.Sprite, cmd.Frame, cmd.Position.X, cmd.Position.Y,
-                    cmd.Scale.X, cmd.Scale.Y, cmd.Alpha, time);
+            if (Image(cmd.Sprite, cmd.Frame) is not { } texture) continue;
+            if (current!.Sprites.TryGetValue(cmd.Sprite, out var spec))
+                canvas.SceneSprite(cmd, texture, new(spec.Width, spec.Height), new(spec.OriginX, spec.OriginY));
+            else if (cmd.StretchToScreen)
+                canvas.SceneSprite(cmd, texture, new(texture.Width, texture.Height), default);
         }
     }
 
@@ -68,7 +66,7 @@ public sealed partial class NativeGimmickRenderer
         NativeBehaviorEmitter.EmitTargetTrack(session.NativeGimmick.Data, name => session.Timeline.Get(name, time),
             behaviorSprites, behaviorText, ref order);
         foreach (var label in behaviorText) ui.DrawBehaviorLabel(session, label);
-        DrawBehaviorSprites(session, time);
+        DrawBehaviorSprites(session);
         canvas.Flush();
     }
 
@@ -79,7 +77,7 @@ public sealed partial class NativeGimmickRenderer
         int order = 0;
         NativeBehaviorEmitter.EmitLyricSprite(PersistentSpriteTextState.Sample(session.Timeline.Callbacks, time),
             behaviorSprites, ref order);
-        DrawBehaviorSprites(session, time);
+        DrawBehaviorSprites(session);
     }
 
     /// <summary>依次遍历已声明组件，在当前合成阶段分派绘制。</summary>
