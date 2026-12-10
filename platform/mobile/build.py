@@ -78,7 +78,14 @@ def audit_ios_shaderc(executable):
     exported = set(re.findall(r"\b_(shaderc_\w+)\b", exports))
     if not required or required - exported:
         raise RuntimeError("Missing iOS shaderc ABI: " + ", ".join(sorted(required - exported)))
-    print(f"Verified {len(required)} shaderc exports in {executable.name}")
+    native_sources = ROOT / "ThirdParty/KenomaGMK/src/KenomaGMK.Native"
+    bridge = set()
+    for source in native_sources.glob("*.cs"):
+        bridge.update(re.findall(r'EntryPoint\s*=\s*"((?:kg_core_|kenoma_)\w+)"', source.read_text()))
+    native_exports = set(re.findall(r"\b_((?:kg_core_|kenoma_)\w+)\b", exports))
+    if not bridge or bridge - native_exports:
+        raise RuntimeError("Missing iOS Kenoma ABI: " + ", ".join(sorted(bridge - native_exports)))
+    print(f"Verified {len(required)} shaderc and {len(bridge)} Kenoma exports in {executable.name}")
 
 def project_codec(rid, destination, ndk):
     """为当前 ABI 构建包含静态 liblzma 的 SGV 后端。"""
@@ -101,6 +108,12 @@ def project_codec(rid, destination, ndk):
     library = f"libkg_native_core.{extension}"
     destination.mkdir(parents=True, exist_ok=True)
     shutil.copy2(crate / "target" / target / "release" / library, destination / library)
+
+    if rid == "android-arm64":
+        shared = ROOT / "ThirdParty/KenomaGMK/rust/kenoma-native"
+        run("cargo", "build", "--locked", "--manifest-path", shared / "Cargo.toml", "--release",
+            "--target", target, "--target-dir", shared / "target", env=env)
+        shutil.copy2(shared / "target" / target / "release/libkenoma_native.so", destination / "libkenoma_native.so")
 
 def native(platform, source, jobs, sdk, ndk, java, simulator):
     rid = "android-arm64" if platform == "android" else ("iossimulator-arm64" if simulator else "ios-arm64")
@@ -212,6 +225,10 @@ def main():
             packages = list(build_dir.glob("*-Signed.apk"))
             if len(packages) != 1: raise RuntimeError(f"Expected one signed APK in {build_dir}")
             output = args.output / "KuroakiGimmick-Android-arm64-r1.apk"
+            with zipfile.ZipFile(packages[0]) as archive:
+                for library in ("libkenoma_native.so", "libkg_native_core.so"):
+                    if archive.getinfo("lib/arm64-v8a/" + library).file_size == 0:
+                        raise RuntimeError("Empty Android native library: " + library)
             shutil.copy2(packages[0], output)
         elif args.simulator:
             output = args.output / "KuroakiGimmick.app"

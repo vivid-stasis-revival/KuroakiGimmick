@@ -92,9 +92,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "kenoma-native"
+version = "0.1.0"
+
+[[package]]
 name = "kg_native_core"
 version = "0.3.0-alpha.0"
 dependencies = [
+ "kenoma-native",
  "liblzma",
  "symphonia",
 ]

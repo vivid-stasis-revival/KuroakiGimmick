@@ -230,9 +230,6 @@
     <ProjectReference Include="ThirdParty/KenomaGMK/src/KenomaGMK.Core/KenomaGMK.Core.csproj" />
     <ProjectReference Include="ThirdParty/KenomaGMK/src/KenomaGMK.Graphics/KenomaGMK.Graphics.csproj" />
     <ProjectReference Include="ThirdParty/KenomaGMK/src/KenomaGMK.Runtime/KenomaGMK.Runtime.csproj" />
-    <Using Include="KenomaGMK.Graphics.BlendFactor" Alias="BlendFactor" />
-    <Using Include="KenomaGMK.Graphics.Color" Alias="Color" />
-    <Using Include="KenomaGMK.Graphics.Rect" Alias="Rect" />
     <Using Include="KenomaGMK.Runtime.Mpf.MpfScriptLanguage" Alias="MpfScriptLanguage" />
     <EmbeddedResource Include="Assets/tips.json" LogicalName="KuroakiGimmick.Tips.json" />
 

@@ -4,3 +4,7 @@
 
 mod audio;
 mod project_xz;
+
+// The iOS app force-loads this archive; include the shared crate's exported C ABI.
+#[cfg(target_os = "ios")]
+extern crate kenoma_native;

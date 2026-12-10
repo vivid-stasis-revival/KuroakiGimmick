@@ -12,3 +12,6 @@ global using KenomaGMK.Runtime.Skins;
 global using KenomaGMK.Runtime.Timeline;
 global using Timeline = KenomaGMK.Runtime.Timeline.GimmickTimeline;
 global using RoomFxState = KenomaGMK.Runtime.Effects.RoomVisibility;
+global using BlendFactor = KenomaGMK.Graphics.BlendFactor;
+global using Color = KenomaGMK.Graphics.Color;
+global using Rect = KenomaGMK.Graphics.Rect;

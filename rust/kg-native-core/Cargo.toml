@@ -10,6 +10,10 @@ description = "Kuroaki/Gimmick host extension native core: audio decoding and SG
 liblzma = { version = "=0.4.9", default-features = false, features = ["static"] }
 symphonia = { version = "=0.5.4", default-features = false, features = ["ogg", "vorbis", "flac", "wav", "pcm", "mp3", "isomp4", "aac"] }
 
+# A single iOS static archive avoids force-loading two copies of the Rust standard library.
+[target.'cfg(target_os = "ios")'.dependencies]
+kenoma-native = { path = "../../ThirdParty/KenomaGMK/rust/kenoma-native" }
+
 [lib]
 crate-type = ["cdylib", "rlib"]
 

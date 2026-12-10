@@ -7,7 +7,11 @@ namespace KuroakiGimmick.Core;
 /// <summary>通过 Rust 解码音频，将交错排列的 PCM 采样复制到托管数组后归还原生缓冲区。</summary>
 internal static unsafe partial class OptimizationAudioBridge
 {
+#if KG_IOS
+    const string Library = "__Internal";
+#else
     const string Library = "kg_native_core";
+#endif
     [StructLayout(LayoutKind.Sequential)]
     struct NativeAudio
     {
