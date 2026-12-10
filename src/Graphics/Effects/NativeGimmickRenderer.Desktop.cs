@@ -11,7 +11,6 @@ public sealed partial class NativeGimmickRenderer
     Target? desktopFiltered, desktopTitle;
     Session? desktopTitleOwner;
     readonly List<NativeSurfaceCommand> desktopSurfaces = [];
-    readonly List<SceneStageCommand> orderedStage = [];
     /// <summary>使用对象的桌面配置将窗口内容合成到输出目标。</summary>
     /// <param name="output">接收绘制结果的目标。</param>
     /// <param name="input">作为输入画面的纹理。</param>
@@ -41,9 +40,8 @@ public sealed partial class NativeGimmickRenderer
         NativeBehaviorEmitter.EmitDesktop(current.Data, beat, session.Timeline.Difficulty, clock.Item2,
             name => session.Timeline.Get(name, time), clock.Item1, behaviorSprites, behaviorRects, behaviorText,
             desktopSurfaces, ref order);
-        var frame = new SceneFrame(time * 1000, beat, false, false, [], noMaskGlobals, behaviorSprites, [])
+        var frame = new SceneFrame(time * 1000, beat, false, false, [], emptyGlobals, behaviorSprites, [])
         { Text = behaviorText, Rectangles = behaviorRects, Surfaces = desktopSurfaces };
-        frame.CollectStageCommands("desktop", orderedStage);
 
         desktopTitle ??= new(canvas.Gpu, 324, 196);
         if (!ReferenceEquals(desktopTitleOwner, session) && behaviorText.Find(t => t.Transform.HasValue) is { } title)
@@ -54,16 +52,16 @@ public sealed partial class NativeGimmickRenderer
             canvas.Flush();
         }
         canvas.Begin(output, output.Texture.Width, output.Texture.Height, 320, 180, Color.Hex(0));
-        foreach (var cmd in orderedStage)
+        ExecuteStage(frame, "desktop", label =>
         {
-            if (cmd.Sprite is { } sprite) DrawBehaviorSprite(sprite);
-            else if (cmd.Rectangle is { } rect) canvas.SceneRectangle(rect);
-            else if (cmd.Surface is { Source: "application" } surface)
-                canvas.SceneSurface(desktopFiltered.Texture, surface.SourceRect, surface.Transform, surface.Alpha);
-            else if (cmd.Text is { Transform: { } matrix })
-                canvas.SceneSurface(desktopTitle.Texture, new(-2, -14, 324, 196), matrix, 1);
-            else if (cmd.Text is { } label) text?.DrawBehaviorLabel(session, label);
-        }
+            if (label.Transform is { } matrix)
+                canvas.SceneSurface(desktopTitle.Texture, new(-2, -14, 324, 196), matrix, label.Alpha);
+            else text?.DrawBehaviorLabel(session, label);
+        }, surface =>
+        {
+            if (surface.Source != "application") throw new InvalidDataException("Unknown desktop surface: " + surface.Source);
+            canvas.SceneSurface(desktopFiltered.Texture, surface.SourceRect, surface.Transform, surface.Alpha);
+        });
         canvas.Flush();
         return true;
     }

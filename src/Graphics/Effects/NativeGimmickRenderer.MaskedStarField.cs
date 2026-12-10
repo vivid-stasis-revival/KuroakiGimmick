@@ -79,9 +79,6 @@ public sealed partial class NativeGimmickRenderer
     }
 
     readonly List<NativeLineCommand> maskLines = [];
-    readonly List<SceneStageCommand> orderedMask = [];
-    static readonly IReadOnlyDictionary<string, double> noMaskGlobals = new Dictionary<string, double>();
-
     /// <summary>两个阶段写入同一 mask；普通星与斩线完成后才反色绘制火箭、碎片。</summary>
     private void DrawMaskedStarFieldMaskObjects(Session session, double time)
     {
@@ -90,20 +87,10 @@ public sealed partial class NativeGimmickRenderer
         maskLines.Clear();
         NativeOfflineBehaviorEmitter.EmitMaskedStarFieldMaskObjects(state, time, behaviorSprites, maskLines);
         var frame = new SceneFrame(time * 1000, session.Timeline.Bpm.Beat(time), false, false, [],
-            noMaskGlobals, behaviorSprites, []) { Lines = maskLines };
-        void Draw(string stage)
-        {
-            frame.CollectStageCommands(stage, orderedMask);
-            foreach (var cmd in orderedMask)
-            {
-                if (cmd.Sprite is { } sprite) DrawBehaviorSprite(sprite);
-                else if (cmd.Line is { } line)
-                    canvas.Line(line.Start.X, line.Start.Y, line.End.X, line.End.Y, line.Width, Color.GameMaker(line.ColorBgr).Alpha(line.Alpha));
-            }
-        }
-        Draw(GimmickStages.Mask);
+            emptyGlobals, behaviorSprites, []) { Lines = maskLines };
+        ExecuteStage(frame, GimmickStages.Mask);
         canvas.Blend(BlendFactor.InverseDestinationColor, BlendFactor.InverseSourceColor);
-        try { Draw(GimmickStages.MaskInvert); }
+        try { ExecuteStage(frame, GimmickStages.MaskInvert); }
         finally { canvas.Blend(BlendFactor.SourceAlpha, BlendFactor.InverseSourceAlpha); }
         canvas.Flush();
     }

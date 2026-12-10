@@ -61,6 +61,38 @@ public sealed partial class NativeGimmickRenderer
             canvas.SceneSprite(cmd, texture, new(texture.Width, texture.Height), default);
     }
 
+    readonly List<SceneStageCommand> orderedStage = [];
+    static readonly IReadOnlyDictionary<string, double> emptyGlobals = new Dictionary<string, double>();
+
+    // The emitter owns logical geometry and ordering. Only the host knows the selected
+    // font atlas and the texture captured for a named application surface.
+    void ExecuteStage(SceneFrame frame, string stage,
+        Action<NativeTextCommand>? drawText = null, Action<NativeSurfaceCommand>? drawSurface = null)
+    {
+        frame.CollectStageCommands(stage, orderedStage);
+        foreach (var cmd in orderedStage)
+        {
+            if (cmd.Sprite is { } sprite) DrawBehaviorSprite(sprite);
+            else if (cmd.Rectangle is { } rect) canvas.SceneRectangle(rect);
+            else if (cmd.Line is { } line)
+            {
+                bool inverse = line.Blend is "invert" or "inverse-destination-zero";
+                if (inverse) canvas.Blend(BlendFactor.InverseDestinationColor,
+                    line.Blend == "invert" ? BlendFactor.InverseSourceColor : BlendFactor.Zero);
+                try
+                {
+                    canvas.Line(line.Start.X, line.Start.Y, line.End.X, line.End.Y, line.Width,
+                        Color.GameMaker(line.ColorBgr).Alpha(line.Alpha));
+                }
+                finally { if (inverse) canvas.Blend(BlendFactor.SourceAlpha, BlendFactor.InverseSourceAlpha); }
+            }
+            else if (cmd.Text is { } label)
+                (drawText ?? throw new InvalidOperationException("Missing text atlas for stage " + stage))(label);
+            else if (cmd.Surface is { } surface)
+                (drawSurface ?? throw new InvalidOperationException("Missing surface resolver for stage " + stage))(surface);
+        }
+    }
+
     void DrawTargetTrack(Session session, double time, GameUiRenderer ui)
     {
         behaviorSprites.Clear();
