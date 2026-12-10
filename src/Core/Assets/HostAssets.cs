@@ -14,6 +14,7 @@ public static class HostAssets
 #else
         ResourceLimits.DefaultUnlimitedProvider = static () => OptimizationEngineSettings.Current.UnlimitedChartSize;
 #endif
+        HostCatalogSource.RegisterHost(typeof(HostAssets).Assembly, static () => Paths.Assets);
         GimmickCatalog.RegisterBuiltInManifests(typeof(HostAssets).Assembly, "KuroakiGimmick.Assets.Gimmicks.");
         BpmMap.NativeSegmentBuilder = static (chart, bpm, offsetMs, fixedBpm) =>
             RustEngineBridge.TryBuildBpm(chart, bpm, offsetMs, fixedBpm, out var segments) ? segments : null;
