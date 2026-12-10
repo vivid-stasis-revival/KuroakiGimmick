@@ -14,13 +14,26 @@ public sealed partial class Canvas
             Clip(new(clipBounds.X, clipBounds.Y, clipBounds.Z, clipBounds.W));
         try
         {
-            if (command.StretchToScreen) Quad(texture, new(0, 0, 320, 180), tint);
+            // For an exact even-ratio point downsample the raster center maps to an integer
+            // source boundary. Interpolated UVs can straddle that boundary across the two
+            // triangles. Move it to the chosen texel center, not an arbitrary epsilon.
+            Rect? uv = null;
+            if (texture.PointSampled && (command.StretchToScreen || command.Angle == 0 &&
+                command.Position == origin * command.Scale && extent * command.Scale == new Vector2(320,180)))
+            {
+                static float Phase(int source,float destination) =>
+                    destination >= 1 && destination == MathF.Floor(destination) && source % destination == 0 &&
+                    (int)(source / destination) % 2 == 0 ? .5f / source : 0;
+                float u=Phase(texture.Width,320*PixelScaleX),v=Phase(texture.Height,180*PixelScaleY);
+                if (u!=0 || v!=0) uv=new(u,v,1,1);
+            }
+            if (command.StretchToScreen) Quad(texture, new(0, 0, 320, 180), tint,uv);
             else
             {
                 var transform = Matrix3x2.CreateTranslation(-origin) * Matrix3x2.CreateScale(command.Scale)
                     * Matrix3x2.CreateRotation(-command.Angle * MathF.PI / 180) * Matrix3x2.CreateTranslation(command.Position);
                 Polygon(texture, Vector2.Transform(Vector2.Zero, transform), Vector2.Transform(new(extent.X, 0), transform),
-                    Vector2.Transform(new(0, extent.Y), transform), Vector2.Transform(extent, transform), tint);
+                    Vector2.Transform(new(0, extent.Y), transform), Vector2.Transform(extent, transform), tint, uv);
             }
         }
         finally { if (command.Clip != null) Clip(null); }

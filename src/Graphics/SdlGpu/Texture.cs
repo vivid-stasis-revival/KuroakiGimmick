@@ -19,6 +19,7 @@ public sealed class Texture : IDisposable
     /// <summary>包含基础级的 mip 层数。</summary>
     public int MipLevels { get; }
     readonly GpuDevice gpu;
+    internal bool PointSampled { get; }
     /// <summary>pixels 为 null 时创建可当渲染目标的纹理，否则创建只读采样纹理；mipmaps 只对带像素的纹理生效。</summary>
     /// <param name="gpu">持有渲染资源的 GPU 设备。</param>
     /// <param name="width">目标宽度。</param>
@@ -31,6 +32,7 @@ public sealed class Texture : IDisposable
     public Texture(GpuDevice gpu, int width, int height, byte[]? pixels = null, bool repeat = false, bool linear = false, bool mipmaps = false)
     {
         this.gpu = gpu;
+        PointSampled = !linear && !mipmaps;
         Width = width;
         Height = height;
         // 渲染目标用不到 mip；只有静态采样图片可以按需开启。
