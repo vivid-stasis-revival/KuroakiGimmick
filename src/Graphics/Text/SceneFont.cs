@@ -127,38 +127,17 @@ public sealed class SceneFont : IDisposable
         UseFont(canvas, session);
         var tl = session.Timeline;
         double beat = tl.Bpm.Beat(time);
+        double Read(string name)=>values?.Invoke(name) ?? tl.Get(name,time);
         foreach (var track in session.Texts.Tracks)
         {
-            string text = track.At(beat);
-            if (string.IsNullOrWhiteSpace(text))
-            {
-                continue;
-            }
-            string suffix = track.Id == "" ? "" : "_" + track.Id;
-            double M(string kind) => values?.Invoke(kind + suffix) ?? tl.Get(kind + suffix, time);
-            double alpha = M("textalp"), scale = M("textscale");
-            // 正在编辑的轨道即使被演出调成全透明，也要给一个可见的幽灵，否则用户看不到自己在改什么。
-            // render=false 是 GAME SCENE 命中测量：透明文字仍要留下作者框，否则恰好在 fade=0 的拍上永远选不中。
-            if (track.Id == ghostId && alpha <= 0) alpha = .3;
-            if ((render && alpha <= 0) || Math.Abs(scale) < .001 || Math.Abs(scale) > 1000)
-            {
-                continue;
-            }
-            bool legacy = track.Id == "";
-            float x = (float)(M("textX") + (legacy ? 0 : values?.Invoke("textX" + suffix + "b") ?? tl.Get("textX" + suffix + "b", time))),
-                y = (float)(M("textY") + (legacy ? 0 : values?.Invoke("textY" + suffix + "b") ?? tl.Get("textY" + suffix + "b", time)));
-            double maxWidth = legacy ? -1 : M("textmaxwidth") * 10;
-            var rows = CustomTextLayout.WrapLines(text, maxWidth, Width);
-            // KG measures trailing spaces for glyph advances; retain its trimmed unwrapped bounds.
-            if (maxWidth <= 0)
-                for (int i = 0; i < rows.Count; i++) rows[i] = rows[i].TrimEnd();
-            // sep 是原版 draw_text_ext 的基线间距；小于 0（原版写 -1）表示取字体高度。
-            int alignH = legacy ? 1 : CustomTextLayout.Mod3(M("textalignh")), alignV = legacy ? 0 : CustomTextLayout.Mod3(M("textalignv"));
-            var layout = CustomTextLayout.Create(x, y, (float)scale, (float)M("textrot"),
-                fontHeight, legacy ? -1 : M("textsep"), rows.Count, alignV);
-            float top = layout.Top, height = layout.Height, step = layout.Step;
-            uint rgb = (uint)Math.Clamp(M(legacy ? "textcolhex" : "textcolrgb"), 0, 16777215);
-            // CGMK 1.14.2 使用 col_convert(cc.mod_textcolhex)，两种字幕格式均接收作者输入的 RGB；col_convertion 已于 CGMK 1.12.8 移除。
+            if(CustomGimmickEmitter.EvaluateText(track.Id,track.At(beat),Read,fontHeight,Width,
+                includeInvisible:!render || track.Id==ghostId,trimUnwrapped:true) is not {} block) continue;
+            var rows=block.Rows;
+            var layout=block.Layout;
+            float top=layout.Top,height=layout.Height,step=layout.Step;
+            int alignH=block.Alignment;
+            uint rgb=block.Rgb;
+            double alpha=track.Id==ghostId && block.Alpha<=0 ? .3 : block.Alpha;
             var color = Color.Hex(rgb).Alpha(alpha);
 #if KG_SWITCH
             if (Math.Abs(time - lastColorDiagnostic) >= 10)

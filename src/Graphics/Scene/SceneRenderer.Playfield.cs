@@ -1,3 +1,4 @@
+using KenomaGMK.Graphics.Scene;
 // 场景合成协调器。对象背景、资源图层、轨道、固定 HUD 与后处理按显式边界组织；预览和视频导出共用此入口。
 
 using System.Numerics;
@@ -60,58 +61,84 @@ public sealed partial class SceneRenderer
         canvas.Begin(field, RenderWidth, RenderHeight, 320, 180, new(0, 0, 0, 0));
         double ui = M("bgalph"), noteAlpha = M("notealp");
         double alignment = 3 - 7 * Math.Clamp(session.Project.NoteAlignment, 0, 1);
-        // 原版共用的游戏精灵，取第 0 帧，保持原点 (0,0)。
-        // 灰色的 hold/判定区有自己独立的透明度。
-        if (drawNotes)
+        PlayfieldLayerBands.Draw(DrawLayer,(low,high)=>DrawImages(session,t,low,high,field));
+        canvas.Flush();
+
+        void DrawLayer(PlayfieldLayerBands.Layer layer)
         {
-            canvas.Quad(laneTexture, new(0, 0, 320, 180), Color.White.Alpha(ui));
-        }
-        nativeGimmick.DrawStage(session, t, GimmickStages.AfterRails, drawNotes);
-        // Sekaisen 轨道深度为 497，白底和四张立绘位于 426 至 142，处在轨道前、深度 71 的长条覆盖层后。
-        if (session.NativeGimmick.Data?.PlayfieldLayerDepth is { } depth)
-            nativeGimmick.DrawRoomLayers(field, session, t, maximumDepth: (int)depth);
-        // GameMaker 的 image depth = 图层优先级取负。轨道装饰深度 200，判定覆盖层深度 0，
-        // 音符 -350，游戏 HUD -1000；下面每个 DrawImages 区间就是按这些深度切出来的。
-        DrawImages(session, t, KenomaGMK.Graphics.Scene.PlayfieldLayerBands.PreFieldMaxPriority, KenomaGMK.Graphics.Scene.PlayfieldLayerBands.AfterRailsMaxPriority, field);
-        if (!session.NativeGimmick.HasBehavior("target-track")) customGimmicks.DrawStars(session, t, false);
-        if (session.NativeGimmick.Data?.ReplaceJudgmentOverlay == true || session.NativeGimmick.HasStage(GimmickStages.FixedJudgment))
-        {
-            // 房间里深度 100 的 hold 装饰是固定的，夹在轨道对象 (200) 与音符之间；它不能进入移动的 proxy。
-            // 所以在这里中途合成一次，画完固定判定装饰后再回到透明的 field 目标继续。
-            if (session.NativeGimmick.Data?.ApplicationProxy == true)
+            switch(layer)
             {
-                // 继承的基础 Draw GUI 会连同整个 application surface 采样该房间素材，若在这里拆出来会对轨道应用两次变换。
-                nativeGimmick.DrawStage(session, t, GimmickStages.FixedJudgment, drawNotes);
+                case PlayfieldLayerBands.Layer.Rails:
+                    // 原版共用的游戏精灵，取第 0 帧，保持原点 (0,0)。
+                    // 灰色的 hold/判定区有自己独立的透明度。
+                    if (drawNotes)
+                    {
+                        canvas.Quad(laneTexture, new(0, 0, 320, 180), Color.White.Alpha(ui));
+                    }
+                    break;
+                case PlayfieldLayerBands.Layer.AfterRails:
+                    nativeGimmick.DrawStage(session, t, GimmickStages.AfterRails, drawNotes);
+                    // Sekaisen 轨道深度为 497，白底和四张立绘位于 426 至 142，处在轨道前、深度 71 的长条覆盖层后。
+                    if (session.NativeGimmick.Data?.PlayfieldLayerDepth is { } depth)
+                        nativeGimmick.DrawRoomLayers(field, session, t, maximumDepth: (int)depth);
+                    // GameMaker 的 image depth = 图层优先级取负。轨道装饰深度 200，判定覆盖层深度 0，
+                    // 音符 -350，游戏 HUD -1000；下面每个 DrawImages 区间就是按这些深度切出来的。
+                    break;
+                case PlayfieldLayerBands.Layer.FixedJudgment:
+                    if (!session.NativeGimmick.HasBehavior("target-track")) customGimmicks.DrawStars(session, t, false);
+                    if (session.NativeGimmick.Data?.ReplaceJudgmentOverlay == true || session.NativeGimmick.HasStage(GimmickStages.FixedJudgment))
+                    {
+                        // 房间里深度 100 的 hold 装饰是固定的，夹在轨道对象 (200) 与音符之间；它不能进入移动的 proxy。
+                        // 所以在这里中途合成一次，画完固定判定装饰后再回到透明的 field 目标继续。
+                        if (session.NativeGimmick.Data?.ApplicationProxy == true)
+                        {
+                            // 继承的基础 Draw GUI 会连同整个 application surface 采样该房间素材，若在这里拆出来会对轨道应用两次变换。
+                            nativeGimmick.DrawStage(session, t, GimmickStages.FixedJudgment, drawNotes);
+                        }
+                        else
+                        {
+                            CompositeField(session, t, session.HasProxyEvents && session.NativeGimmick.Data?.DisableProxy != true, clearFooter: false);
+                            nativeGimmick.DrawStage(session, t, GimmickStages.FixedJudgment, drawNotes);
+                            canvas.Begin(field, RenderWidth, RenderHeight, 320, 180, new(0, 0, 0, 0));
+                        }
+                    }
+                    break;
+                case PlayfieldLayerBands.Layer.HoldOverlay:
+                    if (session.Chart.ObjectName == "obj_custom_gimmick") customGimmicks.DrawDfFlashes(session, t);
+                    nativeGimmick.DrawStage(session, t, GimmickStages.BeforeHoldOverlay, drawNotes);
+                    if (drawNotes && NativeSequenceEmitter.DrawDefaultHoldOverlay(session.NativeGimmick.Data,false))
+                    {
+                        // 原始轨道与灰色判定背景延伸到 y=180；只有音符裁到 y=165。
+                        // 固定 HUD 自行覆盖底栏，uialpha=0 时仍应能看见完整灰色区域。
+                        canvas.Quad(nativeSequence.HoldOverlay(session, t) ?? holdOverlay, new(0, 0, 320, 180), Color.White.Alpha(M("holdoverlayalpha")));
+                    }
+                    break;
+                case PlayfieldLayerBands.Layer.BeforeNotes:
+                    nativeGimmick.DrawStage(session, t, GimmickStages.BeforeNotes, drawNotes);
+                    if (drawNotes) nativeGimmick.DrawOperationConsoleHoldOverlay(session, t);
+                    break;
+                case PlayfieldLayerBands.Layer.Subtitles:
+                    // Custom 的旧式/具名字幕实例都位于 depth -10：判定覆盖层之后、音符和 cover (-400) 之前。
+                    // 放入 application surface，稍后与遮罩一起参与 Custom proxy 采样；不受 drawNotes 开关影响。
+                    if (session.Chart.ObjectName == "obj_custom_gimmick")
+                    {
+                        sceneFont.Draw(canvas, session, t);
+                    }
+                    break;
+                case PlayfieldLayerBands.Layer.Checker:
+                    checker.Draw(session, t, 2, field, RenderWidth, RenderHeight);
+                    break;
+                case PlayfieldLayerBands.Layer.Notes:
+                    if(drawNotes) DrawNoteGeometry();
+                    break;
+                case PlayfieldLayerBands.Layer.Covers:
+                    nativeGimmick.DrawOperationConsoleStoryBackground(session, t);
+                    customGimmicks.DrawCovers(session, t);
+                    break;
             }
-            else
-            {
-                CompositeField(session, t, session.HasProxyEvents && session.NativeGimmick.Data?.DisableProxy != true, clearFooter: false);
-                nativeGimmick.DrawStage(session, t, GimmickStages.FixedJudgment, drawNotes);
-                canvas.Begin(field, RenderWidth, RenderHeight, 320, 180, new(0, 0, 0, 0));
-            }
         }
-        DrawImages(session, t, KenomaGMK.Graphics.Scene.PlayfieldLayerBands.AfterRailsMaxPriority, KenomaGMK.Graphics.Scene.PlayfieldLayerBands.BeforeHoldOverlayMaxPriority, field);
-        if (session.Chart.ObjectName == "obj_custom_gimmick") customGimmicks.DrawDfFlashes(session, t);
-        nativeGimmick.DrawStage(session, t, GimmickStages.BeforeHoldOverlay, drawNotes);
-        if (drawNotes && session.NativeGimmick.Data?.ReplaceJudgmentOverlay != true && session.NativeGimmick.Data?.Console == null)
-        {
-            // 原始轨道与灰色判定背景延伸到 y=180；只有音符裁到 y=165。
-            // 固定 HUD 自行覆盖底栏，uialpha=0 时仍应能看见完整灰色区域。
-            canvas.Quad(nativeSequence.HoldOverlay(session, t) ?? holdOverlay, new(0, 0, 320, 180), Color.White.Alpha(M("holdoverlayalpha")));
-        }
-        nativeGimmick.DrawStage(session, t, GimmickStages.BeforeNotes, drawNotes);
-        if (drawNotes) nativeGimmick.DrawOperationConsoleHoldOverlay(session, t);
-        DrawImages(session, t, KenomaGMK.Graphics.Scene.PlayfieldLayerBands.BeforeHoldOverlayMaxPriority, KenomaGMK.Graphics.Scene.PlayfieldLayerBands.BeforeSubtitlesMaxPriority, field);
-        // Custom 的旧式/具名字幕实例都位于 depth -10：判定覆盖层之后、音符和 cover (-400) 之前。
-        // 放入 application surface，稍后与遮罩一起参与 Custom proxy 采样；不受 drawNotes 开关影响。
-        if (session.Chart.ObjectName == "obj_custom_gimmick")
-        {
-            sceneFont.Draw(canvas, session, t);
-        }
-        DrawImages(session, t, KenomaGMK.Graphics.Scene.PlayfieldLayerBands.BeforeSubtitlesMaxPriority, KenomaGMK.Graphics.Scene.PlayfieldLayerBands.BeforeCheckerMaxPriority, field);
-        checker.Draw(session, t, 2, field, RenderWidth, RenderHeight);
-        DrawImages(session, t, KenomaGMK.Graphics.Scene.PlayfieldLayerBands.BeforeCheckerMaxPriority, KenomaGMK.Graphics.Scene.PlayfieldLayerBands.BeforeNotesMaxPriority, field);
-        if (drawNotes)
+
+        void DrawNoteGeometry()
         {
             canvas.Clip(new(0, 0, 320, TrackBottom));
             if (M("driven") != 0)
@@ -278,10 +305,5 @@ public sealed partial class SceneRenderer
             DrawJudgmentEffects(session, t);
             canvas.Clip(null);
         }
-        DrawImages(session, t, KenomaGMK.Graphics.Scene.PlayfieldLayerBands.BeforeNotesMaxPriority, KenomaGMK.Graphics.Scene.PlayfieldLayerBands.BeforeCoversMaxPriority, field);
-        nativeGimmick.DrawOperationConsoleStoryBackground(session, t);
-        customGimmicks.DrawCovers(session, t);
-        DrawImages(session, t, KenomaGMK.Graphics.Scene.PlayfieldLayerBands.BeforeCoversMaxPriority, KenomaGMK.Graphics.Scene.PlayfieldLayerBands.BeforeHudMaxPriority, field);
-        canvas.Flush();
     }
 }
