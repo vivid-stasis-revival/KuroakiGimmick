@@ -49,13 +49,16 @@ public sealed partial class NativeGimmickRenderer
         if (behaviorSprites.Count == 0) return;
         Prepare(session);
         foreach (var cmd in behaviorSprites)
-        {
-            if (Image(cmd.Sprite, cmd.Frame) is not { } texture) continue;
-            if (current!.Sprites.TryGetValue(cmd.Sprite, out var spec))
-                canvas.SceneSprite(cmd, texture, new(spec.Width, spec.Height), new(spec.OriginX, spec.OriginY));
-            else if (cmd.StretchToScreen)
-                canvas.SceneSprite(cmd, texture, new(texture.Width, texture.Height), default);
-        }
+            DrawBehaviorSprite(cmd);
+    }
+
+    void DrawBehaviorSprite(NativeSpriteCommand cmd)
+    {
+        if (Image(cmd.Sprite, cmd.Frame) is not { } texture) return;
+        if (current!.Sprites.TryGetValue(cmd.Sprite, out var spec))
+            canvas.SceneSprite(cmd, texture, new(spec.Width, spec.Height), new(spec.OriginX, spec.OriginY));
+        else if (cmd.StretchToScreen)
+            canvas.SceneSprite(cmd, texture, new(texture.Width, texture.Height), default);
     }
 
     void DrawTargetTrack(Session session, double time, GameUiRenderer ui)

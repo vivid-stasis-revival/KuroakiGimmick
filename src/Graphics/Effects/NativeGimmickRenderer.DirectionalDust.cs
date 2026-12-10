@@ -29,20 +29,14 @@ public sealed partial class NativeGimmickRenderer
     {
         Prepare(session);
         var data = Late(session);
-        if (data == null || !current!.Sprites.TryGetValue("pt_diamonddust", out var spec)) return;
-        int tick = Math.Max(0, (int)Math.Floor(time * 60 + 1e-8));
-        // 较慢的尘埃可能仍存活，需要遍历截至当前的出生记录，每会话上限 25000。
+        if (data == null) return;
+        behaviorSprites.Clear();
+        KenomaGMK.Runtime.Behaviors.NativeOfflineBehaviorEmitter.EmitMaskedStarFieldLateDust(data, time, behaviorSprites);
+        if (behaviorSprites.Count == 0) return;
         canvas.Begin(scene, scene.Texture.Width, scene.Texture.Height, 320, 180);
         canvas.Blend(BlendFactor.InverseDestinationColor, BlendFactor.InverseSourceColor);
-        foreach (var dust in data.Diamonds)
-        {
-            if (dust.Birth > tick) break;
-            if (dust.Death <= tick) continue;
-            if (Image("pt_diamonddust", dust.Frame) is not { } frame) break;
-            var position = data.PositionAt(dust, tick);
-            canvas.Quad(frame, new(position.X - spec.OriginX, position.Y - spec.OriginY, spec.Width, spec.Height), Color.White);
-        }
-        canvas.Blend(BlendFactor.SourceAlpha, BlendFactor.InverseSourceAlpha);
+        try { DrawBehaviorSprites(session); }
+        finally { canvas.Blend(BlendFactor.SourceAlpha, BlendFactor.InverseSourceAlpha); }
         canvas.Flush();
     }
 

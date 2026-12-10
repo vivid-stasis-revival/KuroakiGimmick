@@ -1,6 +1,7 @@
 // 重建 obj_starcrashers_mask.Draw_0 与 behindmask_instances 的动态部分，依赖 Starcrashers_KG_RuntimePatch 的通用遮罩与房间层支持。此处只画存活的 o_sc_* 实例，静态 MaskLayers 由房间层绘制。
 
-using System;
+using KenomaGMK.Graphics.Scene;
+using KenomaGMK.Runtime.Behaviors;
 using KuroakiGimmick.Core;
 
 namespace KuroakiGimmick.Graphics;
@@ -77,87 +78,33 @@ public sealed partial class NativeGimmickRenderer
         canvas.Flush();
     }
 
-    /// <summary>DrawMask 在静态白色遮罩精灵之后、bm_dest_color/bm_zero 合成之前调用。烟花与碎片按原版混合因子反转已绘制的遮罩。</summary>
+    readonly List<NativeLineCommand> maskLines = [];
+    readonly List<SceneStageCommand> orderedMask = [];
+    static readonly IReadOnlyDictionary<string, double> noMaskGlobals = new Dictionary<string, double>();
+
+    /// <summary>两个阶段写入同一 mask；普通星与斩线完成后才反色绘制火箭、碎片。</summary>
     private void DrawMaskedStarFieldMaskObjects(Session session, double time)
     {
-        time = Math.Floor(Math.Max(0, time) * 60 + 1e-8) / 60.0;
-        var data = Starcrashers(session);
-        if (data == null) return;
-        int nowTick = Math.Max(0, (int)Math.Floor(time * 60 + 1e-8));
-        if (current!.Sprites.TryGetValue("sp_sc_firework_star", out var starSpec))
+        if (Starcrashers(session) is not { } state) return;
+        behaviorSprites.Clear();
+        maskLines.Clear();
+        NativeOfflineBehaviorEmitter.EmitMaskedStarFieldMaskObjects(state, time, behaviorSprites, maskLines);
+        var frame = new SceneFrame(time * 1000, session.Timeline.Bpm.Beat(time), false, false, [],
+            noMaskGlobals, behaviorSprites, []) { Lines = maskLines };
+        void Draw(string stage)
         {
-            int firstStar = MaskedStarFieldState.FirstBornAtOrAfter(data.Stars, nowTick - 240, static s => s.Birth);
-            for (int i = firstStar; i < data.Stars.Count; i++)
+            frame.CollectStageCommands(stage, orderedMask);
+            foreach (var cmd in orderedMask)
             {
-                var star = data.Stars[i];
-                if (star.Birth > nowTick) break;
-                double age = time - star.Birth / 60.0;
-                if (age < 0 || time * 60 >= star.Death || MaskedStarFieldState.StarAlpha(star, time) <= 0) continue;
-                var texture = Image("sp_sc_firework_star");
-                if (texture == null) break;
-                double move = star.Intro ? 0 : data.StarDisplacement(star, time);
-                double x = star.X, y = star.Y + move;
-                double angle = star.InitialAngle + move * 4; // spd * mod_multiplier * timediff * 240
-                StarcrashersSprite(session, "sp_sc_firework_star", 0, (float)x, (float)y,
-                    MaskedStarFieldState.StarAlpha(star, time), rotation: (float)angle);
-                if (star.Intro)
-                {
-                    // o_sc_star_intro.Create_0 在 500 毫秒内将 overlayfxscale 从 1.5 线性缩放到 1。
-                    double scale = 1.5 - .5 * Math.Clamp(age / .5, 0, 1);
-                    StarcrashersSprite(session, "sp_sc_firework_star", 0, (float)x, (float)y,
-                        MaskedStarFieldState.StarAlpha(star, time) * .5, rotation: (float)angle, scaleX: (float)scale, scaleY: (float)scale);
-                }
+                if (cmd.Sprite is { } sprite) DrawBehaviorSprite(sprite);
+                else if (cmd.Line is { } line)
+                    canvas.Line(line.Start.X, line.Start.Y, line.End.X, line.End.Y, line.Width, Color.GameMaker(line.ColorBgr).Alpha(line.Alpha));
             }
         }
-        int firstSlash = MaskedStarFieldState.FirstBornAtOrAfter(data.Slashes, nowTick - 60, static s => s.Birth);
-        for (int i = firstSlash; i < data.Slashes.Count; i++)
-        {
-            var slash = data.Slashes[i];
-            if (slash.Birth > nowTick) break;
-            double age = time - slash.Birth / 60.0;
-            if (age < 0 || age >= 1) continue;
-            float w = (float)(12 * Math.Pow(1 - age, 2)); // EaseOutQuad: 12 -> 0
-            if (w > 0) canvas.Line((float)slash.TopX, -10, (float)slash.BottomX, 190, w, Color.White);
-        }
-        // obj_starcrashers_mask.Draw_0 以 bm_inv_dest_color 和 bm_inv_src_color 混合烟花。
+        Draw(GimmickStages.Mask);
         canvas.Blend(BlendFactor.InverseDestinationColor, BlendFactor.InverseSourceColor);
-        if (current!.Sprites.TryGetValue("sp_sc_firework_star", out var fireworkSpec))
-        {
-            int firstFirework = MaskedStarFieldState.FirstBornAtOrAfter(data.Fireworks, nowTick - 22, static f => f.Birth);
-            for (int i = firstFirework; i < data.Fireworks.Count; i++)
-            {
-                var fw = data.Fireworks[i];
-                if (fw.Birth > nowTick) break;
-                double age = time - fw.Birth / 60.0;
-                if (age < 0 || time * 60 >= fw.Burst) continue;
-                double timer = Math.Min(1, age / .34);
-                double quad = timer * (2 - timer);
-                double y = 190 + (fw.EndpointY - 190) * quad;
-                double scale = 2 - quad;
-                if (Image("sp_sc_firework_star") is { } image)
-                    StarcrashersSprite(session, "sp_sc_firework_star", 0, (float)fw.X, (float)y, 1,
-                        rotation: (float)(360 * quad), scaleX: (float)scale, scaleY: (float)scale);
-            }
-        }
-        if (current!.Sprites.TryGetValue("sp_sc_firework_particle", out var fragmentSpec))
-        {
-            int firstFragment = MaskedStarFieldState.FirstBornAtOrAfter(data.Fragments, nowTick - 240, static p => p.Birth);
-            for (int i = firstFragment; i < data.Fragments.Count; i++)
-            {
-                var fragment = data.Fragments[i];
-                if (fragment.Birth > nowTick) break;
-                double age = time - fragment.Birth / 60.0;
-                if (age < 0 || time * 60 >= fragment.Death) continue;
-                double t = age; // 刚生成的碎片首次绘制在烟花爆裂点。
-                double dist = MaskedStarFieldState.FragmentDistance(t, fragment.Speed);
-                double x = fragment.X + Math.Cos(fragment.Direction) * dist;
-                double y = fragment.Y - Math.Sin(fragment.Direction) * dist + MaskedStarFieldState.FragmentGravity(t);
-                if (Image("sp_sc_firework_particle", fragment.Frame) is { } image)
-                    canvas.Quad(image, new((float)(x - fragmentSpec.OriginX), (float)(y - fragmentSpec.OriginY),
-                        fragmentSpec.Width, fragmentSpec.Height), Color.White);
-            }
-        }
-        canvas.Blend(BlendFactor.SourceAlpha, BlendFactor.InverseSourceAlpha);
+        try { Draw(GimmickStages.MaskInvert); }
+        finally { canvas.Blend(BlendFactor.SourceAlpha, BlendFactor.InverseSourceAlpha); }
         canvas.Flush();
     }
 
