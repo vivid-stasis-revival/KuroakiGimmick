@@ -108,11 +108,6 @@ public sealed unsafe partial class GpuDevice : IDisposable
 
     public void MarkShaderStartupComplete() => shaderStartupComplete = true;
 
-    internal void PrewarmPipeline(Shader shader, params (BlendFactor Source, BlendFactor Destination)[] descriptions)
-    {
-        shader.Prewarm(descriptions);
-    }
-
     /// <summary>当前设备实际创建的 Shader、管线及缓存诊断。</summary>
     public KenomaGMK.SDL3.ShaderLibrary ShaderDiagnostics => ShaderCompiler.SharedLibrary;
 

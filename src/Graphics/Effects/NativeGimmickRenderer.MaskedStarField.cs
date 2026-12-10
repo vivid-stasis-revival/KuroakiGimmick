@@ -43,10 +43,8 @@ public sealed partial class NativeGimmickRenderer
             if (starcrashCheckerRevision != checker.Revision)
             {
                 canvas.Begin(starcrashCheckerTarget, 40, 22, 40, 22, new(0, 0, 0, 0));
-                for (int y = 0; y < 22; y++)
-                    for (int x = 0; x < 40; x++)
-                        if (checker.Pixels[x + y * 40])
-                            canvas.Fill(new(x, y, 1, 1), Color.Hex(0xFF0000));
+                foreach (var (x,y) in MaskedStarFieldState.FilledCells(checker.Pixels))
+                    canvas.Fill(new(x,y,1,1),Color.Hex(0xFF0000));
                 canvas.Flush();
                 starcrashCheckerRevision = checker.Revision;
             }
