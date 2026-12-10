@@ -46,7 +46,6 @@ public sealed partial class NativeGimmickRenderer : IDisposable
         ownsAttachments=shared==null;
         attachments=shared??new((slot,w,h)=>new(canvas.Gpu,w,h,linear:KenomaGMK.Graphics.Scene.RenderPipeline.LinearSampling(slot)),t=>t.Dispose(),_=>canvas.Flush());
         roomLayerComposite = new(canvas.Gpu, Canvas.VertexSource, RoomLayerCompositeFragment);
-        starcrashNoteMix = new(canvas.Gpu, Canvas.VertexSource, StarcrashMixFragment);
     }
 
     /// <summary>先 Flush 再缩放两块离屏目标，避免仍在队列中的批次引用旧尺寸纹理。</summary>
@@ -317,7 +316,6 @@ public sealed partial class NativeGimmickRenderer : IDisposable
         if(ownsAttachments)attachments.Dispose();
         DisposeMaskedStarFieldState();
         DisposeDesktopTargets();
-        starcrashNoteMix.Dispose();
         roomLayerComposite.Dispose();
     }
 }

@@ -1,106 +1,105 @@
+using KenomaGMK.Graphics.Notes;
 using KuroakiGimmick.Core;
+using StbImageSharp;
 
 namespace KuroakiGimmick.Graphics;
 
 public sealed partial class NoteSkin
 {
-    internal const string GreenleftStraightSource = """
-        #version 330 core
-        in vec2 v_vTexcoord; in vec4 v_vColour;
-        uniform sampler2D gm_BaseTexture;
-        out vec4 fragColor;
-        void main() { vec4 c=texture(gm_BaseTexture,v_vTexcoord); fragColor=c.a>0.0?vec4(c.rgb/c.a,c.a):vec4(0.0); }
-        """;
-    readonly Dictionary<string, SkinFrame> greenleftSources = [];
+    readonly Dictionary<string,SkinPixels> greenleftSources=[];
+    readonly SkinFrame?[] greenleftFrames=new SkinFrame?[4];
+    readonly byte[] greenleftPixels=new byte[PartialSkinMix.AtlasWidth*PartialSkinMix.AtlasHeight*4];
     GimmickDefinition? greenleftDefinition;
-    SkinFrame GreenleftSource(string name)
+    Session? greenleftOwner;
+    Texture? greenleftTexture;
+    bool greenleftActive, greenleftDirect;
+    double greenleftAmount=-1;
+
+    SkinPixels? LoadBlendFrame(Session session,string name)
     {
-        if (greenleftSources.TryGetValue(name, out var cached)) return cached;
-        string root = Path.Combine(Paths.Assets, "Gimmicks", "obj_starcrashers_gimmick");
-        greenleftDefinition ??= GimmickDefinitionReader.Read(File.ReadAllText(Path.Combine(root, "manifest.json")));
-        if (!greenleftDefinition.Sprites.TryGetValue(name, out var spec) || spec.Frames.Count == 0)
-            throw new InvalidDataException("CGMK greenleft sprite is missing: " + name);
-        string file = ResourcePaths.ContainedFile(root, spec.Frames[0]);
-        HostAssets.ImageBudget().Check(file);
-        var texture = Texture.Load(canvas.Gpu, file);
-        if (texture.Width != spec.Width || texture.Height != spec.Height)
+        GimmickSprite? spec;
+        string file;
+        if (session.Timeline.IsCustomGimmick)
         {
-            texture.Dispose();
-            throw new InvalidDataException("CGMK greenleft sprite dimensions differ from manifest: " + name);
+            string root=Path.Combine(Paths.Assets,"Gimmicks","obj_starcrashers_gimmick");
+            greenleftDefinition??=GimmickDefinitionReader.Read(File.ReadAllText(Path.Combine(root,"manifest.json")));
+            if(!greenleftDefinition.Sprites.TryGetValue(name,out spec)||spec.Frames.Count==0)
+                throw new InvalidDataException("Missing CGMK partial skin sprite: "+name);
+            file=ResourcePaths.ContainedFile(root,spec.Frames[0]);
         }
-        var frame = new NoteSkinFrame
+        else
         {
-            Key = name,
-            File = file,
-            Width = spec.Width,
-            Height = spec.Height,
-            LocalX = -spec.OriginX,
-            LocalY = -spec.OriginY
-        };
-        return greenleftSources[name] = new(frame, texture, new(0, 0, 1, 1));
+            if (!session.NativeGimmick.Sprites.TryGetValue(name,out spec)||spec.Frames.Count==0) return null;
+            file=spec.Frames[0];
+        }
+        if(greenleftSources.TryGetValue(file,out var cached))return cached;
+        HostAssets.ImageBudget().Check(file);
+        using var stream=File.OpenRead(file);
+        var image=ImageResult.FromStream(stream,ColorComponents.RedGreenBlueAlpha);
+        if(image.Width!=spec.Width||image.Height!=spec.Height)throw new InvalidDataException("Partial skin dimensions differ from manifest: "+name);
+        return greenleftSources[file]=new(spec.Width,spec.Height,spec.OriginX,spec.OriginY,0,0,spec.Width,spec.Height,
+            image.Width,image.Height,image.Data);
     }
+
     void DisposeGreenleftSources()
     {
-        ClearGreenleft();
-        foreach (var frame in greenleftSources.Values) frame.Texture.Dispose();
-        greenleftSources.Clear();
-        greenleftDefinition = null;
-    }
-    readonly SkinFrame?[] greenleftFrames = new SkinFrame?[4];
-    readonly List<Target> greenleftTargets = [];
-    Shader greenleftStraight;
-    bool greenleftActive;
-    double greenleftAmount = -1;
-    void ClearGreenleft()
-    {
         canvas.Flush();
-        foreach (var target in greenleftTargets) target.Dispose();
-        greenleftTargets.Clear();
+        greenleftTexture?.Dispose();
+        greenleftTexture=null;
         Array.Clear(greenleftFrames);
-        greenleftActive = false;
-        greenleftAmount = -1;
+        greenleftSources.Clear();
+        greenleftOwner=null;
+        greenleftDefinition=null;
+        greenleftActive=false;
     }
-    // 在场景或玩法 pass 之前烘焙。原版以普通帧作底、Allison 居中，仅在 round(alpha×255) 变化时重建。
-    /// <summary>根据会话及当前时间准备 Greenleft 混合皮肤。</summary>
-    /// <param name="session">提供谱面、时间轴及已加载资源的会话。</param>
-    /// <param name="time">采样时刻，单位为秒。</param>
-    /// <exception cref="InvalidDataException">缺少 CGMK Greenleft 皮肤的必要帧。</exception>
-    public void PrepareGreenleft(Session session, double time)
+
+    public void PrepareGreenleft(Session session,double time)
     {
-        var state = session.Timeline.IsCustomGimmick ? PartialSkinBlendState.At(session.Timeline, time) : default;
-        if (!state.Active)
+        if(!ReferenceEquals(greenleftOwner,session))
         {
-            if (greenleftActive) ClearGreenleft();
-            return;
+            DisposeGreenleftSources();
+            greenleftOwner=session;
         }
-        if (greenleftActive && greenleftAmount == state.Alpha) return;
-        ClearGreenleft();
-        string[] kinds = ["chip", "hold", "bumper", "bumper_timing"];
-        var normal = kinds.Select(k => GreenleftSource("sp_note_" + k + "_normal")).ToArray();
-        var overlay = kinds.Select(k => GreenleftSource("sp_note_" + k + "_allison")).ToArray();
-        for (int i = 0; i < 4; i++)
+        bool custom=session.Timeline.IsCustomGimmick;
+        var state=custom||session.NativeGimmick.HasBehavior("masked-starfield")?PartialSkinBlendState.At(session.Timeline,time):default;
+        if(!state.Active){greenleftActive=false;return;}
+        if(greenleftActive&&greenleftAmount==state.Alpha&&greenleftDirect==state.Direct)return;
+        Array.Clear(greenleftPixels);
+        Array.Clear(greenleftFrames);
+        int y=0, index=0;
+        var layout=new (SkinPixels? Basis,int Y)[4];
+        foreach(string part in PartialSkinMix.Bands)
         {
-            if (normal[i] is not { } n || overlay[i] is not { } a)
-                throw new InvalidDataException("CGMK greenleft skin frame is missing.");
-            if (state.Direct)
+            var overlay=LoadBlendFrame(session,"sp_note_"+part+"_allison");
+            var normal=state.Direct?overlay:LoadBlendFrame(session,"sp_note_"+part+"_normal");
+            if(overlay!=null&&normal!=null)
             {
-                greenleftFrames[i] = a;
-                continue;
+                var basis=custom&&!state.Direct?normal:overlay;
+                PartialSkinMix.WriteBand(greenleftPixels.AsSpan(y*PartialSkinMix.AtlasWidth*4),PartialSkinMix.AtlasWidth,
+                    normal,overlay,state.Alpha,custom,state.Direct);
+                layout[index]=(basis,y);
+                y+=basis.Height;
             }
-            int width = (int)n.Frame.Width, height = (int)n.Frame.Height;
-            using var bake = new Target(canvas.Gpu, width, height);
-            canvas.Begin(bake, width, height, width, height, new(0, 0, 0, 0));
-            canvas.Quad(n.Texture, new(0, 0, width, height), Color.White, n.Uv);
-            canvas.Quad(a.Texture, new((width - a.Frame.Width) / 2, (height - a.Frame.Height) / 2, a.Frame.Width, a.Frame.Height),
-                Color.White.Alpha(state.Alpha), a.Uv);
-            var result = new Target(canvas.Gpu, width, height);
-            greenleftTargets.Add(result);
-            canvas.Pass(result, bake.Texture, greenleftStraight, preserveAlpha: true);
-            // LIFETIME: 让临时纹理覆盖所有已提交命令对它的使用期。
-            canvas.Gpu.Submit();
-            greenleftFrames[i] = new(n.Frame, result.Texture, new(0, 0, 1, 1));
+            index++;
         }
-        greenleftAmount = state.Alpha;
-        greenleftActive = true;
+        canvas.Flush();
+        if(greenleftTexture==null)
+            greenleftTexture=new(canvas.Gpu,PartialSkinMix.AtlasWidth,PartialSkinMix.AtlasHeight,greenleftPixels);
+        else
+        {
+            // Upload uses its own command buffer; queued draws must see the previous version.
+            canvas.Gpu.Submit();
+            canvas.Gpu.Upload(greenleftTexture,greenleftPixels);
+        }
+        for(int i=0;i<layout.Length;i++)if(layout[i].Basis is {} band)
+        {
+            var f=new NoteSkinFrame{Key=PartialSkinMix.Bands[i],File="$partial",Width=band.Width,Height=band.Height,
+                LocalX=-band.OriginX,LocalY=-band.OriginY};
+            greenleftFrames[i]=new(f,greenleftTexture,new(0,(float)layout[i].Y/PartialSkinMix.AtlasHeight,
+                (float)band.Width/PartialSkinMix.AtlasWidth,(float)band.Height/PartialSkinMix.AtlasHeight));
+        }
+        greenleftActive=true;greenleftAmount=state.Alpha;greenleftDirect=state.Direct;
     }
+
+    internal bool OverridesNativeTimingBumper(int lane) => greenleftActive && lane==0;
 }

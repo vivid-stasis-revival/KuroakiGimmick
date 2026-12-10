@@ -38,8 +38,6 @@ public sealed partial class NoteSkin : IDisposable
     public NoteSkin(Canvas canvas)
     {
         this.canvas = canvas;
-        greenleftStraight = new(canvas.Gpu, Canvas.VertexSource, GreenleftStraightSource);
-        greenleftStraight.Prewarm(GpuDevice.Rgba8, (BlendFactor.One, BlendFactor.Zero));
         Reload();
     }
 
@@ -275,7 +273,6 @@ public sealed partial class NoteSkin : IDisposable
     public void Dispose()
     {
         DisposeGreenleftSources();
-        greenleftStraight?.Dispose();
         foreach (var texture in textures.Values.Distinct())
         {
             texture.Dispose();

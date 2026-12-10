@@ -183,13 +183,12 @@ public sealed partial class SceneRenderer
                 float x = (float)(NoteSkin.LaneX(n.Type, n.Lane) + motionX);
                 if (n.Type == 2)
                 {
-                    if (!nativeGimmick.DrawMaskedStarFieldNativeHold(session, t, n.Lane, x, (float)y, (float)endY, laneAlpha, n.Time <= visualTime))
-                        noteSkin.Hold(n.Lane, x, (float)y, (float)endY, laneAlpha, n.Time <= visualTime, noteSkinIndex);
+                    noteSkin.Hold(n.Lane, x, (float)y, (float)endY, laneAlpha, n.Time <= visualTime, noteSkinIndex);
                 }
                 else
                 {
-                    if (!nativeGimmick.DrawMaskedStarFieldNativeNote(session, t, n.Type, n.Lane, x, (float)y, laneAlpha, (float)noteRotation) &&
-                        !(NativeNoteSkinState.At(session.NativeGimmick.Data, t, name => M(name))?.HideTimingBumpers == true && n.Type == 8))
+                    if (!(n.Type == 8 && !noteSkin.OverridesNativeTimingBumper(n.Lane) &&
+                        NativeNoteSkinState.At(session.NativeGimmick.Data, t, name => M(name))?.HideTimingBumpers == true))
                         noteSkin.Note(n.Type, n.Lane, x, (float)y, laneAlpha, (float)noteRotation, noteSkinIndex);
                 }
             }
