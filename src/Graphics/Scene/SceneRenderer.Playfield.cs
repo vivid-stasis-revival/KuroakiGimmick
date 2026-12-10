@@ -131,6 +131,14 @@ public sealed partial class SceneRenderer
                 case PlayfieldLayerBands.Layer.Notes:
                     if(drawNotes) DrawNoteGeometry();
                     break;
+                case PlayfieldLayerBands.Layer.HitFeedback:
+                    if (drawNotes)
+                    {
+                        canvas.Clip(new(0, 0, 320, TrackBottom));
+                        try { DrawJudgmentEffects(session, t); }
+                        finally { canvas.Clip(null); }
+                    }
+                    break;
                 case PlayfieldLayerBands.Layer.Covers:
                     nativeGimmick.DrawOperationConsoleStoryBackground(session, t);
                     customGimmicks.DrawCovers(session, t);
@@ -301,8 +309,6 @@ public sealed partial class SceneRenderer
                 validLanes = true;
             }
             PerformanceStats.Add(PerformanceStats.Counter.VisibleNotes, visibleCount);
-            // 命中特效在原版是深度 -375 的独立实例，压在音符（-350）之上，共用同一块轨道裁剪。
-            DrawJudgmentEffects(session, t);
             canvas.Clip(null);
         }
     }
