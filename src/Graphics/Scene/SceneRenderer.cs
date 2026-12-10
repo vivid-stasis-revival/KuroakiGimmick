@@ -256,66 +256,82 @@ public sealed partial class SceneRenderer : IDisposable
             compositeSource:definition?.CompositeSource,
             inspectApplication:inspectionProxy!=null,
             finalGui:compositeActive && definition?.CompositeAfterGui==true);
-        Texture current=scene.Texture;
-        Span<FramePipeline.FrameStep> storage=stackalloc FramePipeline.FrameStep[FramePipeline.MaxFrameSteps];
-        foreach(var step in FramePipeline.CompileFrame(frame,storage))
+        FramePipeline.ExecuteFrame(frame, scene.Texture, new FramePipeline.FrameOperations<Texture>
         {
-            Texture input=step.Input switch
+            Geometry = DrawLayer,
+            Capture = (input, slot) =>
             {
-                FramePipeline.FrameImage.ProxySnapshot=>attachments[FramePipeline.Attachment.UnfilteredProxySource].Texture,
-                FramePipeline.FrameImage.ApplicationSnapshot=>attachments[FramePipeline.Attachment.CompositeApplication].Texture,
-                _=>current
-            };
-            switch(step.Pass)
+                var snapshot = attachments[slot];
+                canvas.Pass(snapshot, input, canvas.Basic);
+                return snapshot.Texture;
+            },
+            WritableWorld = ResolveOutput,
+            Present = ResolveOutput,
+            RoomFilters = input => customEffects.RenderRoom(input, session, time, roomPlan),
+            Quantize = (input, grid) =>
+            {
+                var target = grid == FramePipeline.WriteGrid.InputScratch ? customEffects.Intermediate(input) : output;
+                customEffects.Quantize(target, input, session, time, roomPlan);
+                return target.Texture;
+            },
+            ObjectShader = (input, grid) =>
+            {
+                var target = grid == FramePipeline.WriteGrid.OutputScratch ? customEffects.Intermediate(output.Texture) : output;
+                if (nativePost) nativeGimmick.RenderPost(target, input, session, time);
+                else customEffects.RunMain(target, input, session, time);
+                return target.Texture;
+            },
+            Proxy = (input, late) =>
+            {
+                if (!late) { DrawEarlyProxy(); return input; }
+                canvas.Pass(field, input, canvas.Basic);
+                var proxy = BeginNativeProxySurface(session, time);
+                CompositeField(session, time, true, definition!.ClearProxyFooter, proxy);
+                ApplyNativeFeedback(session, time);
+                return proxy.Texture;
+            },
+            Composite = (world, source, kind, _) =>
+            {
+                ResolveOutput(world);
+                RenderNativeComposite(session, time, output, kind == FramePipeline.FrameImage.Current ? output.Texture : source, kind);
+                return output.Texture;
+            }
+        });
+
+        Texture ResolveOutput(Texture input)
+        {
+            if (input != output.Texture) canvas.Pass(output, input, canvas.Basic);
+            return output.Texture;
+        }
+
+        bool DrawLayer(FramePipeline.FramePass pass, Texture input)
+        {
+            switch (pass)
             {
                 case FramePipeline.FramePass.Background:
                     DrawWorldBackground();
-                    if(maskProbe=="before-mask"){canvas.Pass(output,scene.Texture,canvas.Basic);return;}
+                    if (maskProbe == "before-mask") { canvas.Pass(output, scene.Texture, canvas.Basic); return false; }
                     break;
                 case FramePipeline.FramePass.Mask:
-                    nativeGimmick.DrawMask(scene,session,time);
-                    if(maskProbe is "mask" or "after-mask")
-                    {canvas.Pass(output,maskProbe=="mask"?nativeGimmick.StarcrashersMaskProbeTexture:scene.Texture,canvas.Basic);return;}
+                    nativeGimmick.DrawMask(scene, session, time);
+                    if (maskProbe is "mask" or "after-mask")
+                    {
+                        canvas.Pass(output, maskProbe == "mask" ? nativeGimmick.StarcrashersMaskProbeTexture : scene.Texture, canvas.Basic);
+                        return false;
+                    }
                     break;
-                case FramePipeline.FramePass.WorldGeometry: DrawWorldGeometry();break;
-                case FramePipeline.FramePass.EarlyProxy: DrawEarlyProxy();break;
-                case FramePipeline.FramePass.WorldForeground: DrawWorldForeground();break;
-                case FramePipeline.FramePass.RoomFilters: current=customEffects.RenderRoom(input,session,time,roomPlan);break;
-                case FramePipeline.FramePass.Quantize:
-                    var quantized=step.Grid==FramePipeline.WriteGrid.InputScratch?customEffects.Intermediate(input):output;
-                    customEffects.Quantize(quantized,input,session,time,roomPlan);current=quantized.Texture;break;
-                case FramePipeline.FramePass.SaveProxySource:canvas.Pass(attachments[FramePipeline.Attachment.UnfilteredProxySource],input,canvas.Basic);break;
-                case FramePipeline.FramePass.ObjectShader:
-                    var target=step.Grid==FramePipeline.WriteGrid.OutputScratch?customEffects.Intermediate(output.Texture):output;
-                    if(nativePost)nativeGimmick.RenderPost(target,input,session,time);
-                    else customEffects.RunMain(target,input,session,time);
-                    current=target.Texture;break;
+                case FramePipeline.FramePass.WorldGeometry: DrawWorldGeometry(); break;
+                case FramePipeline.FramePass.WorldForeground: DrawWorldForeground(); break;
                 case FramePipeline.FramePass.AfterEffects:
-                    ResolveOutput();canvas.Begin(output,output.Texture.Width,output.Texture.Height,320,180);
-                    nativeGimmick.DrawStage(session,time,GimmickStages.AfterEffects,notes);canvas.Flush();break;
-                case FramePipeline.FramePass.SaveApplication:canvas.Pass(attachments[FramePipeline.Attachment.CompositeApplication],input,canvas.Basic);break;
-                case FramePipeline.FramePass.LateProxy:
-                    canvas.Pass(field,input,canvas.Basic);
-                    var proxy=BeginNativeProxySurface(session,time);
-                    CompositeField(session,time,true,definition!.ClearProxyFooter,proxy);
-                    ApplyNativeFeedback(session,time);current=proxy.Texture;break;
-                case FramePipeline.FramePass.WorldComposite:
-                case FramePipeline.FramePass.GuiComposite:
-                    ResolveOutput();
-                    RenderNativeComposite(session,time,output,step.Input==FramePipeline.FrameImage.Current?output.Texture:input,step.Input);
-                    break;
-                case FramePipeline.FramePass.PresentWorld:ResolveOutput();break;
-                case FramePipeline.FramePass.Gui:DrawGuiContent();break;
+                    canvas.Begin(output, output.Texture.Width, output.Texture.Height, 320, 180);
+                    nativeGimmick.DrawStage(session, time, GimmickStages.AfterEffects, notes); canvas.Flush(); break;
+                case FramePipeline.FramePass.Gui: DrawGuiContent(); break;
                 case FramePipeline.FramePass.FinalGui:
-                    canvas.Begin(output,output.Texture.Width,output.Texture.Height,320,180);
-                    DrawFeedbackHud();canvas.Flush();break;
-                default:throw new InvalidOperationException("Unexpected frame pass: "+step.Pass);
+                    canvas.Begin(output, output.Texture.Width, output.Texture.Height, 320, 180);
+                    DrawFeedbackHud(); canvas.Flush(); break;
+                default: throw new InvalidOperationException("Unexpected KG geometry pass: " + pass);
             }
-        }
-        void ResolveOutput()
-        {
-            if(current!=output.Texture)canvas.Pass(output,current,canvas.Basic);
-            current=output.Texture;
+            return true;
         }
         void DrawFeedbackHud()
         {
