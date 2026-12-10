@@ -1,7 +1,7 @@
 using Slot = KenomaGMK.Graphics.Scene.RenderPipeline.Attachment;
 // 根据会话的已验证对象配置提交分阶段绘制并管理其 GPU 缓存。
 
-using System.Numerics;
+
 using KuroakiGimmick.Core;
 
 namespace KuroakiGimmick.Graphics;
@@ -265,66 +265,17 @@ public sealed partial class NativeGimmickRenderer : IDisposable
     }
     private void Draw(Session session, GimmickDrawing drawing, double age, double time, int eventIndex)
     {
-        if (current == null || !current.Sprites.TryGetValue(drawing.Sprite, out var sprite))
-        {
-            return;
-        }
-        // 先对帧号取模再转 int，长时间预览时才不会溢出。
-        double frameValue = drawing.FrameMod == null
-            ? drawing.Frame + Math.Floor(Math.Max(0, age) * drawing.FramesPerSecond)
-            : session.Timeline.Get(drawing.FrameMod, time);
-        if (drawing.Bindings.TryGetValue("frame", out var frameBinding)) frameValue = frameBinding.Value(session.Timeline, time);
-        if (current.Behavior("reset-animation") is { } animation && drawing.Sprite == animation.Text("sprite", ""))
-        {
-            double start = 0, reset = session.Timeline.Bpm.Time(animation.Number("resetBeat", 0));
-            if (time > reset) start = (Math.Floor(reset * 60 + 1e-8) + 1) / 60.0;
-            frameValue = Math.Clamp(Math.Floor((Math.Max(0, time - start) + 1.0 / 60) * animation.Number("fps", 1) - 1e-8), 0, animation.Number("lastFrame", 0));
-        }
-        if (!double.IsFinite(frameValue)) return;
-        int frame = (int)((frameValue % sprite.Frames.Count + sprite.Frames.Count) % sprite.Frames.Count);
-        double V(string property) => drawing.Value(property, age, session.Timeline, time);
-        double x = V("x"), y = V("y");
-        double packedColor = drawing.Bindings.TryGetValue("color", out var colorBinding)
-            ? colorBinding.Value(session.Timeline, time) : drawing.ColorBgr;
-        if (!double.IsFinite(packedColor) || packedColor < 0 || packedColor > 0xFFFFFF) return;
-        if (!GimmickLifecycle.At(drawing.Lifecycle, session.Timeline.Callbacks, time)) return;
-        Color color = Color.GameMaker((uint)packedColor);
-        if (drawing.HsvTint is { } tint)
-        {
-            var hsv = Color.Hsv((float)tint.Hue.Value(session.Timeline, time), (float)tint.Saturation);
-            color = new(hsv.R * (float)tint.Brightness, hsv.G * (float)tint.Brightness, hsv.B * (float)tint.Brightness);
-        }
-        if (drawing.Random is { } random)
-        {
-            uint seed = unchecked((uint)Math.Max(0, eventIndex) * random.SeedMultiplier + random.SeedOffset);
-            double RandomCoordinate(uint value, double maximum) => random.IntegerCoordinates ? Math.Min(maximum,
-                MathF.Floor(Timeline.Hash(value) * (float)(maximum + 1))) : Timeline.Hash(value) * maximum;
-            x += RandomCoordinate(seed, random.Width);
-            y += RandomCoordinate(seed + 1, random.Height);
-            if (random.RandomHue)
-            {
-                color = Color.Hsv(Timeline.Hash(seed + 2), 1);
-            }
-        }
-        double alpha = V("alpha") * (drawing.AlphaMod == null ? 1 : session.Timeline.Get(drawing.AlphaMod, time));
-        double scaleX = V("scaleX"), scaleY = V("scaleY"), angle = V("angle");
-        if (!double.IsFinite(alpha) || alpha <= drawing.MinimumAlpha || !double.IsFinite(x) || !double.IsFinite(y)
-            || !double.IsFinite(scaleX) || !double.IsFinite(scaleY) || !double.IsFinite(angle)
-            || Math.Abs(x) > float.MaxValue || Math.Abs(y) > float.MaxValue
-            || Math.Abs(scaleX) > float.MaxValue || Math.Abs(scaleY) > float.MaxValue)
-        {
-            return;
-        }
-        if (Math.Abs(scaleX) <= drawing.MinimumAbsScale || Math.Abs(scaleY) <= drawing.MinimumAbsScale) return;
-        // 不可见的影片或动画帧不解码，也不上传 GPU。
-        if (Image(drawing.Sprite, frame) is not { } texture)
-        {
-            return;
-        }
-        var transform = Matrix3x2.CreateTranslation(-sprite.OriginX, -sprite.OriginY) * Matrix3x2.CreateScale((float)scaleX,
-            (float)scaleY) * Matrix3x2.CreateRotation((float)(-(angle % 360) * Math.PI / 180)) * Matrix3x2.CreateTranslation((float)x, (float)y);
-        canvas.Polygon(texture, Vector2.Transform(new(0, 0), transform), Vector2.Transform(new(sprite.Width, 0), transform),
-            Vector2.Transform(new(0, sprite.Height), transform), Vector2.Transform(new(sprite.Width, sprite.Height), transform), color.Alpha(alpha));
+        if (current == null || !current.Sprites.TryGetValue(drawing.Sprite, out var sprite)
+            || !GimmickLifecycle.At(drawing.Lifecycle, session.Timeline.Callbacks, time)) return;
+        var timeline = session.Timeline;
+        double Mod(string name) => timeline.Get(name, time);
+        // Offline bindings/tweens resolve before applying the chart's external alpha track.
+        double alpha = timeline.EvaluateDrawing(drawing, "alpha", age, time)
+            * (drawing.AlphaMod == null ? 1 : Mod(drawing.AlphaMod));
+        var cmd = GimmickStageEmitter.EvaluateDrawing(drawing, age, time * 1000, eventIndex, Mod,
+            scalar => timeline.EvaluateScalar(scalar, time), resetAnimation: current.Behavior("reset-animation"),
+            timeAtBeat: timeline.Bpm.Time, frameCount: sprite.Frames.Count, resolvedAlpha: alpha);
+        if (cmd != null) DrawBehaviorSprite(cmd);
     }
 
     /// <summary>释放本会话的全部 GPU 对象并清空失败记录与调度器。调用方负责在此之前 Flush；本方法自身不提交。</summary>
