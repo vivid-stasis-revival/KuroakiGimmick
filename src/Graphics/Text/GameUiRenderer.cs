@@ -1,6 +1,8 @@
 // 依据原版游戏 HUD 的阶段与美术资源绘制计分和剧情元素。
 
 using KuroakiGimmick.Core;
+using KenomaGMK.Graphics.Scene;
+using KenomaGMK.Runtime.Sequence;
 
 namespace KuroakiGimmick.Graphics;
 
@@ -93,6 +95,11 @@ public sealed partial class GameUiRenderer : IDisposable
         Use(session.GameUi);
         if (current?.Data == null) return;
         string font = Font(session);
+        DrawLabel(command, font);
+    }
+
+    void DrawLabel(NativeTextCommand command, string font)
+    {
         float x = command.X - command.Align * .5f * Width(font, command.Text) * command.Scale;
         var color = Color.GameMaker(command.ColorBgr).Alpha(command.Alpha);
         Text(font, command.Text, x, command.Y, color, color, scale: command.Scale);
@@ -510,58 +517,18 @@ public sealed partial class GameUiRenderer : IDisposable
     string Font(Session session) =>
         current!.Data!.Fonts.ContainsKey(session.Project.GameUiFont) ? session.Project.GameUiFont : "fnt_monacovs";
 
-    /// <summary>原版文字框的绘制。两条剧情来源共用，避免谱面内剧情和 sequence 剧情在版式上慢慢分叉。</summary>
+    readonly List<NativeSpriteCommand> storySprites = [];
+    readonly List<NativeTextCommand> storyLabels = [];
+
+    /// <summary>剧情布局由公共序列求值；字宽和实际图集来自当前宿主。</summary>
     void DrawStoryBox(NativeStoryState? state, string font)
     {
         if (state == null) return;
-        float y = (float)state.Y;
-        Sprite("sp_dialogue", 0, 0, y, Color.White);
-        int gradient = state.Speaker switch
-        {
-            "Saturday" => 1,
-            "Allison" => 2,
-            "Kotomi" => 3,
-            "Eri" => 4,
-            "Chiyo" => 5,
-            "Tsuki" => 6,
-            "Dawn" => 7,
-            "Storyteller" => 8,
-            "Kanshi" => 9,
-            "Aoi" => 10,
-            _ => 0
-        };
-        Sprite("sp_dialogue_grads", gradient, 0, y + 9, Color.White);
-        if (state.Speaker.Length > 0)
-        {
-            Sprite("sp_namebox_new", 0, 0, y, Color.White);
-            Text(font, state.Speaker, 43, y + 2, Color.Hex(0), Color.Hex(0), !state.SpeakerLeftAligned);
-            Text(font, state.Speaker, 43, y + 1, Color.White, Color.White, !state.SpeakerLeftAligned);
-        }
-        float textY = state.Lines.Count == 1 ? 162 : 177 - state.Lines.Count * 10;
-        var color = state.Thinking ? Color.Hex(0x00CDFF) : Color.White;
-        int remaining = state.VisibleCharacters;
-        int characterOffset = 0;
-        for (int i = 0; i < state.Lines.Count && remaining > 0; i++)
-        {
-            string line = state.Lines[i];
-            int visible = Math.Min(remaining, line.Length);
-            if (state.JitterCharacters is not { Count: > 0 } && state.RColorCharacters is not { Count: > 0 }) Text(font, line[..visible], 6, textY + i * 10, color, color);
-            else
-            {
-                float x = 6;
-                for (int j = 0; j < visible; j++)
-                {
-                    string character = line[j].ToString();
-                    uint seed = unchecked((uint)(long)Math.Floor(state.EffectTime * 15) * 65537u + (uint)(characterOffset + j));
-                    float dy = state.JitterCharacters?.Contains(characterOffset + j) == true ? Timeline.Hash(seed) - 1 : 0;
-                    var glyphColor = state.RColorCharacters?.Contains(characterOffset + j) == true
-                        ? Color.GameMaker(NativeStoryState.RColorAt(state.EffectTime, characterOffset + j)) : color;
-                    Text(font, character, x, textY + i * 10 + dy, glyphColor, glyphColor);
-                    x += Width(font, character);
-                }
-            }
-            remaining -= visible;
-            characterOffset += line.Length;
-        }
+        storySprites.Clear();
+        storyLabels.Clear();
+        NativeSequenceEmitter.AppendStoryBox(state, text => Width(font, text), storySprites, storyLabels, font);
+        foreach (var cmd in storySprites)
+            Sprite(cmd.Sprite, cmd.Frame, cmd.Position.X, cmd.Position.Y, Color.GameMaker(cmd.ColorBgr).Alpha(cmd.Alpha));
+        foreach (var cmd in storyLabels) DrawLabel(cmd, font);
     }
 }
