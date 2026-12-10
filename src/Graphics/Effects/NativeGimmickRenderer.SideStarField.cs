@@ -1,6 +1,5 @@
 // 绘制侧边星场、背景与结束闪烁。
 
-using System.Numerics;
 using KuroakiGimmick.Core;
 
 namespace KuroakiGimmick.Graphics;
@@ -16,17 +15,13 @@ public sealed partial class NativeGimmickRenderer
     {
         if (!session.NativeGimmick.HasBehavior("side-starfield")) return;
         Prepare(session);
-        double alpha = session.Timeline.Get("sg_bg_alpha", time) * .5;
-        if (Image("sp_stargazers_bg") is { } backgroundImage)
-            canvas.Quad(backgroundImage, new(0, 0, 320, 180), Color.White.Alpha(alpha));
-        if (Image("sp_stargazers_checkers") is { } checks)
-        {
-            double offset = -60 * GimmickRoomLayerTimeline.IntegratedFrames(session.Timeline, "sg_bg_speed", time);
-            double top = GimmickRoomLayerTimeline.Wrap(offset, checks.Height) - checks.Height;
-            for (double y = top; y < 180; y += checks.Height)
-                // Step_1 将图层 ID checkers 而非背景元素 bg_checkers 传入 layer_background_alpha；保留无效查找的表现，不额外加半透明层。
-                canvas.Quad(checks, new(0, (float)y, checks.Width, checks.Height), Color.White);
-        }
+        behaviorSprites.Clear();
+        int order=0;
+        double offset=-60*GimmickRoomLayerTimeline.IntegratedFrames(session.Timeline,"sg_bg_speed",time);
+        int height=current!.Sprites.TryGetValue("sp_stargazers_checkers",out var sprite) ? sprite.Height : 180;
+        NativeBehaviorEmitter.EmitSideBackground(current.Data, session.Timeline.Get("sg_bg_alpha",time), offset,height,
+            behaviorSprites,ref order);
+        DrawBehaviorSprites(session);
         canvas.Flush();
     }
     /// <summary>按生成来源筛选并绘制指定时刻的侧边星体。</summary>
@@ -44,16 +39,11 @@ public sealed partial class NativeGimmickRenderer
             stargazersOwner = session;
             stargazersState = new(session.Timeline, session.Chart, session.Duration);
         }
-        foreach (var star in stargazersState!.At(time, fromSpawner))
-        {
-            if (Image("sp_sg_star", star.Frame) is not { } image || !current!.Sprites.TryGetValue("sp_sg_star", out var sprite)) continue;
-            var matrix = Matrix3x2.CreateTranslation(-sprite.OriginX, -sprite.OriginY)
-                * Matrix3x2.CreateRotation((float)(-star.Angle * Math.PI / 180))
-                * Matrix3x2.CreateTranslation((float)star.X, (float)star.Y);
-            canvas.Polygon(image, Vector2.Transform(Vector2.Zero, matrix), Vector2.Transform(new(sprite.Width, 0), matrix),
-                Vector2.Transform(new(0, sprite.Height), matrix), Vector2.Transform(new(sprite.Width, sprite.Height), matrix),
-                Color.Hsv((float)star.Hue, 128f / 255).Alpha(star.Alpha));
-        }
+        behaviorSprites.Clear();
+        int order=0;
+        NativeBehaviorEmitter.EmitSideStars(stargazersState!.At(time,fromSpawner),session.NativeApplicationProxyEnabled,
+            behaviorSprites,ref order);
+        DrawBehaviorSprites(session);
         canvas.Flush();
     }
     /// <summary>绘制侧边星场结尾触发的闪烁。</summary>

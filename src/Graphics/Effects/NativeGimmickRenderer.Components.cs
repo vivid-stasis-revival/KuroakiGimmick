@@ -140,8 +140,7 @@ public sealed partial class NativeGimmickRenderer
                     DrawLayeredParticlesSlashes(session, time, true);
                     break;
                 case ("crt-console", GimmickComponentStage.BeforePlayfield):
-                    DrawOperationConsoleScene(session, time);
-                    ui.DrawOperationConsoleText(session, time);
+                    DrawOperationConsoleScene(session, time, ui);
                     break;
                 case ("sprite-dialogue", GimmickComponentStage.BeforePost):
                     DrawSpriteDialogueForeground(session, time);

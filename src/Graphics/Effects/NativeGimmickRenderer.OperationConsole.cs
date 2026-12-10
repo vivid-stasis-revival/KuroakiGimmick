@@ -37,63 +37,53 @@ public sealed partial class NativeGimmickRenderer
         return true;
     }
 
-    /// <summary>绘制控制台演出的场景层元素。</summary>
-    /// <param name="session">提供谱面、时间轴及已加载资源的会话。</param>
-    /// <param name="time">采样时刻，单位为秒。</param>
-    public void DrawOperationConsoleScene(Session session, double time)
+    Timeline? consoleOwner;
+    KenomaGMK.Graphics.Scene.NativeEffectEvent[] consoleEvents = [];
+    bool PrepareConsole(Session session)
     {
         Prepare(session);
-        if (current?.Data?.Console is not { } data) return;
-        int bar = (int)session.Timeline.Get("sm_bar_show", time) - 1;
-        if (bar >= 0 && bar < data.BarColors.Length)
+        if (current?.Data?.Console == null) return false;
+        if (!ReferenceEquals(consoleOwner,session.Timeline))
         {
-            var color = Color.GameMaker(data.BarColors[bar]);
-            DrawOperationConsoleSprite(session, "sp_stopmotion_opbar", 0, 98, 65, 1, 1, color);
-            DrawOperationConsoleSprite(session, "sp_stopmotion_opbar", 1, 98, 65, 1, session.Timeline.Get("sm_bar_progress", time), color);
+            consoleOwner=session.Timeline;
+            consoleEvents=NativeOfflineBehaviorEmitter.ToEffectEvents(session.Timeline.Callbacks
+                .Where(c=>c.Name is "self_gravefg" or "storycheck1" or "storycheck2").ToArray());
         }
-        if (current.Behavior("crt-console")?.Flag("grave") == true)
-            foreach (var e in OperationConsoleState.Events(session.Timeline, time).Where(e => e.Name == "self_gravefg"))
-            {
-                double age = time - e.Time;
-                double scale = 1.2 - .2 * Easings.Eval("outExpo", age / 8);
-                DrawOperationConsoleSprite(session, "sp_self_grave", 0, 0, 90, .25, .25 * scale, Color.White);
-            }
+        behaviorSprites.Clear();
+        behaviorText.Clear();
+        return true;
+    }
+
+    void DrawOperationConsoleScene(Session session, double time, GameUiRenderer ui)
+    {
+        if (!PrepareConsole(session) || current!.Behavior("crt-console") is not { } behavior) return;
+        int order=0;
+        NativeBehaviorEmitter.EmitConsoleScene(current.Data,behavior,mod=>session.Timeline.Get(mod,time),
+            behavior.Flag("commands") ? OperationConsoleState.ActiveCommandIndices(session.Timeline,time) : [],
+            consoleEvents,time*1000,behaviorSprites,behaviorText,ref order);
+        DrawBehaviorSprites(session);
+        string font=behavior.Text("font","fnt_stopmotion");
+        if(session.GameUi.Data?.Fonts.ContainsKey(font)!=true)
+            session.NativeGimmick.Fail("stopmotion-font","The original fnt_stopmotion atlas is missing.");
+        else foreach(var label in behaviorText) ui.DrawBehaviorLabel(session,label,wordWrap:true);
         canvas.Flush();
     }
 
-    /// <summary>绘制控制台效果的长条覆盖层。</summary>
-    /// <param name="session">提供谱面、时间轴及已加载资源的会话。</param>
-    /// <param name="time">采样时刻，单位为秒。</param>
-    public void DrawOperationConsoleHoldOverlay(Session session, double time)
+    public void DrawOperationConsoleHoldOverlay(Session session,double time)
     {
-        Prepare(session);
-        if (current?.Data?.Console == null) return;
-        bool destroyed = OperationConsoleState.HasEvent(session.Timeline, time, "storycheck1");
-        bool restored = OperationConsoleState.HasEvent(session.Timeline, time, "storycheck2");
-        if (!destroyed) DrawOperationConsoleSprite(session, "sp_holdnote_overlay_stopmotion", 0, 0, 0, 1, 1, Color.White);
-        else if (restored) DrawOperationConsoleSprite(session, "sp_holdnote_overlay", 0, 0, 0, 1, 1, Color.White.Alpha(session.Timeline.Get("holdoverlayalpha", time)));
+        if (!PrepareConsole(session)) return;
+        int order=0;
+        NativeBehaviorEmitter.EmitConsoleHold(consoleEvents,time*1000,mod=>session.Timeline.Get(mod,time),behaviorSprites,ref order);
+        DrawBehaviorSprites(session);
         canvas.Flush();
     }
 
-    /// <summary>绘制控制台剧情的背景图层。</summary>
-    /// <param name="session">提供谱面、时间轴及已加载资源的会话。</param>
-    /// <param name="time">采样时刻，单位为秒。</param>
-    public void DrawOperationConsoleStoryBackground(Session session, double time)
+    public void DrawOperationConsoleStoryBackground(Session session,double time)
     {
-        if (current?.Behavior("crt-console")?.Flag("commands") != true || session.NativeGimmick.Data?.Console == null ||
-            !OperationConsoleState.HasEvent(session.Timeline, time, "storycheck1") ||
-            OperationConsoleState.HasEvent(session.Timeline, time, "storycheck2")) return;
-        Prepare(session);
-        DrawOperationConsoleSprite(session, "bg_placeholder", 0, 0, 0, 1, 1, Color.White);
+        if (!PrepareConsole(session) || current!.Behavior("crt-console") is not { } behavior) return;
+        int order=0;
+        NativeBehaviorEmitter.EmitConsoleBackdrop(behavior,consoleEvents,time*1000,behaviorSprites,ref order);
+        DrawBehaviorSprites(session);
         canvas.Flush();
-    }
-
-    void DrawOperationConsoleSprite(Session session, string name, double frame, double x, double y, double sx, double sy, Color color)
-    {
-        if (current == null || color.A <= 0 || !current.Sprites.TryGetValue(name, out var sprite) || !double.IsFinite(frame)) return;
-        int index = (int)((Math.Floor(frame) % sprite.Frames.Count + sprite.Frames.Count) % sprite.Frames.Count);
-        if (Image(name, index) is not { } texture) return;
-        canvas.Quad(texture, new((float)(x - sprite.OriginX * sx), (float)(y - sprite.OriginY * sy),
-            (float)(sprite.Width * sx), (float)(sprite.Height * sy)), color);
     }
 }

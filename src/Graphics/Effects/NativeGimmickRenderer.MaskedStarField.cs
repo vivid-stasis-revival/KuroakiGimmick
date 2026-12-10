@@ -55,26 +55,10 @@ public sealed partial class NativeGimmickRenderer
                 Color.Hex(0xFF0000).Alpha(session.Timeline.Get("lasthours_checker_alpha", time)));
         }
         canvas.Begin(scene, scene.Texture.Width, scene.Texture.Height, 320, 180);
-        int nowTick = Math.Max(0, (int)Math.Floor(time * 60 + 1e-8));
-        int firstRect = MaskedStarFieldState.FirstBornAtOrAfter(data.CenterRects, nowTick - 60, static r => r.Birth);
-        for (int i = firstRect; i < data.CenterRects.Count; i++)
-        {
-            var rect = data.CenterRects[i];
-            if (rect.Birth > nowTick) break;
-            double age = time - rect.Birth / 60.0;
-            if (age < 0 || age >= 1) continue;
-            string name = rect.Red ? "sp_sc_centerrect_red" : "sp_sc_centerrect_black";
-            if (current!.Sprites.TryGetValue(name, out var spec))
-            {
-                double eased = MaskedStarFieldState.OutExpo(age);
-                double width = 161 * eased, height = 91 * eased;
-                // Create_0 将 line 从 4 降到 0，按 round(line+1) 选帧，最终销毁实例。
-                int frame = Math.Clamp((int)Math.Round(1 + 4 * (1 - eased), MidpointRounding.ToEven), 0, spec.Frames.Count - 1);
-                if (Image(name, frame) is { } image)
-                    canvas.Quad(image, new((float)(160 - width), (float)(90 - height),
-                        (float)(width * 2), (float)(height * 2)), Color.White);
-            }
-        }
+        behaviorSprites.Clear();
+        int order=0;
+        NativeOfflineBehaviorEmitter.EmitCenterRects(data,current!.Data,time,behaviorSprites,ref order);
+        DrawBehaviorSprites(session);
         canvas.Flush();
     }
 

@@ -99,15 +99,15 @@ public sealed partial class GameUiRenderer : IDisposable
             DrawLabel(label, font);
     }
 
-    internal void DrawBehaviorLabel(Session session, KenomaGMK.Graphics.Scene.NativeTextCommand command)
+    internal void DrawBehaviorLabel(Session session, NativeTextCommand command, bool wordWrap = false)
     {
         Use(session.GameUi);
         if (current?.Data == null) return;
-        string font = Font(session);
-        DrawLabel(command, font);
+        string font = command.Font is "" or "default" ? Font(session) : command.Font;
+        DrawLabel(command, font, wordWrap);
     }
 
-    void DrawLabel(NativeTextCommand command, string font)
+    void DrawLabel(NativeTextCommand command, string font, bool wordWrap = false)
     {
         void Line(string line, float y)
         {
@@ -128,7 +128,10 @@ public sealed partial class GameUiRenderer : IDisposable
         else
         {
             float y = command.Y;
-            foreach (var row in NativeStoryState.Wrap(command.Text, text => Width(font, text) * command.Scale, command.WrapWidth))
+            float Measure(string text) => Width(font,text)*command.Scale;
+            var rows = wordWrap ? CustomTextLayout.WrapLines(command.Text,command.WrapWidth,Measure)
+                : NativeStoryState.Wrap(command.Text, Measure, command.WrapWidth);
+            foreach (var row in rows)
             {
                 Line(row, y);
                 y += command.LineHeight;
