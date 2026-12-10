@@ -58,7 +58,7 @@ kg_rust_publish() {
         rustup target add "$target" || { echo "Failed to install Rust target $target." >&2; return 1; }
     fi
 
-    echo "Building Rust Optimization Engine for $rid ($target)"
+    echo "Building Rust Optimization Engine & Kenoma Native for $rid ($target)"
     cargo build --locked --manifest-path "$KG_RUST_ROOT/rust/kg-native-core/Cargo.toml" --release --target "$target" \
         --target-dir "$KG_RUST_ROOT/rust/kg-native-core/target" || return 1
     source="$KG_RUST_ROOT/rust/kg-native-core/target/$target/release/$library"
@@ -66,5 +66,13 @@ kg_rust_publish() {
     mkdir -p "$output"
     cp "$source" "$output/$library" || return 1
     [ -s "$output/$library" ] || { echo "Rust native artifact not staged: $output/$library" >&2; return 1; }
-    echo "Staged Rust Optimization Engine: $output/$library"
+    local kenoma_library kenoma_source
+    kenoma_library="${library/kg_native_core/kenoma_native}"
+    cargo build --locked --manifest-path "$KG_RUST_ROOT/ThirdParty/KenomaGMK/rust/kenoma-native/Cargo.toml" --release --target "$target" \
+        --target-dir "$KG_RUST_ROOT/ThirdParty/KenomaGMK/rust/kenoma-native/target" || return 1
+    kenoma_source="$KG_RUST_ROOT/ThirdParty/KenomaGMK/rust/kenoma-native/target/$target/release/$kenoma_library"
+    [ -s "$kenoma_source" ] || { echo "Missing Kenoma native artifact: $kenoma_source" >&2; return 1; }
+    cp "$kenoma_source" "$output/$kenoma_library" || return 1
+    [ -s "$output/$kenoma_library" ] || { echo "Kenoma native artifact not staged: $output/$kenoma_library" >&2; return 1; }
+    echo "Staged Rust Native libraries: $output/$library and $output/$kenoma_library"
 }

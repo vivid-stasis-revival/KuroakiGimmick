@@ -2,7 +2,7 @@
 
 using System.Numerics;
 using KuroakiGimmick.Core;
-using KuroakiGimmick.Bridge;
+using KenomaGMK.Native;
 
 namespace KuroakiGimmick.Graphics;
 
@@ -148,7 +148,7 @@ public sealed partial class SceneRenderer
             var boostDistanceByLane = noteBoostDistanceCache;
             for (int lane = 0; lane < scrollByLane.Length; lane++)
             {
-                scrollByLane[lane] = NoteMotion.ScrollMultiplier(scrollSpeed, M("scrollind" + lane), velocity);
+                scrollByLane[lane] = NoteMovement.ScrollMultiplier(scrollSpeed, M("scrollind" + lane), velocity);
                 // 这些逐轨参数由 base/custom 两个公共 note renderer 都读取。对象类型只决定 boost 的插值语义，
                 // 不能把已经注册在全局时间轴上的 lane mod 再在渲染末端关掉（#32）。
                 alphaByLane[lane] = noteAlpha * M("notealpind" + lane);
@@ -157,49 +157,11 @@ public sealed partial class SceneRenderer
                 boostTimeByLane[lane] = boostTime + M("boost_timeind" + lane);
                 boostDistanceByLane[lane] = boostDistance == 0 ? 0 : boostDistance + M("boost_distanceind" + lane);
             }
-            double Y(double distance, int lane)
-            {
-                double scroll = lane >= 0 && lane < scrollByLane.Length
-                    ? scrollByLane[lane]
-                    : NoteMotion.ScrollMultiplier(scrollSpeed, M("scrollind" + lane), velocity);
-                double laneYOffset = lane >= 0 && lane < yOffsetByLane.Length
-                    ? yOffsetByLane[lane]
-                    : yOffset + M("yoffsetind" + lane);
-                double laneBoostTime = lane >= 0 && lane < boostTimeByLane.Length
-                    ? boostTimeByLane[lane]
-                    : boostTime + M("boost_timeind" + lane);
-                double laneBoostDistance = lane >= 0 && lane < boostDistanceByLane.Length
-                    ? boostDistanceByLane[lane]
-                    : boostDistance == 0 ? 0 : boostDistance + M("boost_distanceind" + lane);
-                double y = alignment + NoteMotion.YFromScroll(distance, laneYOffset, driven, bpmAtBeat / 60, scroll, wave);
-                if (custom)
-                {
-                    // Custom 的逐轨 boost 只在全局 boost_distance 非零时启用，保持原版门控。
-                    if (boostDistance != 0)
-                        y += -laneBoostDistance + (distance < laneBoostTime && laneBoostTime > 0
-                            ? laneBoostDistance * Math.Pow((laneBoostTime - distance) / laneBoostTime, 3)
-                            : 0);
-                }
-                else
-                {
-                    y += laneBoostTime == 0
-                        ? -laneBoostDistance
-                        : -laneBoostDistance + laneBoostDistance * Math.Pow(Math.Clamp((laneBoostTime - distance) / laneBoostTime, 0, 1), 3);
-                }
-                return y;
-            }
-            double X(double distance, int lane)
-            {
-                double laneXOffset = lane >= 0 && lane < xOffsetByLane.Length
-                    ? xOffsetByLane[lane]
-                    : xOffset + M("xoffsetind" + lane);
-                return NoteMotion.XFromValues(beat, distance, laneXOffset, beatMotion);
-            }
 
             double futureDistance = double.NegativeInfinity;
             for (int lane = 0; lane < scrollByLane.Length; lane++)
             {
-                futureDistance = Math.Max(futureDistance, NoteMotion.FutureDistance(alignment,
+                futureDistance = Math.Max(futureDistance, NoteMovement.FutureDistance(alignment,
                     yOffsetByLane[lane], driven, bpmAtBeat / 60, scrollByLane[lane], wave,
                     boostTimeByLane[lane], boostDistanceByLane[lane], custom));
             }
@@ -232,69 +194,55 @@ public sealed partial class SceneRenderer
                 }
             }
 
-            var motionParams = new RustNoteBridge.MotionParams
-            {
-                Beat = beat,
-                Alignment = alignment,
-                Driven = driven,
-                BeatsPerSecond = bpmAtBeat / 60,
-                Wave = wave,
-                BeatMotion = beatMotion,
-                Custom = custom ? 1u : 0u
-            };
-            bool useRust = RustNoteBridge.Enabled;
+            var motionParams = new MotionParameters(beat, alignment, driven, bpmAtBeat / 60, wave, beatMotion, custom ? 1u : 0u);
+            var motionMode = OptimizationEngineSettings.NoteMotionMode;
+            bool measureNative = motionMode != ChartEngineMode.Managed && NoteMotion.NativeAvailable;
             for (int lane = 0; lane < rustLaneInputs.Length; lane++)
-                rustLaneInputs[lane] = new()
-                {
-                    Scroll = scrollByLane[lane],
-                    XOffset = xOffsetByLane[lane],
-                    YOffset = yOffsetByLane[lane],
-                    BoostTime = boostTimeByLane[lane],
-                    BoostDistance = boostDistanceByLane[lane]
-                };
+                rustLaneInputs[lane] = new MotionInput(0, 0, scrollByLane[lane], xOffsetByLane[lane],
+                    yOffsetByLane[lane], boostTimeByLane[lane], boostDistanceByLane[lane]);
 
             void EvaluateChunk(int count, bool validLanes)
             {
                 PerformanceStats.Add(PerformanceStats.Counter.Candidates, count);
-                bool evaluated = useRust && validLanes && RustNoteBridge.TryEvaluateIndexed(motionParams,
-                    interactivePreview ? session.NoteIndex.PreviewRuntime ?? session.NoteIndex.Runtime : session.NoteIndex.Runtime,
-                    rustCandidateIndices, rustLaneInputs, scrollTime, rustMotionOutputs, count);
-                if (useRust && !evaluated)
+                if (validLanes)
                 {
-                    using var prepare = PerformanceStats.Measure(PerformanceStats.Stage.Candidates);
-                    for (int i = 0; i < count; i++)
+                    using var nativeTiming = measureNative ? PerformanceStats.Measure(PerformanceStats.Stage.Rust) : default;
+                    NoteMotion.EvaluateIndexed(motionParams,
+                        interactivePreview ? session.NoteIndex.PreviewRuntime ?? session.NoteIndex.Runtime : session.NoteIndex.Runtime,
+                        rustCandidateIndices.AsSpan(0, count), rustLaneInputs, scrollTime, rustMotionOutputs.AsSpan(0, count), motionMode);
+                }
+                else
+                {
+                    using (PerformanceStats.Measure(PerformanceStats.Stage.Candidates))
                     {
-                        var n = rustNoteCandidates[i];
-                        int lane = n.Type is 1 or 7 or 8 ? n.Lane + 4 : n.Lane;
-                        rustMotionInputs[i] = lane >= 0 && lane < rustLaneInputs.Length ? rustLaneInputs[lane] : new()
+                        for (int i = 0; i < count; i++)
                         {
-                            Scroll = NoteMotion.ScrollMultiplier(scrollSpeed, M("scrollind" + lane), velocity),
-                            XOffset = xOffset + M("xoffsetind" + lane),
-                            YOffset = yOffset + M("yoffsetind" + lane),
-                            BoostTime = boostTime + M("boost_timeind" + lane),
-                            BoostDistance = boostDistance == 0 ? 0 : boostDistance + M("boost_distanceind" + lane)
-                        };
-                        rustMotionInputs[i].Distance = (n.Time - scrollTime) * 1000;
-                        rustMotionInputs[i].EndDistance = (n.End - scrollTime) * 1000;
+                            var n = rustNoteCandidates[i];
+                            int lane = n.Type is 1 or 7 or 8 ? n.Lane + 4 : n.Lane;
+                            var baseInput = lane >= 0 && lane < rustLaneInputs.Length
+                                ? rustLaneInputs[lane]
+                                : new MotionInput(0, 0,
+                                    NoteMovement.ScrollMultiplier(scrollSpeed, M("scrollind" + lane), velocity),
+                                    xOffset + M("xoffsetind" + lane),
+                                    yOffset + M("yoffsetind" + lane),
+                                    boostTime + M("boost_timeind" + lane),
+                                    boostDistance == 0 ? 0 : boostDistance + M("boost_distanceind" + lane));
+                            rustMotionInputs[i] = baseInput with
+                            {
+                                Distance = (n.Time - scrollTime) * 1000,
+                                EndDistance = (n.End - scrollTime) * 1000
+                            };
+                        }
                     }
-                    using var nativeTiming = PerformanceStats.Measure(PerformanceStats.Stage.Rust);
-                    evaluated = RustNoteBridge.TryEvaluate(motionParams, rustMotionInputs, rustMotionOutputs, count);
+                    using var nativeTiming = measureNative ? PerformanceStats.Measure(PerformanceStats.Stage.Rust) : default;
+                    NoteMotion.Evaluate(motionParams, rustMotionInputs.AsSpan(0, count), rustMotionOutputs.AsSpan(0, count), motionMode);
                 }
                 using var geometryTiming = PerformanceStats.Measure(PerformanceStats.Stage.Geometry);
                 for (int i = 0; i < count; i++)
                 {
                     var n = rustNoteCandidates[i];
-                    if (evaluated)
-                    {
-                        var o = rustMotionOutputs[i];
-                        DrawOne(n, o.Y, o.EndY, o.XOffset);
-                    }
-                    else
-                    {
-                        int lane = n.Type is 1 or 7 or 8 ? n.Lane + 4 : n.Lane;
-                        double distance = (n.Time - scrollTime) * 1000, endDistance = (n.End - scrollTime) * 1000;
-                        DrawOne(n, Y(distance, lane), Y(endDistance, lane), X(distance, lane));
-                    }
+                    var o = rustMotionOutputs[i];
+                    DrawOne(n, o.Y, o.EndY, o.XOffset);
                     rustNoteCandidates[i] = null!; // 切换会话时释放对旧会话的引用。
                 }
             }

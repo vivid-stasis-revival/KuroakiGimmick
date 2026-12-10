@@ -42,9 +42,40 @@ internal static unsafe partial class RustEngineBridge
         result = null;
         var changes = chart.Notes.Where(n => n.Type == 3 && n.Extra.ContainsKey(1)).Select(n => (n.Time,n.Extra[1]));
         if (!Reader.TryBuildBpm(changes,bpm,offsetMs,fixedBpm,out var segments)) return false;
-        result = segments!.Select(s => new BpmMap.Segment(s.Time,s.Beat,s.Bpm)).ToList();
+        result = segments;
         Interlocked.Increment(ref nativeBpmHits);
         return true;
+    }
+
+    internal static void NoteMotionSelfTest()
+    {
+        if (!NoteMotion.NativeAvailable)
+            throw new InvalidOperationException("Kenoma native library is unavailable for note motion self-test.");
+        var rng = new Random(100100);
+        const int n = 2048;
+        var input = new MotionInput[n];
+        var output = new MotionOutput[n];
+        for (int trial = 0; trial < 16; trial++)
+        {
+            var p = new MotionParameters(
+                rng.NextDouble() * 20 - 6,
+                trial % 2 == 0 ? 3 : -4,
+                rng.NextDouble() * 16 - 8,
+                rng.NextDouble() * 10 + .01,
+                rng.NextDouble() * 400 - 200,
+                rng.NextDouble() * 200 - 100,
+                (uint)(trial % 2));
+            for (int i = 0; i < n; i++) input[i] = new MotionInput(
+                rng.NextDouble() * 20000 - 10000,
+                rng.NextDouble() * 20000 - 10000,
+                i % 7 == 0 ? 0 : rng.NextDouble() * 20 - 10,
+                rng.NextDouble() * 400 - 200,
+                rng.NextDouble() * 4000 - 2000,
+                i % 11 == 0 ? 0 : rng.NextDouble() * 4000 - 1000,
+                i % 13 == 0 ? 0 : rng.NextDouble() * 500 - 250);
+            NoteMotion.Evaluate(p, input, output, ChartEngineMode.Verify);
+        }
+        Console.WriteLine("PASS NoteMotion (kenoma_native): ABI and 32,768 native-vs-managed note evaluations");
     }
 
     internal static FileStream? TryCloneInput(FileStream source,out string? directory) =>

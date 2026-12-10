@@ -71,7 +71,9 @@
       "kenomagmk.runtime": {
         "type": "Project",
         "dependencies": {
-          "KenomaGMK.Core": "[1.0.0, )"
+          "KenomaGMK.Core": "[1.0.0, )",
+          "KenomaGMK.Graphics": "[1.0.0, )",
+          "KenomaGMK.Native": "[1.0.0, )"
         }
       },
       "kenomagmk.sdl3": {

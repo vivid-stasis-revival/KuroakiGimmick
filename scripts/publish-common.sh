@@ -85,6 +85,7 @@ PLIST
             chmod +x "${binary}/KuroakiGimmick"
             ;;
         win-*)
+            [ -s "${binary}/kenoma_native.dll" ] || { echo '发布结果缺少 kenoma_native.dll。' >&2; return 1; }
             [ -s "${binary}/kg_native_core.dll" ] || { echo "缺少 Windows Rust 原生库。" >&2; return 1; }
             [ -f "${binary}/KuroakiGimmick.exe" ] || { echo '发布结果缺少 Windows 单文件程序。' >&2; return 1; }
             ;;

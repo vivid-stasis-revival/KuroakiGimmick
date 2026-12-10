@@ -3,7 +3,7 @@ name = "kg_native_core"
 version = "0.3.0-alpha.0"
 edition = "2021"
 license = "WTFPL"
-description = "Kuroaki/Gimmick Optimization Engine: native chart, audio and note motion"
+description = "Kuroaki/Gimmick host extension native core: audio decoding and SGV XZ streaming"
 
 [dependencies]
 # 编译随程序分发的 liblzma；不链接系统库，也不启用并行分块编码。

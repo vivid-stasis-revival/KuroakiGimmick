@@ -228,7 +228,11 @@
     <Compile Include="src/**/*.cs" />
     <InternalsVisibleTo Include="Regression" />
     <ProjectReference Include="ThirdParty/KenomaGMK/src/KenomaGMK.Core/KenomaGMK.Core.csproj" />
+    <ProjectReference Include="ThirdParty/KenomaGMK/src/KenomaGMK.Graphics/KenomaGMK.Graphics.csproj" />
     <ProjectReference Include="ThirdParty/KenomaGMK/src/KenomaGMK.Runtime/KenomaGMK.Runtime.csproj" />
+    <Using Include="KenomaGMK.Graphics.BlendFactor" Alias="BlendFactor" />
+    <Using Include="KenomaGMK.Graphics.Color" Alias="Color" />
+    <Using Include="KenomaGMK.Graphics.Rect" Alias="Rect" />
     <Using Include="KenomaGMK.Runtime.Mpf.MpfScriptLanguage" Alias="MpfScriptLanguage" />
     <EmbeddedResource Include="Assets/tips.json" LogicalName="KuroakiGimmick.Tips.json" />
 
@@ -328,8 +332,12 @@
   <ItemGroup>
     <ProjectReference Include="ThirdParty/KenomaGMK/src/KenomaGMK.Graphics/KenomaGMK.Graphics.csproj" />
   </ItemGroup>
+  <PropertyGroup>
+    <KenomaBuildNative Condition="'$(KenomaBuildNative)' == '' and '$(KuroakiSwitch)' != 'true' and '$(KuroakiShaderBaker)' != 'true' and '$(KenomaMotionLibrary)' == '' and !$(TargetFramework.Contains('-android')) and !$(TargetFramework.Contains('-ios'))">true</KenomaBuildNative>
+  </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="ThirdParty/KenomaGMK/src/KenomaGMK.Native/KenomaGMK.Native.csproj" />
+    <ProjectReference Include="ThirdParty/KenomaGMK/src/KenomaGMK.Native/KenomaGMK.Native.csproj"
+                      AdditionalProperties="KenomaBuildNative=$(KenomaBuildNative)" />
   </ItemGroup>
   <!-- 发布时烘焙当前源码。baker 使用构建机上的 SDK，输出只有阶段字节码与参数布局。 -->
   <Target Name="BakeKenomaPublishShaders" AfterTargets="ComputeFilesToPublish"

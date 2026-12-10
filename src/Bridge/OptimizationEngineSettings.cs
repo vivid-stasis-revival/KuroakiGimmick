@@ -1,3 +1,5 @@
+using KenomaGMK.Native;
+
 namespace KuroakiGimmick.Core;
 
 /// <summary>设备级引擎选择独立于歌曲工程；基准测试和 CI 可通过环境变量覆盖偏好。</summary>
@@ -28,6 +30,13 @@ internal static class OptimizationEngineSettings
             return Current.CalculationEngine == "compatibility" ? "off" : "auto";
         }
     }
+
+    internal static ChartEngineMode EngineMode => ChartReader.ParseMode(CalculationMode);
+
+    internal static ChartEngineMode NoteMotionMode =>
+        Environment.GetEnvironmentVariable("KG_RUST_BRIDGE") is { Length: > 0 } configured
+            ? ChartReader.ParseMode(configured)
+            : CalculationMode == "off" ? ChartEngineMode.Managed : ChartEngineMode.Auto;
     internal static string AudioMode
     {
         get

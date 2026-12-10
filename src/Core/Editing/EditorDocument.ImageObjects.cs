@@ -52,7 +52,7 @@ public sealed partial class EditorDocument
         }
         // 原样保留下来的未解析行如果也提到这个属性，就不能让生成的写入悄悄盖过它——我们读不懂那行，就无从判断谁该赢。
         if (Vsm.Lines.Any(l => l.Event == null && !l.Text.TrimStart().StartsWith("//", StringComparison.Ordinal) &&
-            l.Text.Split(',').Length == 7 && l.Text.Split(',')[5].Trim() == name))
+            VsmSyntax.TryExtractModName(l.Text, out var rawName) && rawName == name))
             throw new InvalidOperationException("Unparsed event for " + name + "; edit its source first.");
     }
     /// <summary>
@@ -295,7 +295,7 @@ public sealed partial class EditorDocument
                 if (delta == 0) continue;
                 string name = property + "_" + id;
                 if (Vsm.Lines.Any(l => l.Event == null && !l.Text.TrimStart().StartsWith("//", StringComparison.Ordinal) &&
-                    l.Text.Split(',').Length == 7 && l.Text.Split(',')[5].Trim() == name))
+                    VsmSyntax.TryExtractModName(l.Text, out var rawName) && rawName == name))
                     throw new InvalidOperationException("Unparsed path event for " + name + "; edit its source first.");
                 var rows = Vsm.Clips.Where(c => c.Name == name && c.Proxy == -1).ToArray();
                 if (rows.Any(c => !ImageObjectModel.Fixed(c.From) || !ImageObjectModel.Fixed(c.To)))

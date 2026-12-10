@@ -5,7 +5,6 @@ using KuroakiGimmick.Core;
 using KuroakiGimmick.Graphics;
 using KuroakiGimmick.Native;
 using KuroakiGimmick.UI;
-using KuroakiGimmick.Bridge;
 
 namespace KuroakiGimmick;
 
@@ -119,12 +118,12 @@ internal static class Program
             }
             if (args.Contains("--rust-timeline-test"))
             {
-                RustTimelineBridge.SelfTest();
+                HostTimeline.SelfTest();
                 return 0;
             }
             if (args.Contains("--rust-bridge-test"))
             {
-                RustNoteBridge.SelfTest();
+                RustEngineBridge.NoteMotionSelfTest();
                 return 0;
             }
             // 3. 解析工程输入与命令行覆盖值，随后创建用于检查、预览或导出的会话。

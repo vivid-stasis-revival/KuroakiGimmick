@@ -91,8 +91,8 @@ public sealed partial class Viewer
         SetVolume(savedVolume);
         effectiveVolumeDirty = false;
         // 核对 6.2.2.2 NoteModsY：velocity 乘完整滚动项；其他运动项为零时，倍率翻倍会使相对判定线 144 的位移也翻倍。
-        double velocity1 = NoteMotion.YFromScroll(1000, 0, 0, 2, NoteMotion.ScrollMultiplier(3, 1, 1), 0);
-        double velocity2 = NoteMotion.YFromScroll(1000, 0, 0, 2, NoteMotion.ScrollMultiplier(3, 1, 2), 0);
+        double velocity1 = NoteMovement.YFromScroll(1000, 0, 0, 2, NoteMovement.ScrollMultiplier(3, 1, 1), 0);
+        double velocity2 = NoteMovement.YFromScroll(1000, 0, 0, 2, NoteMovement.ScrollMultiplier(3, 1, 2), 0);
         if (Math.Abs((144 - velocity2) - 2 * (144 - velocity1)) > 1e-9)
             throw new Exception("Velocity scroll parity failed.");
         SetTime(4);

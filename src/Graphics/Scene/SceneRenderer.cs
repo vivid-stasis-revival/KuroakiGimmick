@@ -3,7 +3,6 @@ using FramePipeline = KenomaGMK.Graphics.Scene.RenderPipeline;
 
 using System.Numerics;
 using KuroakiGimmick.Core;
-using KuroakiGimmick.Bridge;
 
 namespace KuroakiGimmick.Graphics;
 
@@ -88,9 +87,9 @@ public sealed partial class SceneRenderer : IDisposable
     const int MotionChunkSize = 4096;
     readonly Note[] rustNoteCandidates = new Note[MotionChunkSize];
     readonly uint[] rustCandidateIndices = new uint[MotionChunkSize];
-    readonly RustNoteBridge.MotionInput[] rustLaneInputs = new RustNoteBridge.MotionInput[8];
-    readonly RustNoteBridge.MotionInput[] rustMotionInputs = new RustNoteBridge.MotionInput[MotionChunkSize];
-    readonly RustNoteBridge.MotionOutput[] rustMotionOutputs = new RustNoteBridge.MotionOutput[MotionChunkSize];
+    readonly KenomaGMK.Native.MotionInput[] rustLaneInputs = new KenomaGMK.Native.MotionInput[8];
+    readonly KenomaGMK.Native.MotionInput[] rustMotionInputs = new KenomaGMK.Native.MotionInput[MotionChunkSize];
+    readonly KenomaGMK.Native.MotionOutput[] rustMotionOutputs = new KenomaGMK.Native.MotionOutput[MotionChunkSize];
 
     // slash_anycol 持续区间每帧只展开当前仍可见的实例；复用列表避免渲染循环反复分配。
     readonly List<(double Time, uint Seed, int Index)> slashInstanceCache = [];

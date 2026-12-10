@@ -103,7 +103,7 @@ public sealed partial class Viewer
         if (editDrag?.Clip is { } dragged && dragged.Proxy == target && gimmickGroupsByClip.TryGetValue(dragged.Id, out var moving)
             && !visible.Any(e => e.Value[0].Id == moving[0].Id))
             visible.Add(new(moving, moving[0].Beat, moving.Max(VsmVisualEnd), int.MaxValue));
-        var hit = interactive && click ? visible.LastOrDefault(e => new KuroakiGimmick.Graphics.Rect(BeatX(e.Start), y + 6,
+        var hit = interactive && click ? visible.LastOrDefault(e => new Rect(BeatX(e.Start), y + 6,
             Math.Max(9, BeatX(e.End) - BeatX(e.Start)), 23).Contains(mouseX, mouseY)).Value : null;
         foreach (var entry in visible)
         {

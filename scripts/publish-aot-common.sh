@@ -118,6 +118,7 @@ PLIST
             chmod +x "${binary}/KuroakiGimmick"
             ;;
         win-*)
+            [ -s "${binary}/kenoma_native.dll" ] || { echo '发布结果缺少 kenoma_native.dll。' >&2; return 1; }
             [ -s "${binary}/kg_native_core.dll" ] || { echo "发布结果缺少 Rust 原生库：kg_native_core.dll" >&2; return 1; }
             [ -f "${binary}/KuroakiGimmick.exe" ] || { echo '发布结果缺少 Windows 原生可执行文件。' >&2; return 1; }
             for library in SDL3.dll shaderc_shared.dll spirv-cross.dll; do

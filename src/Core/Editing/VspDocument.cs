@@ -113,7 +113,7 @@ public sealed class VspDocument
                 section = line;
                 continue;
             }
-            if (section == "#Layer" && !line.StartsWith("//") && line.Contains(',')) layerNames.Add(line.Split(',')[0].Trim());
+            if (section == "#Layer" && !line.StartsWith("//") && VspSyntax.TryParseLayerRow(line, out var layerName, out _)) layerNames.Add(layerName);
         }
         string layer = "kg_import_" + id;
         while (layerNames.Contains(layer)) layer += "_";
@@ -164,9 +164,7 @@ public sealed class VspDocument
             matches++;
             string path = image.StagedPath.Replace('\\', '/');
             if (path.IndexOfAny([',', '\r', '\n']) >= 0) throw new InvalidDataException("Replacement path is not valid VSP CSV.");
-            string old = fields[2];
-            int left = old.Length - old.TrimStart().Length, right = old.Length - old.TrimEnd().Length;
-            fields[2] = old[..left] + path + (right > 0 ? old[^right..] : "");
+            fields[2] = VspSyntax.ReplaceCell(fields[2], path);
             int optional = fields[0].Trim() == "animated" ? 5 : 4;
             while (fields.Count < optional + 2) fields.Add("-1");
             if (fields[optional].Trim() == "-1") fields[optional] = VsmDocument.N(item.Width);
@@ -176,13 +174,6 @@ public sealed class VspDocument
         if (matches != 1) throw new InvalidOperationException("Replacement requires one unambiguous VSP declaration.");
         staged[Path.GetFullPath(image.StagedPath)] = image;
         Text = next;
-    }
-
-    /// <summary>替换一个 CSV 单元格的实体值，同时保留它两侧原有的对齐空白。</summary>
-    static string ReplaceCell(string token, string value)
-    {
-        int left = token.Length - token.TrimStart().Length, right = token.Length - token.TrimEnd().Length;
-        return token[..left] + value + (right > 0 ? token[^right..] : "");
     }
 
     /// <summary>修改图片声明自身的 priority（static/animated 的第 4 列）。这只决定同一 VSP 图层内的实例顺序。</summary>
@@ -200,7 +191,7 @@ public sealed class VspDocument
             if (fields.Length < 4 || fields[0].Trim() is not ("static" or "animated") ||
                 !string.Equals(fields[1].Trim(), item.Id, StringComparison.OrdinalIgnoreCase)) return m.Value;
             matches++;
-            fields[3] = ReplaceCell(fields[3], VsmDocument.N(priority));
+            fields[3] = VspSyntax.ReplaceCell(fields[3], VsmDocument.N(priority));
             return string.Join(',', fields);
         });
         if (matches != 1) throw new InvalidOperationException("Image priority edit requires one unambiguous VSP declaration.");
@@ -226,12 +217,11 @@ public sealed class VspDocument
             if (trimmed.StartsWith('#')) section = trimmed;
             else if (section == "#Layer" && trimmed.Length > 0 && !trimmed.StartsWith("//", StringComparison.Ordinal))
             {
-                string[] fields = line.Split(',');
-                if (fields.Length == 2 && string.Equals(fields[0].Trim(), item.Layer, StringComparison.Ordinal))
+                if (VspSyntax.TryParseLayerRow(trimmed, out var layerName, out _) && string.Equals(layerName, item.Layer, StringComparison.Ordinal))
                 {
+                    int comma = line.IndexOf(',');
                     matches++;
-                    fields[1] = ReplaceCell(fields[1], VsmDocument.N(priority));
-                    line = string.Join(',', fields);
+                    line = string.Concat(line.AsSpan(0, comma + 1), VspSyntax.ReplaceCell(line[(comma + 1)..], VsmDocument.N(priority)));
                 }
             }
             output.Append(line).Append(ending);
@@ -316,8 +306,7 @@ public sealed class VspDocument
                 if (trimmed.Length == 0 || trimmed.StartsWith("//", StringComparison.Ordinal)) continue;
                 if (section == "#Layer")
                 {
-                    string[] fields = trimmed.Split(',').Select(x => x.Trim()).ToArray();
-                    if (fields.Length == 2 && fields[0] == targetLayer) keep[i] = false;
+                    if (VspSyntax.TryParseLayerRow(trimmed, out var layerName, out _) && layerName == targetLayer) keep[i] = false;
                 }
                 else if (section == "#Image" && trimmed.EndsWith(':') && trimmed[..^1].Trim() == targetLayer) keep[i] = false;
             }

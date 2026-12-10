@@ -65,10 +65,10 @@ fn cache_file(path: &Path, dir: &Path) -> PathBuf {
     path.hash(&mut hasher);
     dir.join(format!("{:016x}.kgpcm", hasher.finish()))
 }
-fn cache_read(path: &Path, source_stamp: Stamp) -> Option<Audio> {
+fn cache_read(path: &Path, source_stamp: Stamp, unlimited: bool) -> Option<Audio> {
     let mut file = File::open(path).ok()?;
     let size = file.metadata().ok()?.len();
-    if size < 48 || (!crate::load_limits::unlimited() && size > MAX_CACHE_FILE_BYTES) {
+    if size < 48 || (!unlimited && size > MAX_CACHE_FILE_BYTES) {
         return None;
     }
     let mut header = [0u8; 48];
@@ -89,7 +89,7 @@ fn cache_read(path: &Path, source_stamp: Stamp) -> Option<Audio> {
         || !(8000..=384000).contains(&rate)
         || !(1..=32).contains(&channels)
         || count == 0
-        || (!crate::load_limits::unlimited() && count > MAX_PCM_BYTES as u64 / 4)
+        || (!unlimited && count > MAX_PCM_BYTES as u64 / 4)
         || count.checked_mul(4)?.checked_add(48)? != size
         || count % channels as u64 != 0
     {
@@ -152,7 +152,7 @@ fn cache_write(path: &Path, st: Stamp, audio: &Audio) -> std::io::Result<()> {
     result
 }
 
-fn decode(path: &Path) -> Result<Audio, String> {
+fn decode(path: &Path, unlimited: bool) -> Result<Audio, String> {
     let file = File::open(path).map_err(|e| format!("Open audio: {e}"))?;
     let mss = MediaSourceStream::new(Box::new(file), Default::default());
     // 1. 根据扩展名提示探测容器，选择第一个编码非空的轨道。
@@ -223,7 +223,7 @@ fn decode(path: &Path) -> Result<Audio, String> {
         if samples_count
             .checked_mul(4)
             .and_then(|n| n.checked_add(pcm.len() * 4))
-            .is_none_or(|n| !crate::load_limits::unlimited() && n > MAX_PCM_BYTES)
+            .is_none_or(|n| !unlimited && n > MAX_PCM_BYTES)
         {
             return Err("Decoded audio exceeds 1024 MB".into());
         }
@@ -253,7 +253,7 @@ fn decode(path: &Path) -> Result<Audio, String> {
     })
 }
 
-fn decode_cached(path: &Path, cache_dir: Option<&Path>) -> Result<Audio, String> {
+fn decode_cached(path: &Path, cache_dir: Option<&Path>, unlimited: bool) -> Result<Audio, String> {
     let path = path.canonicalize().map_err(|e| e.to_string())?;
     let st = stamp(&path)?;
     if cache_dir.is_some() {
@@ -271,9 +271,9 @@ fn decode_cached(path: &Path, cache_dir: Option<&Path>) -> Result<Audio, String>
         }
     }
     let cache_path = cache_dir.map(|d| cache_file(&path, d));
-    let result = match cache_path.as_ref().and_then(|p| cache_read(p, st)) {
+    let result = match cache_path.as_ref().and_then(|p| cache_read(p, st, unlimited)) {
         Some(hit) => hit,
-        None => decode(&path)?,
+        None => decode(&path, unlimited)?,
     };
     if result.cache_hit == 0 {
         if let Some(p) = cache_path.as_ref() {
@@ -335,6 +335,17 @@ pub unsafe extern "C" fn kg_audio_decode(
     cache_len: usize,
     out: *mut AudioResult,
 ) -> i32 {
+    unsafe { decode_audio_ffi(path, path_len, cache, cache_len, out, false) }
+}
+
+unsafe fn decode_audio_ffi(
+    path: *const u8,
+    path_len: usize,
+    cache: *const u8,
+    cache_len: usize,
+    out: *mut AudioResult,
+    unlimited: bool,
+) -> i32 {
     if path.is_null()
         || out.is_null()
         || path_len == 0
@@ -356,9 +367,9 @@ pub unsafe extern "C" fn kg_audio_decode(
         } else {
             None
         };
-        let data = decode_cached(Path::new(pb), cache_dir)?;
+        let data = decode_cached(Path::new(pb), cache_dir, unlimited)?;
         let len = data.samples.len();
-        if !crate::load_limits::unlimited() && len > MAX_PCM_BYTES / 4 {
+        if !unlimited && len > MAX_PCM_BYTES / 4 {
             return Err("Decoded audio exceeds 1024 MB".into());
         }
         let mut boxed = data.samples.into_boxed_slice();
@@ -434,7 +445,7 @@ pub unsafe extern "C" fn kg_audio_decode_unlimited(
     cache_len: usize,
     out: *mut AudioResult,
 ) -> i32 {
-    crate::load_limits::with_unlimited(|| kg_audio_decode(path, path_len, cache, cache_len, out))
+    unsafe { decode_audio_ffi(path, path_len, cache, cache_len, out, true) }
 }
 
 #[cfg(test)]
@@ -456,17 +467,18 @@ mod tests {
             cache_hit: 0,
         };
         cache_write(&path, st, &a).unwrap();
-        assert_eq!(cache_read(&path, st).unwrap().samples, a.samples);
+        assert_eq!(cache_read(&path, st, false).unwrap().samples, a.samples);
         assert!(cache_read(
             &path,
             Stamp {
                 size: 124,
                 mtime: 456
-            }
+            },
+            false
         )
         .is_none());
         fs::write(&path, b"broken").unwrap();
-        assert!(cache_read(&path, st).is_none());
+        assert!(cache_read(&path, st, false).is_none());
         let _ = fs::remove_dir_all(&dir);
     }
     #[test]
@@ -493,12 +505,12 @@ mod tests {
         }
         fs::write(&wav, b).unwrap();
         let cache = dir.join("cache");
-        let first = decode_cached(&wav, Some(&cache)).unwrap();
+        let first = decode_cached(&wav, Some(&cache), false).unwrap();
         assert_eq!(first.rate, 48000);
         assert_eq!(first.channels, 2);
         assert_eq!(first.samples.len(), 4);
         assert_eq!(first.cache_hit, 0);
-        let second = decode_cached(&wav, Some(&cache)).unwrap();
+        let second = decode_cached(&wav, Some(&cache), false).unwrap();
         assert_eq!(second.cache_hit, 1);
         assert_eq!(second.samples, first.samples);
         let _ = fs::remove_dir_all(dir);

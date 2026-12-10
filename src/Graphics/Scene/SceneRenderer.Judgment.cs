@@ -67,7 +67,7 @@ public sealed partial class SceneRenderer
             // 长条的节拍点和尾判用的却是长条头的坐标，于是前一项变成负数，正好是 Hit.Lead。
             // 这里统一走 NoteMotion.X —— 它比轨道里那份内联公式只多一个 xoffsetind{lane}，
             // 而该 mod 不在 VSB 的二进制表里，非自制谱恒为 0，两者等价。
-            float cx = (float)(NoteSkin.LaneX(wide ? 1 : 0, chartLane) + NoteMotion.X(map, h.Time, lane, h.Lead + session.Project.VisualDelayMs));
+            float cx = (float)(NoteSkin.LaneX(wide ? 1 : 0, chartLane) + map.NoteX(h.Time, lane, h.Lead + session.Project.VisualDelayMs));
             float cy = (float)JudgmentLineY(map, h.Time);
             // 种子只由这次判定自身的时间与轨道导出，因此在编辑器里增删别的音符不会打乱已有音符的颗粒分布。
             uint seed = unchecked((uint)(long)Math.Round(h.Time * 1000) * 131u + (uint)lane * 17u);

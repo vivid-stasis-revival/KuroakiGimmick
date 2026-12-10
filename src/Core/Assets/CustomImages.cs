@@ -95,7 +95,7 @@ public sealed class CustomImages
     {
         public double Get(string name) => Overrides != null && Overrides.TryGetValue(name,out double value)
             ? value : Timeline.Get(name,Time);
-        public double NoteX(int lane,double distance) => NoteMotion.X(Timeline,Time,lane,distance);
-        public double NoteY(int lane,double distance) => NoteMotion.Y(Timeline,Time,lane,distance);
+        public double NoteX(int lane,double distance) => Timeline.NoteX(Time,lane,distance);
+        public double NoteY(int lane,double distance) => Timeline.NoteY(Time,lane,distance);
     }
 }

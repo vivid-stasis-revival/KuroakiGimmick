@@ -430,12 +430,8 @@ public sealed partial class VsmDocument
             {
                 if (Lines[i].Event is { } clip && CustomImages.TryMod(clip.Name, out _, out var parsedId))
                     target = string.Equals(parsedId, imageId, StringComparison.Ordinal);
-                else
-                {
-                    string[] fields = body.Split(',').Select(x => x.Trim()).ToArray();
-                    if (fields.Length == 7 && CustomImages.TryMod(fields[5], out _, out var rawId))
-                        target = string.Equals(rawId, imageId, StringComparison.Ordinal);
-                }
+                else if (VsmSyntax.TryExtractModName(body, out var rawName) && CustomImages.TryMod(rawName, out _, out var rawId))
+                    target = string.Equals(rawId, imageId, StringComparison.Ordinal);
             }
             if (target)
             {
