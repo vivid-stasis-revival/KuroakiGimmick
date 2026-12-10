@@ -119,7 +119,7 @@ public sealed partial class SceneRenderer : IDisposable
         attachments = new((slot,w,h)=>new(g,w,h,linear:FramePipeline.LinearSampling(slot)),t=>t.Dispose(),_=>canvas.Flush());
         Final = new(g, 320, 180);
         customEffects = new(canvas,attachments);
-        customGimmicks = new(canvas);
+        customGimmicks = new(canvas,attachments);
         nativeGimmick = new(canvas,attachments);
         nativeSequence = new(canvas, nativeGimmick, customEffects);
     }

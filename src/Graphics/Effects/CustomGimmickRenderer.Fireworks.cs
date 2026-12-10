@@ -5,31 +5,10 @@ namespace KuroakiGimmick.Graphics;
 
 public sealed partial class CustomGimmickRenderer
 {
-    Target? fireworkMask;
-    Shader fireworkCutout, fireworkComposite;
-    internal const string FireworkCutoutSource = """
-        #version 330 core
-        in vec2 v_vTexcoord; in vec4 v_vColour;
-        uniform sampler2D gm_BaseTexture;
-        out vec4 fragColor;
-        void main() {
-            vec4 c=texture(gm_BaseTexture,v_vTexcoord)*v_vColour;
-            if(c.a<=1.0/255.0) discard;
-            // R carries monochrome intensity; G carries source coverage. Both
-            // channels then receive XOR blending without changing Canvas alpha.
-            fragColor=vec4(c.r,c.a,0.0,1.0);
-        }
-        """;
-    internal const string FireworkCompositeSource = """
-        #version 330 core
-        in vec2 v_vTexcoord; in vec4 v_vColour;
-        uniform sampler2D gm_BaseTexture;
-        out vec4 fragColor;
-        void main() {
-            vec2 mask=texture(gm_BaseTexture,v_vTexcoord).rg;
-            fragColor=vec4(v_vColour.rgb*mask.r,mask.g*v_vColour.a);
-        }
-        """;
+    readonly KenomaGMK.SDL3.FrameTargets<Target> attachments;
+    readonly Shader fireworkCutout, fireworkComposite;
+    internal static string FireworkCutoutSource => KenomaGMK.SDL3.FireworkShaders.CutoutSource;
+    internal static string FireworkCompositeSource => KenomaGMK.SDL3.FireworkShaders.CompositeSource;
 
     /// <summary>采样自定义烟花时间轴并绘制飞行与爆裂效果。</summary>
     /// <param name="scene">要绘制到的场景目标。</param>
@@ -39,26 +18,27 @@ public sealed partial class CustomGimmickRenderer
     {
         if (session.Chart.ObjectName != "obj_custom_gimmick") return;
         var timeline = session.Timeline;
-        var groups = CustomGimmickEmitter.EvaluateFireworkGroups(time, timeline.Fireworks, timeline.CustomFireworkColor);
+        var groups = CustomGimmickEmitter.FireworkBatches(time, timeline.Fireworks, timeline.CustomFireworkColor);
         if (groups.Count == 0) return;
-        fireworkMask ??= new(canvas.Gpu, 320, 180);
+        var fireworkMask = attachments[KenomaGMK.Graphics.Scene.RenderPipeline.Attachment.FireworkMask];
         // 同色对象在同一原生分辨率遮罩上执行 XOR；重叠后为黑色的区域在合成时透明。
         foreach (var group in groups)
         {
             canvas.Begin(fireworkMask, 320, 180, 320, 180, new(0, 0, 0, 0));
             canvas.Blend(BlendFactor.InverseDestinationColor, BlendFactor.InverseSourceColor);
-            foreach (var rocket in group.Rockets)
-                if (Image(session, "sp_sc_firework_star_0") is { } star)
-                    canvas.Quad(star, new((float)(rocket.X - rocket.Size / 2), (float)(rocket.Y - rocket.Size / 2),
-                        (float)rocket.Size, (float)rocket.Size), Color.White, angle: (float)rocket.Angle, shader: fireworkCutout);
-            foreach (var pose in group.Fragments)
-                if (Image(session, "sp_sc_firework_particle_" + pose.Frame) is { } fragment)
-                    canvas.Quad(fragment, new((float)pose.X - 4, (float)pose.Y - 4, 9, 9), Color.White, shader: fireworkCutout);
+            foreach (var cmd in group.Sprites)
+            {
+                if (Image(session,cmd.Sprite+"_"+cmd.Frame) is not { } texture) continue;
+                bool rocket = cmd.Sprite == "sp_sc_firework_star";
+                int extent = rocket ? 14 : 9, origin = rocket ? 7 : 4;
+                canvas.Quad(texture,new(cmd.Position.X-origin*cmd.Scale.X, cmd.Position.Y-origin*cmd.Scale.Y,
+                    extent*cmd.Scale.X, extent*cmd.Scale.Y), Color.White,angle:-cmd.Angle,shader:fireworkCutout);
+            }
             canvas.Flush();
             canvas.Blend(BlendFactor.SourceAlpha, BlendFactor.InverseSourceAlpha);
             canvas.Begin(scene, scene.Texture.Width, scene.Texture.Height, 320, 180);
             // col_convert 交换 GML 输入的 BGR 通道，谱面提供的是 RGB。
-            canvas.Quad(fireworkMask.Texture, new(0, 0, 320, 180), Color.Hex((uint)Math.Clamp(group.Rgb, 0, 16777215)), shader: fireworkComposite);
+            canvas.Quad(fireworkMask.Texture, new(0, 0, 320, 180), Color.Hex(group.Rgb), shader: fireworkComposite);
             canvas.Flush();
         }
     }
