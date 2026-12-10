@@ -198,12 +198,20 @@ internal static class MpfRuntimeChecks
 
             var invalid = Load("::Main::\nset_mod_val(\"cover1\", );");
             Check(invalid.Chart.Diagnostics.Any(d => d.Error), "bad script diagnosed without aborting timeline construction");
-            var excessive = Load("::Main::\n", files: dir =>
+            // The ENCORE.test fixture is itself one of the 256 physical files.
+            void Extras(string dir, int count)
             {
-                for (int i = 0; i < 256; i++) File.WriteAllText(Path.Combine(dir, "GLOBAL.extra" + i + ".vsmpf"), "::Main::\n");
-            });
-            Check(excessive.Chart.Diagnostics.Any(d => d.Error && d.Message.Contains("256", StringComparison.Ordinal)),
-                "too many files diagnosed without aborting timeline construction");
+                for (int i = 0; i < count; i++)
+                    File.WriteAllText(Path.Combine(dir, $"FINALE.extra{i}.vsmpf"), "::Main::\n");
+            }
+            var atLimit = Load("::Main::\nset_mod_val(\"cover1\", .7);", files: dir => Extras(dir, 255));
+            Near(atLimit.Time.Get("cover1", 1), .7, "256 files still execute the referenced script");
+            var excessive = Load("::Main::\n", files: dir => Extras(dir, 256));
+            Check(excessive.Chart.Diagnostics.Count(d => d.Error && d.Message.Contains("256", StringComparison.Ordinal)) == 1
+                && !excessive.Chart.Diagnostics.Any(d => d.Error && d.Message.Contains("preview stopped", StringComparison.Ordinal)),
+                "257 physical files produce one catalog error on the preview chart");
+            var unused = Load("::Main::\n", c => c.PerFrame.Clear(), files: dir => Extras(dir, 256));
+            Check(!unused.Chart.Diagnostics.Any(d => d.Error), "no per-frame events require no offline scripts");
 
             var arrays = Load("::Init::\nvar values = [];\nvar i = 0;\nwhile (i < 20) { array_push(values, array_create(100000)); i += 1; }\n::Main::\n");
             Check(arrays.Chart.Diagnostics.Any(d => d.Error && d.Message.Contains("MemoryLimitReached", StringComparison.Ordinal)),
