@@ -47,28 +47,19 @@ public sealed partial class NativeGimmickRenderer
             var mode = localEffect ?? current.Data?.PostModes.GetValueOrDefault(0);
             if (filtered && mode != null && shaders.TryGetValue(mode.Shader, out program))
             {
+                var pass=RoomEffectEvaluator.ToShaderPass(mode,scalar=>scalar.Value(session.Timeline,time));
+                var inputs=ResolveImages(program,pass,texture,pinned);
                 canvas.Flush();
-                var uniforms=FrameBinding.Evaluate(mode,scalar=>scalar.Value(session.Timeline,time));
-                foreach(var (key,values) in uniforms)
-                {
-                    if(values.Any(n=>!double.IsFinite(n)||Math.Abs(n)>float.MaxValue))
-                    { current.Fail(name,"Invalid sequence shader value.");return; }
-                    program.Write(key,values);
-                }
-                int unit = 1;
-                foreach (var sampler in mode.Samplers)
-                {
-                    if (Image(sampler.Value, repeat: true, linear: mode.LinearSamplers.Contains(sampler.Key)) is not { } image) return;
-                    PinImage(image);
-                    pinned.Add(image);
-                    canvas.Gpu.BindTexture(unit, image);
-                    program.Int(sampler.Key, unit++);
-                }
+                program.BindMaterial(pass,inputs,texture,time);
             }
             var matrix = Matrix3x2.CreateTranslation(-sprite.OriginX, -sprite.OriginY) * Matrix3x2.CreateScale((float)sx, (float)sy) * Matrix3x2.CreateTranslation((float)x, (float)y);
             canvas.Polygon(texture, Vector2.Transform(Vector2.Zero, matrix), Vector2.Transform(new(sprite.Width, 0), matrix),
                 Vector2.Transform(new(0, sprite.Height), matrix), Vector2.Transform(new(sprite.Width, sprite.Height), matrix), Color.White.Alpha(alpha), shader: program);
             canvas.Flush();
+        }
+        catch(Exception e) when (ResourcePaths.IsResourceError(e))
+        {
+            current.Fail(name,e.Message);
         }
         finally
         {

@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using KuroakiGimmick.Native;
+using KenomaGMK.Graphics.Scene;
 using static KuroakiGimmick.Native.Sdl;
 
 namespace KuroakiGimmick.Graphics;
@@ -120,6 +121,36 @@ public sealed unsafe class Shader : IDisposable, KenomaGMK.Runtime.Effects.IUnif
         for (int i=0;i<lanes.Length;i++) lanes[i]=(float)values[i];
         Set(name,lanes);
     }
+    internal MaterialInputs<Texture> ResolveMaterial(NativeShaderPass pass,Texture source,Func<string,bool,bool,Texture> load,
+        string? transientName=null,Texture? transient=null)
+    {
+        static MaterialImage<Texture> Image(Texture t)=>new(t,new(t.Width,t.Height));
+        return new(pass,fragment.Samplers,Image(source),(id,repeat,linear)=>Image(load(id,repeat,linear)),
+            transientName,transient==null?default:Image(transient));
+    }
+
+    internal void BindMaterial(NativeShaderPass pass,MaterialInputs<Texture> inputs,Texture source,double seconds)
+    {
+        // KG's queued draws snapshot units and uniform blocks. Only this last step depends on KG GPU objects.
+        for(int slot=0;slot<inputs.Slots.Length;slot++)
+        {
+            var resource=inputs.Slots[slot].Resource;
+            int unit=ReferenceEquals(resource.Image,source)?0:slot+1;
+            if(unit!=0)gpu.BindTexture(unit,resource.Image);
+            SamplerUnits[slot]=unit;
+        }
+        void WriteBlock(KenomaGMK.SDL3.PackedShader stage,byte[] block)
+        {
+            foreach(var field in stage.Uniforms)
+            {
+                var value=MaterialLayout.ResolveUniform(field.Name,pass,seconds,new(source.Width,source.Height),inputs.Extents,false);
+                if(value!=null)UniformBlock.Write<double>(block,field.Offset,value.Length,1,field.Type is "int" or "bool",value);
+            }
+        }
+        WriteBlock(vertex,VertexUniforms);
+        WriteBlock(fragment,FragmentUniforms);
+    }
+
     /// <summary>同名 sampler 写入纹理单元索引；其它整型 uniform 写入两阶段参数块。</summary>
     /// <param name="name">uniform 名称。</param>
     /// <param name="value">要写入的整数。</param>

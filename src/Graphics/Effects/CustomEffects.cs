@@ -163,19 +163,10 @@ public sealed class CustomEffects : IDisposable
                     KenomaGMK.Graphics.Scene.BuiltinMaterial.Combine=>combine,
                     _ => throw new InvalidDataException("Unknown source FX filter")
                 };
-                var sampled=auxiliaryName!=null?auxiliary:texture;
-                if(sampled!=null)Bind(sampled,1);
-                canvas.Pass(target,source,shader,program=>
-                {
-                    foreach(var (name,value) in pass.Uniforms)program.Write(name,value);
-                    if(auxiliaryName!=null)program.Int(auxiliaryName,1);
-                    if(texture!=null)foreach(string name in pass.Samplers.Keys)
-                    {
-                        program.Int(name,1);
-                        program.Vec2(name+"TexelSize",1d/texture.Width,1d/texture.Height);
-                        program.Vec2(name+"Dimensions",texture.Width,texture.Height);
-                    }
-                });
+                var inputs=shader.ResolveMaterial(pass,source,(id,_,_)=>texture ?? throw new InvalidDataException("Missing room sampler: "+id),
+                    auxiliaryName,auxiliary);
+                canvas.Pass(target,source,shader,program=>program.BindMaterial(pass,inputs,source,
+                    pass.Uniforms.TryGetValue("gm_pTime",out var t)&&t.Length!=0?t[0]:0));
             },(target,source)=>canvas.Pass(target,source,canvas.Basic));
     }
 

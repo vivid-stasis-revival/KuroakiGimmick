@@ -60,38 +60,10 @@ public sealed partial class NativeGimmickRenderer
         }
         try
         {
-            var uniforms = evaluated?.Uniforms ?? FrameBinding.Evaluate(mode, scalar => scalar.Value(session.Timeline, time));
-            foreach(var (name,values) in uniforms)
-                if(values.Any(value=>!double.IsFinite(value)||Math.Abs(value)>float.MaxValue))
-                    throw new InvalidDataException("Shader uniform is not a finite float: "+name);
-            var samplers = new List<(string Name, Texture Image)>();
-            foreach (var (name, textureName) in mode.Samplers)
-            {
-                var image = Image(textureName, repeat: !mode.ClampSamplers.Contains(name, StringComparer.Ordinal), linear: mode.LinearSamplers.Contains(name, StringComparer.Ordinal));
-                if (image == null)
-                {
-                    return false;
-                }
-                samplers.Add((name, image));
-                PinImage(image);
-                pinned.Add(image);
-            }
+            var pass = evaluated ?? RoomEffectEvaluator.ToShaderPass(mode,scalar=>scalar.Value(session.Timeline,time));
+            var inputs = ResolveImages(shader,pass,input,pinned);
             canvas.Flush();
-            for (int index = 0; index < samplers.Count; index++)
-            {
-                canvas.Gpu.BindTexture(index + 1, samplers[index].Image);
-            }
-            canvas.Pass(output, input, shader, program =>
-            {
-                foreach (var (name,values) in uniforms) program.Write(name,values);
-                for (int index = 0; index < samplers.Count; index++)
-                {
-                    var sampler = samplers[index];
-                    program.Int(sampler.Name, index + 1);
-                    // GameMaker 生成的滤镜都依赖这个约定俗成的 <name>TexelSize 配套 uniform。
-                    program.Vec2(sampler.Name + "TexelSize", 1.0 / sampler.Image.Width, 1.0 / sampler.Image.Height);
-                }
-            }, preserveAlpha: preserveAlpha);
+            canvas.Pass(output,input,shader,program=>program.BindMaterial(pass,inputs,input,time),preserveAlpha:preserveAlpha);
             return true;
         }
         catch (Exception exception) when (ResourcePaths.IsResourceError(exception))
@@ -105,5 +77,13 @@ public sealed partial class NativeGimmickRenderer
             foreach (var image in pinned) UnpinImage(image);
         }
     }
+    KenomaGMK.Graphics.Scene.MaterialInputs<Texture> ResolveImages(Shader shader,KenomaGMK.Graphics.Scene.NativeShaderPass pass,
+        Texture input,List<Texture> pins) => shader.ResolveMaterial(pass,input,(asset,repeat,linear)=>
+        {
+            var image=Image(asset,repeat:repeat,linear:linear) ?? throw new InvalidDataException("Missing shader sampler: "+asset);
+            PinImage(image);pins.Add(image);
+            return image;
+        });
+
 }
 
