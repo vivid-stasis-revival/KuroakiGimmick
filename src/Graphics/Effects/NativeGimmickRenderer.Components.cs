@@ -158,7 +158,7 @@ public sealed partial class NativeGimmickRenderer
                     DrawSpriteDialogueForeground(session, time);
                     break;
                 case ("price-dialogue", GimmickComponentStage.BeforePost):
-                    DrawPriceDialogueDialogue(session, time, ui);
+                    DrawPriceDialogue(session, time, ui, GimmickStages.Scene);
                     break;
                 case ("jacket-particles", GimmickComponentStage.BeforePost):
                     DrawLayeredParticlesFinal(session, time);
@@ -180,7 +180,7 @@ public sealed partial class NativeGimmickRenderer
                     DrawSideStarFieldEndBlip(session, time);
                     break;
                 case ("price-dialogue", GimmickComponentStage.Gui):
-                    DrawPriceDialogueGui(session, time, ui);
+                    DrawPriceDialogue(session, time, ui, GimmickStages.Gui);
                     break;
                 case ("jacket-particles", GimmickComponentStage.EndingGui):
                     DrawLayeredParticlesEndingGui(session, time);

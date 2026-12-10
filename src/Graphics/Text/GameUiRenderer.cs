@@ -100,9 +100,31 @@ public sealed partial class GameUiRenderer : IDisposable
 
     void DrawLabel(NativeTextCommand command, string font)
     {
-        float x = command.X - command.Align * .5f * Width(font, command.Text) * command.Scale;
-        var color = Color.GameMaker(command.ColorBgr).Alpha(command.Alpha);
-        Text(font, command.Text, x, command.Y, color, color, scale: command.Scale);
+        void Line(string line, float y)
+        {
+            float x = command.X;
+            if (command.Align != 0) x -= command.Align * .5f * Width(font, line) * command.Scale;
+            var top = Color.GameMaker(command.ColorBgr).Alpha(command.Alpha);
+            var bottom = Color.GameMaker(command.BottomColorBgr ?? command.ColorBgr).Alpha(command.Alpha);
+            if (command.Outline)
+            {
+                var outline = Color.GameMaker(command.OutlineColorBgr).Alpha(command.Alpha);
+                for (int dx = -1; dx <= 1; dx++) for (int dy = -1; dy <= 1; dy++)
+                    if (dx != 0 || dy != 0) Text(font, line, x + dx * command.Scale, y + dy * command.Scale,
+                        outline, outline, scale: command.Scale);
+            }
+            Text(font, line, x, y, top, bottom, scale: command.Scale);
+        }
+        if (command.WrapWidth <= 0) Line(command.Text, command.Y);
+        else
+        {
+            float y = command.Y;
+            foreach (var row in NativeStoryState.Wrap(command.Text, text => Width(font, text) * command.Scale, command.WrapWidth))
+            {
+                Line(row, y);
+                y += command.LineHeight;
+            }
+        }
     }
 
     /// <summary>居中分支复用 Width，两处的 kerning 规则必须一致；top/bottom 是原版字面的上下渐变色，不是描边。</summary>
