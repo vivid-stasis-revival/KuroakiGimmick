@@ -336,8 +336,9 @@
     <KenomaBuildNative Condition="'$(KenomaBuildNative)' == '' and '$(KuroakiSwitch)' != 'true' and '$(KuroakiShaderBaker)' != 'true' and '$(KenomaMotionLibrary)' == '' and !$(TargetFramework.Contains('-android')) and !$(TargetFramework.Contains('-ios'))">true</KenomaBuildNative>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="ThirdParty/KenomaGMK/src/KenomaGMK.Native/KenomaGMK.Native.csproj"
-                      AdditionalProperties="KenomaBuildNative=$(KenomaBuildNative)" />
+    <ProjectReference Include="ThirdParty/KenomaGMK/src/KenomaGMK.Native/KenomaGMK.Native.csproj">
+      <AdditionalProperties Condition="'$(KenomaBuildNative)' != ''">KenomaBuildNative=$(KenomaBuildNative)</AdditionalProperties>
+    </ProjectReference>
   </ItemGroup>
   <!-- 发布时烘焙当前源码。baker 使用构建机上的 SDK，输出只有阶段字节码与参数布局。 -->
   <Target Name="BakeKenomaPublishShaders" AfterTargets="ComputeFilesToPublish"
