@@ -17,8 +17,8 @@ public sealed partial class NativeGimmickRenderer
         if (session.NativeGimmick.Behavior("multiply-jacket") is not { } component) return false;
         Prepare(session);
         string mod = component.Mod("frame");
-        string sprite;
-        int frame = 0, index = 0;
+        int index = 0;
+        double frame = 0;
         if (component.SpriteLists.TryGetValue("variants", out var variants))
         {
             if (!ReferenceEquals(selectionOwner, session.Timeline))
@@ -27,25 +27,28 @@ public sealed partial class NativeGimmickRenderer
                 selectionState = new(session.Timeline, mod, variants.Length);
             }
             index = selectionState!.At(time);
-            if (index == (int)component.Number("skipIndex", -1)) return true;
-            sprite = variants[index];
         }
         else
         {
-            sprite = component.Sprite("atlas");
-            if (current == null || !current.Sprites.TryGetValue(sprite, out var info)) return false;
+            // A missing atlas leaves jacket rendering to KG. Reduce the double before
+            // conversion so an arbitrarily long offline seek still wraps its frame.
+            if (current == null || !current.Sprites.TryGetValue(component.Sprite("atlas"), out var atlas)
+                || atlas.Frames.Count == 0) return false;
             double value = session.Timeline.Get(mod, time);
             if (!double.IsFinite(value)) return false;
-            frame = (int)((Math.Floor(value) % info.Frames.Count + info.Frames.Count) % info.Frames.Count);
+            frame = (Math.Floor(value) % atlas.Frames.Count + atlas.Frames.Count) % atlas.Frames.Count;
         }
-        if (Image(sprite, frame, linear: component.Flag("linear", true)) is { } texture)
+        behaviorSprites.Clear();
+        int order = 0;
+        KenomaGMK.Runtime.Behaviors.NativeBehaviorEmitter.EmitMultiplyJacket(current?.Data, component,
+            index, _ => frame, behaviorSprites, ref order);
+        canvas.Blend(BlendFactor.DestinationColor, BlendFactor.Zero);
+        try
         {
-            canvas.Blend(BlendFactor.DestinationColor, BlendFactor.Zero);
-            canvas.Quad(texture, new((float)component.Number("x", 0), (float)component.Number("y", 0),
-                (float)component.Number("width", 320), (float)component.Number("height", 180)), Color.White);
-            canvas.Blend(BlendFactor.SourceAlpha, BlendFactor.InverseSourceAlpha);
-            canvas.Flush();
+            foreach (var cmd in behaviorSprites) DrawBehaviorSprite(cmd, component.Flag("linear", true));
         }
+        finally { canvas.Blend(BlendFactor.SourceAlpha, BlendFactor.InverseSourceAlpha); }
+        canvas.Flush();
         return true;
     }
 }
