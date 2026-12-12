@@ -19,6 +19,15 @@ public sealed partial class Session
     public Timeline Timeline { get; }
     /// <summary>自动演奏的判定表；命中特效与计分 HUD 共用这一份，保证画面上炸开的那一下和数字跳的那一下是同一次判定。</summary>
     public ScoreState Score { get; }
+    readonly Lazy<EnhanceAutoPlan> autoPlan;
+    static Lazy<EnhanceAutoPlan> CreatePlan(NoteIndex index, IBeatClock bpm, ScoreState score) =>
+        new(() => new EnhanceAutoPlan(index, bpm, score));
+    // 公共完美预览压缩存储 Hold；模拟需要逐次记录判定，因此在展开 tick 前检查数量。
+    internal bool CanEnhanceAuto => Score.NoteCount <= ResourceLimits.MaxEvents || (Score.NoteCount < Array.MaxLength && ChartLoadLimits.Unlimited);
+    internal EnhanceAutoPlan? EnhanceAuto => Project.EnhanceAuto && CanEnhanceAuto ? autoPlan.Value : null;
+    internal PlayedHits Played => new(Score, EnhanceAuto);
+    internal long PlayedCombo(double time) => EnhanceAuto?.Combo(time) ?? Score.Combo(time);
+    internal double? LastJudgement(double time) => EnhanceAuto is { } plan ? plan.LastJudgement(time) : Score.LastHit(time);
     /// <summary>本会话音符的可见区间索引。</summary>
     public NoteIndex NoteIndex { get; }
     /// <summary>按谱面与 BPM 映射统计的事件密度。</summary>
@@ -265,6 +274,7 @@ public sealed partial class Session
             && reuseAudioFrom.noteBpmSettings == noteBpmSettings;
         NoteIndex = reuseNotes ? reuseAudioFrom!.NoteIndex : new(Chart.Notes, Timeline.Bpm);
         Score = reuseNotes ? reuseAudioFrom!.Score : new(Chart, Timeline.Bpm);
+        autoPlan = reuseNotes ? reuseAudioFrom!.autoPlan : CreatePlan(NoteIndex, Timeline.Bpm, Score);
         EventDensity = new(Chart, Timeline.Bpm);
         // 原版回调忽略 proxy 参数；只有实际求值的 proxy 轨道才启用视图，以免回调元数据意外用透明 proxy 遮住玩法区域。
         HasProxyEvents = Timeline.Tracks.Keys.Any(static key => key.Proxy >= 0) || Timeline.HasMpfProxyWrites;

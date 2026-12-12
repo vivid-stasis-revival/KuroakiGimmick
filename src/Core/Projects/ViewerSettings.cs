@@ -51,6 +51,19 @@ public sealed class ViewerSettings
         }
         WorkspacePresets = safe;
     }
+    // Device-local feedback choices are not embedded in portable SGV projects.
+    public string HitSoundFile { get; set; } = "";
+    public double HitSoundVolume { get; set; } = 1;
+    public bool HitSoundHoldTicks { get; set; } = true;
+    public double LaneBeamOpacity { get; set; }
+    public bool EnhanceAuto { get; set; }
+
+    internal void ApplyFeedback(ViewerProject p)
+    {
+        p.LaneBeamOpacity = LaneBeamOpacity;
+        p.EnhanceAuto = EnhanceAuto;
+    }
+
     // 性能偏好保存在设备设置中。
     /// <summary>计算引擎偏好，默认 optimization。</summary>
     public string CalculationEngine { get; set; } = "optimization";
@@ -246,6 +259,10 @@ public sealed class ViewerSettings
                 throw new JsonException("Settings file exceeds the safe size limit.");
             // 最近工程是可丢弃的设备历史：它坏了只清这一项，不连带丢掉音量、字体等其它偏好。
             var data = JsonNode.Parse(File.ReadAllText(path));
+            // 兼容改名前的本地预览设置；下次保存只写 EnhanceAuto。
+            if (data is JsonObject prefs && prefs["DjAuto"] is JsonValue legacy &&
+                legacy.TryGetValue<bool>(out bool enabled) && !prefs.ContainsKey(nameof(EnhanceAuto)))
+                prefs[nameof(EnhanceAuto)] = enabled;
             string? recentKey = (data as JsonObject)?.Select(pair => pair.Key)
                 .FirstOrDefault(key => string.Equals(key, nameof(RecentProjects), StringComparison.OrdinalIgnoreCase));
             if (data is JsonObject obj && recentKey != null && obj.TryGetPropertyValue(recentKey, out var recents))
@@ -267,6 +284,9 @@ public sealed class ViewerSettings
             settings.CalculationEngine = ValidCalculationEngine(settings.CalculationEngine);
             settings.AudioEngine = ValidAudioEngine(settings.AudioEngine);
             settings.UiLanguage = Core.UiLanguage.Normalize(settings.UiLanguage);
+            settings.HitSoundFile ??= "";
+            settings.HitSoundVolume = Math.Clamp(settings.HitSoundVolume, 0, 1);
+            settings.LaneBeamOpacity = Math.Clamp(settings.LaneBeamOpacity, 0, 1);
             settings.NormalizeRecentProjects();
             return settings;
         }

@@ -215,7 +215,12 @@ public sealed partial class Session
                 ["enabled"] = Project.GameUiEnabled,
                 ["font"] = Project.GameUiFont,
                 ["song"] = AppJson.Node(Song),
-                ["scoring"] = "No input judgement; score and EX start at zero. Decorative score images authored in VSP remain chart-controlled."
+                ["scoring"] = EnhanceAuto != null ? "EnhanceAuto: deterministic four-key planning with 6222 timing windows; not a proof of impossibility." : "Perfect preview; no physical input.",
+                ["enhanceAuto"] = EnhanceAuto != null,
+                ["virtualPresses"] = EnhanceAuto?.PressCount,
+                ["missedJudgements"] = EnhanceAuto?.MissCount,
+                ["judgements"] = EnhanceAuto?.Report(time is double sample ? SceneTime(sample) : null),
+                ["heldKeyMask"] = time is double at ? EnhanceAuto?.Mask(SceneTime(at)) : null
             },
             ["fx"] = new JsonObject
             {

@@ -19,6 +19,8 @@ namespace KuroakiGimmick.Core;
 public sealed record ExportOptions(string Path, double Start, double End, int Fps = 60, int Width = 1920, int Height = 1080, bool Notes = true,
     bool Effects = true, bool Overwrite = false, int RenderWorkers = 1)
 {
+    internal NoteHitSound? HitSound { get; init; }
+
     // 各工作线程独占 GPU 上下文，数量上限及初始默认值取可用逻辑核心数。
     /// <summary>可为视频导出配置的最大渲染线程数。</summary>
     public static int MaxRenderWorkers => Math.Max(1, Environment.ProcessorCount);

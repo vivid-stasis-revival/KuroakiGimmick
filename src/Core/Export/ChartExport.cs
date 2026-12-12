@@ -19,13 +19,29 @@ public static class ChartExport
     static readonly StringComparison PathComparison = StringComparison.OrdinalIgnoreCase;
     static readonly HashSet<string> ToolDirectories = new(StringComparer.OrdinalIgnoreCase)
     { ".kuroaki", ".git", ".svn", "__MACOSX", "node_modules", "bin", "obj", "dist", ".vs", ".idea" };
+
+    // iOS Documents 可能以 /var 开头，而文件选择器和工作目录可能返回 /private/var。
+    // 只展开 Apple 系统根目录的这一条固定映射，不能用 realpath 跟随用户目录中的链接。
+    static readonly bool AppleVarAlias = (OperatingSystem.IsIOS() || OperatingSystem.IsMacOS() || OperatingSystem.IsMacCatalyst())
+        && new DirectoryInfo("/var").LinkTarget is "private/var" or "/private/var";
+
+    static string ExportPath(string path)
+    {
+        string full = Path.GetFullPath(path);
+        return AppleVarAlias && (full == "/var" || full.StartsWith("/var/", StringComparison.Ordinal))
+            ? "/private" + full : full;
+    }
+
     /// <summary>判断 <paramref name="path"/> 是否等于 <paramref name="directory"/> 或位于其内部；用于阻止导出目标与源目录相互嵌套。</summary>
     /// <param name="path">候选路径。</param>
     /// <param name="directory">参照目录。</param>
     /// <returns>路径等于该目录或位于其下时为 true。</returns>
-    public static bool Inside(string path, string directory) =>
-        Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar).Equals(Path.GetFullPath(directory).TrimEnd(Path.DirectorySeparatorChar), PathComparison) ||
-        Path.GetFullPath(path).StartsWith(Path.GetFullPath(directory).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, PathComparison);
+    public static bool Inside(string path, string directory)
+    {
+        string full = ExportPath(path).TrimEnd(Path.DirectorySeparatorChar);
+        string root = ExportPath(directory).TrimEnd(Path.DirectorySeparatorChar);
+        return full.Equals(root, PathComparison) || full.StartsWith(root + Path.DirectorySeparatorChar, PathComparison);
+    }
     static string Hash(byte[] data) => Convert.ToHexString(SHA256.HashData(data));
     static string HashFile(string path, CancellationToken cancellation = default)
     {
@@ -43,9 +59,10 @@ public static class ChartExport
     static void NoLinks(string path)
     {
         // 连父目录一起检查：链接目录下的普通子项同样会把写入引到预定导出根之外。
+        path = ExportPath(path);
         FileSystemInfo? item = File.Exists(path) ? new FileInfo(path) : new DirectoryInfo(path);
         for (; item != null; item = item is FileInfo file ? file.Directory : ((DirectoryInfo)item).Parent)
-            if (item.LinkTarget != null || item.Exists && (item.Attributes & FileAttributes.ReparsePoint) != 0)
+            if (ExportFiles.IsLinked(item))
                 throw new IOException("Linked paths are not exported: " + item.FullName);
     }
     /// <summary>
@@ -89,7 +106,7 @@ public static class ChartExport
     public static ChartExportPlan Prepare(ChartExportInput input, ChartExportKind kind, string destination,
         CancellationToken cancellation = default, bool overwrite = false, bool putImageGimmickIntoAssetsFolder = false)
     {
-        destination = Path.GetFullPath(destination);
+        destination = ExportPath(destination);
         var warnings = new List<string>();
         var files = new Dictionary<string, ChartExportPlan.Item>(StringComparer.OrdinalIgnoreCase);
         void Bytes(string name, byte[] data)
@@ -101,7 +118,7 @@ public static class ChartExport
         {
             cancellation.ThrowIfCancellationRequested();
             name = Portable(name);
-            path = Path.GetFullPath(path);
+            path = ExportPath(path);
             if (!File.Exists(path)) throw new FileNotFoundException("Export dependency missing.", path);
             NoLinks(path);
             if (files.TryGetValue(name, out var prior))
@@ -206,7 +223,8 @@ public static class ChartExport
         else
         {
             string chart = input.Project.Chart ?? throw new InvalidOperationException("Chart Folder requires an attached VSC/VSB.");
-            string root = Path.GetDirectoryName(Path.GetFullPath(chart))!;
+            chart = ExportPath(chart);
+            string root = Path.GetDirectoryName(chart)!;
             // 目标与源互不嵌套，避免污染源谱面目录。
             if (Inside(destination, root) || Inside(root, destination))
                 throw new IOException("Choose a NEW folder outside the source chart folder and its parents.");
@@ -218,7 +236,7 @@ public static class ChartExport
                     part.EndsWith(".editor-texts", StringComparison.OrdinalIgnoreCase) || part.StartsWith(".kuroaki-", StringComparison.OrdinalIgnoreCase));
             void Dependency(string path)
             {
-                path = Path.GetFullPath(path);
+                path = ExportPath(path);
                 if (!Inside(path, root) || ToolPath(path) || IgnoreFile(path))
                     throw new IOException("Export dependency must be a song resource outside editor/cache folders: " + path);
                 Copy(Path.GetRelativePath(root, path), path);
@@ -292,7 +310,7 @@ public static class ChartExport
             // 非 VSP 资源保留原目录语义；VSP 图片单独走 ImageResource，绝不再把 .kuroaki、暂存目录或路径哈希泄漏到成品。
             string Resource(string path)
             {
-                path = Path.GetFullPath(path);
+                path = ExportPath(path);
                 string name = Inside(path, root) && !ToolPath(path) && !IgnoreFile(path) ? Path.GetRelativePath(root, path).Replace('\\', '/') :
                     "resources/" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(path)))[..12].ToLowerInvariant() + "_" + Path.GetFileName(path);
                 Copy(name, path);
@@ -325,6 +343,7 @@ public static class ChartExport
             string? InternalOnly(string? path)
             {
                 if (path == null) return null;
+                path = ExportPath(path);
                 if (!Inside(path, root)) throw new IOException("Move explicitly attached preview manifests/assets into the song folder before Chart Folder export: " + path);
                 if (ToolPath(path)) throw new IOException("Preview manifests/assets must be outside editor/cache folders: " + path);
                 if (File.Exists(path)) Dependency(path);
@@ -355,11 +374,12 @@ public static class ChartExport
         NoLinks(destination);
         if (kind == ChartExportKind.ChartFolder && (File.Exists(destination) || !overwrite && Directory.Exists(destination)))
             throw new IOException("Chart Folder destination already exists. Choose a new folder name.");
+        var protectedPaths = input.ProtectedPaths.Select(ExportPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var item in files.Values)
         {
             string output = Path.GetFullPath(item.Name, baseDir);
             // ProtectedPaths 是当前会话正在使用的源文件；导出绝不能就地覆盖它们。
-            if (input.ProtectedPaths.Any(p => output.Equals(p, PathComparison))) throw new IOException("Refusing to overwrite a source file: " + output);
+            if (protectedPaths.Contains(output)) throw new IOException("Refusing to overwrite a source file: " + output);
             NoLinks(output);
             ExportFiles.Validate(output, overwrite);
         }
@@ -377,6 +397,7 @@ public static class ChartExport
         bool folder = plan.Kind == ChartExportKind.ChartFolder;
         // 1. 在目标附近准备暂存目录，并记录需要在失败时恢复的文件。
         string parent = Path.GetDirectoryName(plan.Destination)!;
+        NoLinks(parent);
         Directory.CreateDirectory(parent);
         NoLinks(parent);
         string stage = Path.Combine(parent, ".kuroaki-export-" + Guid.NewGuid().ToString("N"));

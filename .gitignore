@@ -3,6 +3,10 @@
 /Assets/*
 !/Assets/App/
 !/Assets/tips.json
+# Only the original synthesized example is public; never stage user sound packs.
+!/Assets/HitSound/
+/Assets/HitSound/*
+!/Assets/HitSound/Note 1.ogg
 /GameUI_*/
 /GimmickExtras_*/
 /RoomFX_*/

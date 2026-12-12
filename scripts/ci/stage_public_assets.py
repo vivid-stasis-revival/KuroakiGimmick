@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Stage only tracked application branding/tips; never copy private game resources."""
+"""Stage only tracked application branding, tips and synthetic hit sample; never copy private game resources."""
 import argparse
 from pathlib import Path
 import shutil
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
-ALLOWED = {'Assets/App/Kuroaki.png', 'Assets/App/Kuroaki.ico', 'Assets/App/Kuroaki.icns', 'Assets/tips.json'}
+ALLOWED = {'Assets/App/Kuroaki.png', 'Assets/App/Kuroaki.ico', 'Assets/App/Kuroaki.icns', 'Assets/tips.json', 'Assets/HitSound/Note 1.ogg'}
 
 def stage(destination):
     destination = destination.resolve()

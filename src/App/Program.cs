@@ -109,6 +109,7 @@ internal static class Program
             if (args.Contains("--rust-audio-test"))
             {
                 OptimizationAudioBridge.SelfTest();
+                NoteFeedbackChecks.Run();
                 return 0;
             }
             if (args.Contains("--rust-engine-test"))
@@ -161,6 +162,13 @@ internal static class Program
             }
             // --render-width 只改离屏分辨率，不改 320×180 逻辑空间；两个 delay 与 --offset 单位都是毫秒。
             Set("render-width", v => p.RenderWidth = int.Parse(v, CultureInfo.InvariantCulture));
+            p.EnhanceAuto = options.ContainsKey("enhance-auto") || options.ContainsKey("dj-auto");
+            Set("lane-beam-opacity", v =>
+            {
+                int percent = int.Parse(v, CultureInfo.InvariantCulture);
+                if (percent is < 0 or > 100) throw new ArgumentException("Lane beam opacity must be 0..100.");
+                p.LaneBeamOpacity = percent / 100d;
+            });
             Set("visual-delay", v => p.VisualDelayMs = double.Parse(v, CultureInfo.InvariantCulture));
             Set("audio-delay", v => p.AudioDelayMs = double.Parse(v, CultureInfo.InvariantCulture));
             Set("note-alignment", v => p.NoteAlignment = v.ToLowerInvariant() switch
@@ -182,6 +190,8 @@ internal static class Program
             Set("profile", v => p.Profile = v);
             // 覆盖值到此全部应用完毕，CPU 资源只构建一次。绝不能为了多覆盖一个选项再 new 一次 Session——那会重复解码音频、重建粒子。
             var session = new Session(p, projectPath);
+            if (p.EnhanceAuto && !session.CanEnhanceAuto)
+                throw new InvalidDataException($"EnhanceAuto: {session.Score.NoteCount:N0} judgements exceed the chart event limit.");
             if (options.ContainsKey("inspect"))
             {
                 // 绘制前的报告：只反映解析与资源装载结果。真实 shader 错误只可能出现在绘制后的 --snapshot --report 里。
@@ -224,6 +234,8 @@ internal static class Program
                     session.Project.PostProcessing && !options.ContainsKey("no-fx"), overwriteExports,
                     options.TryGetValue("render-workers", out var workers) ? int.Parse(workers, CultureInfo.InvariantCulture)
                         : ViewerSettings.ValidRenderWorkers(ViewerSettings.Load().VideoRenderWorkers));
+                if (options.TryGetValue("hit-sound", out var soundName))
+                    exportOptions = exportOptions with { HitSound = new(NoteHitSound.Load(NoteHitSound.Folder, soundName), 1, true) };
                 using var job = new VideoExport(canvas, renderer, session, exportOptions);
                 ConsoleCancelEventHandler cancel = (_, e) =>
                 {
@@ -494,6 +506,7 @@ internal static class Program
             "smoke-text-ui",
             "smoke-proxy-guides",
             "smoke-i18n",
+            "enhance-auto", "dj-auto",
             "no-notes",
             "no-fx",
             "no-ui",
@@ -534,6 +547,8 @@ internal static class Program
             "write-render-fixture",
             "render-width",
             "render-workers",
+            "hit-sound",
+            "lane-beam-opacity",
             "visual-delay",
             "audio-delay",
             "bpm",
@@ -579,7 +594,7 @@ internal static class Program
     KuroakiGimmick --inspect chart.vsb [--vsm file.vsm] [--vsp file.vsp]
     KuroakiGimmick --render project.sgv --out clip.mp4
                         [--start 30] [--end 45] [--fps 60] [--width 1920]
-                        [--no-notes] [--no-fx]
+                        [--no-notes] [--no-fx] [--hit-sound "Note 1.ogg"] [--lane-beam-opacity 0..100] [--enhance-auto]
     KuroakiGimmick --snapshot project.sgv --time 45 --out ui.ppm [--scene] [--pass-capture empty-directory]
     Info card:  --card chart.vsb --out card.png [--width 1280|1920|2560|3840]
                         (16:9 PNG for the chart's difficulty; default follows Settings)

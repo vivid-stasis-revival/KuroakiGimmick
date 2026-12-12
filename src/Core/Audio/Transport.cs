@@ -37,6 +37,12 @@ public sealed class Transport : IDisposable
     readonly Stopwatch watch = Stopwatch.StartNew();
     double anchor, position, speed = 1, volume = .8, duration = 1;
     AudioData? data;
+    NoteHitMixer? hitMixer;
+    readonly float[] hitBuffer = new float[8192];
+    // A chart without music needs an audio clock only while hit sounds are enabled.
+    static readonly AudioData Silence = new([], 48000, 2);
+    int SampleLimit(AudioData audio) => !ReferenceEquals(audio, Silence) ? audio.Samples.Length :
+        (int)Math.Min(int.MaxValue / audio.Channels, Math.Ceiling(duration * audio.Rate)) * audio.Channels;
     nint stream;
     int queuedSamples;
     double delaySeconds;
@@ -182,36 +188,62 @@ public sealed class Transport : IDisposable
             routeOffset = 0;
             data = audio;
             AudioError = null;
-            if (audio == null)
-            {
-                return;
-            }
-            if (!Sdl.SDL_InitSubSystem(0x10))
-            {
-                AudioError = Sdl.Error;
+            hitMixer = null;
+            if (audio != null) OpenStream(audio);
+        }
+    }
+
+    void OpenStream(AudioData audio)
+    {
+        if (!Sdl.SDL_InitSubSystem(0x10))
+        {
+            AudioError = Sdl.Error;
 #if KG_SWITCH
-                Console.Error.WriteLine("[K/G audio] initialization failed: " + AudioError);
+            Console.Error.WriteLine("[K/G audio] initialization failed: " + AudioError);
 #endif
-                return;
-            }
-            var spec = new Sdl.AudioSpec
-            {
-                Format = 0x8120,
-                Channels = audio.Channels,
-                Frequency = audio.Rate
-            };
-            stream = Sdl.SDL_OpenAudioDeviceStream(uint.MaxValue, in spec, 0, 0);
-            if (stream == 0)
-            {
-                AudioError = Sdl.Error;
+            return;
+        }
+        var spec = new Sdl.AudioSpec
+        {
+            Format = 0x8120,
+            Channels = audio.Channels,
+            Frequency = audio.Rate
+        };
+        stream = Sdl.SDL_OpenAudioDeviceStream(uint.MaxValue, in spec, 0, 0);
+        if (stream == 0)
+        {
+            AudioError = Sdl.Error;
 #if KG_SWITCH
-                Console.Error.WriteLine("[K/G audio] initialization failed: " + AudioError);
+            Console.Error.WriteLine("[K/G audio] initialization failed: " + AudioError);
 #endif
-                return;
+            return;
+        }
+        Sdl.Require(Sdl.SDL_SetAudioStreamFrequencyRatio(stream, (float)EffectiveSpeed));
+        Sdl.Require(Sdl.SDL_SetAudioStreamGain(stream, (float)volume));
+        StartFeeder();
+    }
+
+    internal void SetHitSound(Session session, NoteHitSound? sound)
+    {
+        lock (audioGate)
+        {
+            double offset = session.Project.TimelineOffsetMs / 1000;
+            if (sound == null ? hitMixer == null : hitMixer?.TryUpdate(session.Played, session.Interludes, offset, sound) == true) return;
+            position = PresentationPosition;
+            if (route != null) routeOffset = RouteClock;
+            anchor = watch.Elapsed.TotalSeconds;
+            hitMixer = sound == null ? null : new(session.Played, session.Interludes, offset, sound);
+            if (hitMixer != null && data == null)
+            {
+                data = Silence;
+                OpenStream(data);
             }
-            Sdl.Require(Sdl.SDL_SetAudioStreamFrequencyRatio(stream, (float)speed));
-            Sdl.Require(Sdl.SDL_SetAudioStreamGain(stream, (float)volume));
-            StartFeeder();
+            else if (hitMixer == null && ReferenceEquals(data, Silence))
+            {
+                DisposeStream();
+                data = null;
+            }
+            ResetAudio();
         }
     }
 
@@ -365,7 +397,8 @@ public sealed class Transport : IDisposable
         Sdl.SDL_PauseAudioStreamDevice(stream);
         Sdl.Require(Sdl.SDL_ClearAudioStream(stream));
         queueStarved = false;
-        queuedSamples = AudioFrame(position, delaySeconds * 1000, data.Rate, data.Samples.Length / data.Channels) * data.Channels;
+        hitMixer?.Reset();
+        queuedSamples = AudioFrame(position, delaySeconds * 1000, data.Rate, SampleLimit(data) / data.Channels) * data.Channels;
         Feed(priming: true);
         if (Playing)
         {
@@ -383,7 +416,7 @@ public sealed class Transport : IDisposable
         feedCycles++;
         int remaining = Math.Max(0, Sdl.SDL_GetAudioStreamQueued(stream)) / 4;
         // 1. 区分主动清空后的预填充与播放中发生的欠载，仅对后者计数。
-        bool starved = !priming && Playing && remaining == 0 && queuedSamples > 0 && queuedSamples < data.Samples.Length;
+        bool starved = !priming && Playing && remaining == 0 && queuedSamples > 0 && queuedSamples < SampleLimit(data);
         if (starved && !queueStarved)
         {
             underruns++;
@@ -398,7 +431,7 @@ public sealed class Transport : IDisposable
 #endif
         // 2. 按有效倍速计算缺口，并限制在剩余采样范围内。
         int target = (int)(data.Rate * data.Channels * queueSeconds * Math.Clamp(EffectiveSpeed, .01, 100));
-        int n = Math.Min(Math.Max(0, target - remaining), data.Samples.Length - queuedSamples);
+        int n = (int)Math.Min(Math.Max(0, target - remaining), (long)SampleLimit(data) - queuedSamples);
         // 截断到声道数的整数倍，避免把一帧从中间劈开导致左右声道错位。
         n -= n % data.Channels;
         if (n <= 0)
@@ -425,6 +458,22 @@ public sealed class Transport : IDisposable
             {
                 return;
             }
+        }
+        if (hitMixer != null)
+        {
+            while (n > 0)
+            {
+                int count = Math.Min(n, hitBuffer.Length - hitBuffer.Length % data.Channels);
+                var samples = hitBuffer.AsSpan(0, count);
+                if (ReferenceEquals(data, Silence)) samples.Clear();
+                else data.Samples.AsSpan(queuedSamples, count).CopyTo(samples);
+                hitMixer.Mix(samples, queuedSamples / data.Channels, data.Rate, data.Channels);
+                fixed (float* p = hitBuffer)
+                    Sdl.Require(Sdl.SDL_PutAudioStreamData(stream, (nint)p, count * sizeof(float)));
+                queuedSamples += count;
+                n -= count;
+            }
+            return;
         }
         // SAFETY: 此处 queuedSamples 已非负，n 未超过剩余元素数，源数组在 SDL 复制期间保持固定。
         fixed (float* p = data.Samples)

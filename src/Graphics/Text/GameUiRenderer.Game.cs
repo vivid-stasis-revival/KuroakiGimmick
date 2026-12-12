@@ -25,7 +25,6 @@ public sealed partial class GameUiRenderer
     const double JudgementTextAlpha = 13, JudgementTextFade = 6;
 
     /// <summary>判定文本的字面与配色，下标即判定档位。原版常量是 BGR 字节序，这里换算成 RGB。</summary>
-    static readonly string[] judgementNames = ["A.CRITICAL", "CRITICAL", "GREAT", "GOOD", "FAILED"];
     static readonly Color[] judgementTextColors =
     [
         Color.Hex(0xFFA100),
@@ -103,14 +102,15 @@ public sealed partial class GameUiRenderer
         double countdown = session.Timeline.Get("df_countdown", time);
         if (countdown > 0) return countdown.ToString("0.00", CultureInfo.InvariantCulture).PadLeft(5);
         var score = session.Score;
+        var plan = session.EnhanceAuto;
         return session.Project.GameUiCombo switch
         {
-            1 => score.Combo(time).ToString(CultureInfo.InvariantCulture),
-            2 => score.GameScore(time).ToString(CultureInfo.InvariantCulture),
-            3 => Whole(score.CurrentScore(time)),
-            4 => Whole(ScoreState.MaxScore),
+            1 => session.PlayedCombo(time).ToString(CultureInfo.InvariantCulture),
+            2 => (plan?.At(time).Ex ?? score.GameScore(time)).ToString(CultureInfo.InvariantCulture),
+            3 => Whole(plan?.CurrentScore(time) ?? score.CurrentScore(time)),
+            4 => Whole(plan?.MinusScore(time) ?? ScoreState.MaxScore),
             // string_format(value, 3, 2) 的整数位补空格，而 100 本来就是三位，结果就是 "100.00"。
-            5 => ScoreState.Accuracy.ToString("0.00", CultureInfo.InvariantCulture) + "%",
+            5 => (plan?.Accuracy(time) ?? ScoreState.Accuracy).ToString("0.00", CultureInfo.InvariantCulture) + "%",
             _ => ""
         };
     }
@@ -118,7 +118,7 @@ public sealed partial class GameUiRenderer
     /// <summary>原版 string(round(x))：GameMaker 的 round 在 .5 处取偶，与 Math.Round 的默认行为一致。</summary>
     static string Whole(double value) => Math.Round(value).ToString(CultureInfo.InvariantCulture);
     /// <summary>距上次判定过了多久（秒）。还没有任何判定时返回正无穷，各处补间因此停在终点、淡出停在 0。</summary>
-    static double SinceHit(Session session, double time) => session.Score.LastHit(time) is { } hit ? time - hit : double.PositiveInfinity;
+    static double SinceHit(Session session, double time) => session.LastJudgement(time) is { } hit ? time - hit : double.PositiveInfinity;
     static float ComboBounce(Session session, double time) => (float)(3 * (1 - Easings.Eval("outQuint", SinceHit(session, time) / ComboTween)));
 
     /// <summary>
@@ -151,10 +151,11 @@ public sealed partial class GameUiRenderer
     void DrawJudgement(Session session, double time, string font)
     {
         int mode = session.Project.GameUiJudgement;
-        if (mode <= 0 || session.Timeline.Get("hide_combo", time) != 0 || session.Score.LastHit(time) == null)
+        if (mode <= 0 || session.Timeline.Get("hide_combo", time) != 0 || session.LastJudgement(time) == null)
         {
             return;
         }
+        int tier = session.EnhanceAuto?.Last(time)?.Tier ?? ScoreState.Tier;
         double age = SinceHit(session, time), ease = Easings.Eval("outQuint", age / JudgementTween);
         var white = Color.White;
         // 标题随数字弹动；判定同步避让，防止命中瞬间标题压到放大的现代判定上。
@@ -163,11 +164,11 @@ public sealed partial class GameUiRenderer
         {
             case 1:
                 // 现代样式：整块精灵以原点为中心从 1.125 倍收回 1 倍。
-                Sprite("sp_judgements_2", ScoreState.Tier + 1, JudgementX, JudgementY + countdownOffset, white, (float)(JudgementPopScale + (1 - JudgementPopScale) * ease));
+                Sprite("sp_judgements_2", tier + 1, JudgementX, JudgementY + countdownOffset, white, (float)(JudgementPopScale + (1 - JudgementPopScale) * ease));
                 break;
             case 2:
                 // 经典样式：不缩放，改成从 27 抬回 24。
-                Sprite("sp_judgements", ScoreState.Tier + 1, JudgementX, (float)(JudgementClassicPop + (JudgementY - JudgementClassicPop) * ease) + countdownOffset, white);
+                Sprite("sp_judgements", tier + 1, JudgementX, (float)(JudgementClassicPop + (JudgementY - JudgementClassicPop) * ease) + countdownOffset, white);
                 break;
             default:
                 // 底部描边文字：alph 是从 13 开始按曲目时间掉的，画的时候被 draw_set_alpha 夹在 1，
@@ -177,13 +178,13 @@ public sealed partial class GameUiRenderer
                 {
                     return;
                 }
-                string text = judgementNames[ScoreState.Tier] + " " + session.Score.Combo(time).ToString(CultureInfo.InvariantCulture);
+                string text = EnhanceAutoPlan.TierNames[tier] + " " + session.PlayedCombo(time).ToString(CultureInfo.InvariantCulture);
                 var outline = Color.Hex(0).Alpha(fade);
                 foreach ((int dx, int dy) in new[] { (-1, -1), (0, -1), (1, -1), (-1, 1), (0, 1), (1, 1), (-1, 0), (1, 0) })
                 {
                     Text(font, text, 160 + dx, 145 + dy, outline, outline, true);
                 }
-                var colour = judgementTextColors[ScoreState.Tier].Alpha(fade);
+                var colour = judgementTextColors[tier].Alpha(fade);
                 Text(font, text, 160, 145, colour, colour, true);
                 break;
         }

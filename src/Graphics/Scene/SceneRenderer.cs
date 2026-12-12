@@ -87,6 +87,7 @@ public sealed partial class SceneRenderer : IDisposable
     readonly double[] noteBoostTimeCache = new double[8];
     readonly double[] noteBoostDistanceCache = new double[8];
     const int MotionChunkSize = 4096;
+    readonly bool[] holdPressed = new bool[MotionChunkSize];
     readonly Note[] rustNoteCandidates = new Note[MotionChunkSize];
     readonly uint[] rustCandidateIndices = new uint[MotionChunkSize];
     readonly KenomaGMK.Native.MotionInput[] rustLaneInputs = new KenomaGMK.Native.MotionInput[8];
@@ -108,6 +109,7 @@ public sealed partial class SceneRenderer : IDisposable
         gameUi = new(c);
         Texture Common(string name) => Texture.Load(g, Path.Combine(Paths.Assets, "GameCommon", name + ".png"));
         laneTexture = Common("sp_laneOverlay");
+        laneBeam = CreateLaneBeam(g);
         holdOverlay = Common("sp_holdnote_overlay");
         dustTextures = Enumerable.Range(0, 4).Select(i => Common("pt_diamonddust_" + i)).ToArray();
         noteParticles = Enumerable.Range(0, 5).Select(i => Common("sp_noteparticle_" + i)).ToArray();
@@ -567,6 +569,7 @@ public sealed partial class SceneRenderer : IDisposable
         noteSkin.Dispose();
         if (judgmentAtlas != null) foreach (var texture in judgmentAtlas.Values.Distinct()) texture.Dispose();
         laneTexture.Dispose();
+        laneBeam.Dispose();
         holdOverlay.Dispose();
         foreach (var texture in dustTextures.Concat(noteParticles))
         {

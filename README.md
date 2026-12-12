@@ -6,7 +6,7 @@
 
 在同一条时间轴上编排 gimmick、图片、字幕、场景效果和窗口运动，并在歌曲场景中检查实际表现。
 
-![Version](https://img.shields.io/badge/version-0.2.0_%2F_27.2-94cddd?style=flat-square)
+![Version](https://img.shields.io/badge/version-0.2.1_%2F_27.3-94cddd?style=flat-square)
 ![.NET](https://img.shields.io/badge/.NET-10-b5a3e8?style=flat-square)
 ![Renderer](https://img.shields.io/badge/renderer-SDL3_GPU-94cddd?style=flat-square)
 ![Engine](https://img.shields.io/badge/engine-C%23_%2B_Rust-b5a3e8?style=flat-square)
@@ -72,7 +72,7 @@ KuroakiGimmick 的重点是**演出**，而不只是把 VSM 文本换一种方�
 
 ## 下载与平台支持
 
-当前版本为 **v0.2.0 / Build 27.2**，构建序号为 `2720`。
+当前版本为 **v0.2.1 / Build 27.3**，构建序号为 `2730`。
 
 [前往 GitHub Releases](https://github.com/vivid-stasis-revival/KuroakiGimmick/releases)
 
@@ -300,6 +300,26 @@ Windows PowerShell：
 界面语言可在 SETTINGS / 设置 → Language 中选择跟随系统、中文或 English。
 
 语言设置只影响应用界面，不会改写工程中的字幕内容、谱面标识符或原始数据。
+
+### 打击音与轨道光柱
+
+- **设置 → 音频与同步 → 音符打击音**：将 Ogg Vorbis 或 WAV 音效放入程序使用的 `Assets/HitSound/`，点击「刷新」并选择文件即可试听。附带原创合成示例 `Note 1.ogg`。支持单声道或双声道、最长 10 秒、最大 16 MiB。打击音默认关闭，音量和长条中间判定音可单独设置。同拍不叠加，地雷不发声。
+- **设置 → VS 界面 → 轨道光柱不透明度**：默认 0%。预览按音符模拟四键按下；长条持续到松开，宽键点亮对应的相邻两轨。光柱在音符和命中特效之间绘制，参与 proxy 与场景后处理。
+- 这些选项保存在本机，不会把音效文件写入 SGV。界面导出 MP4 时沿用当前设置；关闭 NOTES 时两项都关闭。命令行导出可显式传入 `--hit-sound "Note 1.ogg" --lane-beam-opacity 75`。
+
+### 负长度 Hold
+
+VSC 和 VSB 允许长条的尾锚早于头时刻。例如 `2205,2,3,1761`：第 4 轨的长条从 1761 ms 那一端先经过判定线，**到 2205 ms 才按一下**。绘制时按屏幕位置排列上下端，不交换谱面时间。按下时尾判已到期，头尾各计一次，没有中间 tick。时间轴上的可选方块仍位于 2205 ms，条身向左延伸；普通预览和 EnhanceAuto 均不会在 1761 ms 提前播放打击音。
+
+### EnhanceAuto 四键演奏模拟
+
+**设置 → VS 界面 → EnhanceAuto** 默认关闭，关闭时保留全完美预览。开启后显示整首谱面的五档判定计数。按键只受谱面、判定窗口、占键和地雷限制，不引入疲劳或随机误差，也不会向系统发送按键。
+
+- 以 6222 默认窗口为准。Chip 和 Timing Bumper 按绝对偏差 ≤35 / 70 / 110 / 150 ms 分别给 A.CRITICAL / CRITICAL / GREAT / GOOD。晚按超过 150 ms 但不到 200 ms 仍是 GOOD，早按超过 150 ms 则不能命中。GOOD 不加连击也不断连，FAILED 断连。
+- 普通 Bumper 与 Hold 头分别在提前 200 / 150 ms 至迟到超时前命中即给 A.CRITICAL。宽键可以选相邻两键中的任意一个。Hold 允许提前 150 ms 松开；仅在保住所有中间判定的前提下尝试更早松开换 GOOD。
+- 先给同轨后续音符和雷区留出时间，再选择接近正拍的合法按键。同键连打允许压缩点按时长，按下、松开各预留 1 ms。光柱、打击音、特效和分数跟随实际判定时刻。预览、倒拖与视频导出共用时间表。
+- 命令行 `--inspect`、`--snapshot` 和 `--render` 可加 `--enhance-auto`。`--inspect --time` 的 `gameUi.heldKeyMask` 从低到高四位对应左至右四键。`gameUi.judgements` 给出各档总数，`issues` 列出前 256 个非 A.CRITICAL 判定。时间单位毫秒，偏差为负表示早按，正表示晚按。轨道 0–3 为四键，4–6 为左、中、右宽轨。
+- 降档位置供排查谱面冲突。规划器不穷举全曲所有指法，也不模拟主动断长条后重新接回；MISS 代表本次规划未找到按法，不是无解证明。
 
 ## 编辑与导出
 
@@ -683,7 +703,7 @@ dotnet run -c Release --no-build -- \
 
 ## 构建与发布
 
-当前应用版本为 **v0.2.0 / Build 27.2**。
+当前应用版本为 **v0.2.1 / Build 27.3**。
 
 最终版本号以 [KuroakiGimmick.csproj](KuroakiGimmick.csproj) 为准。
 

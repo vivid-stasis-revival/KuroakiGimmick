@@ -88,9 +88,9 @@ internal static unsafe partial class RustEngineBridge
         int vscBefore = nativeVscHits, vsmBefore = nativeVsmHits, bpmBefore = nativeBpmHits;
         try
         {
-            File.WriteAllText(path, "1000,0,1\n1100,2,2,1300\n2000,3,0,b:240\n", new UTF8Encoding(false));
+            File.WriteAllText(path, "1000,0,1\n1100,2,2,1300\n1500,2,3,600\n2000,3,0,b:240\n", new UTF8Encoding(false));
             var chart = HostCharts.LoadVsc(path);
-            if (chart.Notes.Count != 3 || chart.Notes[1].End != 1.3)
+            if (chart.Notes.Count != 4 || chart.Notes[1].End != 1.3 || chart.Notes[2].End != .6 || !chart.Notes[2].IsReversedHold)
                 throw new InvalidDataException("RustEngine VSC smoke check failed.");
             const string vsm = "!obj:obj_custom_gimmick\n!proxies:2\n0:2:1,1,linear,0,1,prx,-1\nmpf\n0,4,test_callback\n";
             HostCharts.ReplaceModsText(chart, vsm, "smoke.vsm");

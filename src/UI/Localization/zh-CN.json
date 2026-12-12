@@ -1,4 +1,12 @@
 {
+  "EnhanceAuto checks timing windows without random errors or fatigue.": "EnhanceAuto 按判定窗口检查四键冲突，不加入随机误差或疲劳。",
+  "Judgement limit exceeded": "判定数量超出限制",
+  "Note Hit Sound": "音符打击音",
+  "Refresh": "刷新",
+  "Hit volume": "打击音量",
+  "Hold ticks": "长条中间判定音",
+  "Lane beam opacity": "轨道光柱不透明度",
+  "Add .ogg or .wav files to Assets/HitSound": "将 .ogg 或 .wav 文件放入 Assets/HitSound",
   "Exporting SGV Pack": "正在导出 SGV Pack",
   "Choose an export path different from the open project.": "请选择与当前工程不同的导出路径。",
   "Use Legacy Project": "使用旧版工程",

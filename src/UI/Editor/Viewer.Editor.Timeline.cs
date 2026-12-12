@@ -224,7 +224,7 @@ public sealed partial class Viewer
         int pickedRows = 5;
         double pickedBeat = 0;
         double noteFrom = Current.Timeline.Bpm.Time(beatStart), noteTo = Current.Timeline.Bpm.Time(endBeat);
-        var visibleNotes = Current.NoteIndex.PreviewVisible(noteFrom, noteTo, preferences.StackLimitLayers, preferences.StackLimit);
+        var visibleNotes = Current.NoteIndex.PreviewSpans(noteFrom, noteTo, preferences.StackLimitLayers, preferences.StackLimit);
         if (Canvas.NoteInstances != null && timelineNotePainter == null && !timelineNotePainterFailed && Environment.GetEnvironmentVariable("KG_TIMELINE_INSTANCING") != "off")
         {
             try
@@ -247,10 +247,15 @@ public sealed partial class Viewer
                     var n = item.Value.Note;
                     if ((n.Type is 1 or 7 or 8) != (pass == 0) || Renderer.NoteLanes(n.Type, n.Lane) is not { } rows) continue;
                     double beat = item.Value.Beat, tail = item.Value.EndBeat;
-                    if (tail < beatStart || beat > endBeat) continue;
+                    if (Math.Max(beat, tail) < beatStart || Math.Min(beat, tail) > endBeat) continue;
                     float nx = BeatX(beat), ny = noteY + rows.First * 13 + 2, nh = (rows.Last - rows.First + 1) * 13 - 4;
-                    if (tail > beat)
-                        Canvas.Fill(new(nx, ny + nh / 2 - 2, Math.Max(2, BeatX(tail) - nx), 4), Color.Hex(n.Lane < 2 ? 0xB4BEFFu : 0xFFB4C7u).Alpha(.5));
+                    if (tail != beat)
+                    {
+                        // 负长条向左延伸。选择框和吸附点留在真正需要按下的第一列时间。
+                        float tx = BeatX(tail);
+                        Canvas.Fill(new(Math.Min(nx, tx), ny + nh / 2 - 2, Math.Max(2, Math.Abs(tx - nx)), 4),
+                            Color.Hex(n.Lane < 2 ? 0xB4BEFFu : 0xFFB4C7u).Alpha(.5));
+                    }
                     drawnNotes++;
                     var hit = new Rect(nx - 3, ny, 7, nh);
                     // 精灵本身就是 1px 亮边 + 暗底两色，这里照抄这个结构：暗底铺满，亮边描一圈。

@@ -95,6 +95,7 @@ public sealed partial class Viewer
         DelayRow("Visual delay", y + 83, false);
         if (r.H >= 190)
             SettingsHint("Visual delay shifts notes; gimmick timing stays on the song clock.", sx, r.Y + 174, r.W - 28);
+        if (r.H >= 310) DrawHitSoundList(r);
     }
 
     void DrawSettingsWorkspace(Rect r)
@@ -239,6 +240,30 @@ public sealed partial class Viewer
                 preferences.CardWidth = cardWidth;
                 SaveSettings();
             }
+        }
+        if (r.H >= 260)
+        {
+            preferences.LaneBeamOpacity = FeedbackSlider("Lane beam opacity", sx, r.Y + 192, r.X + r.W - 14, preferences.LaneBeamOpacity);
+            bool available = Current.CanEnhanceAuto;
+            string autoLabel = !available ? "Judgement limit exceeded" : preferences.EnhanceAuto ? "ON" : "OFF";
+            if (Button("EnhanceAuto: " + L.Get(autoLabel),
+                new(sx, r.Y + 229, r.W - 28, 30), enabled: available, active: available && preferences.EnhanceAuto, key: "enhance-auto"))
+                preferences.EnhanceAuto = !preferences.EnhanceAuto;
+            preferences.ApplyFeedback(p);
+            if (r.H >= 310 && Current.EnhanceAuto is { } plan)
+            {
+                var counts = plan.Final;
+                Text($"A.CRIT {counts.ACritical:N0}   CRIT {counts.Critical:N0}   GREAT {counts.Great:N0}   GOOD {counts.Good:N0}   MISS {counts.Miss:N0}",
+                    sx, r.Y + 266, 12, counts.Miss == 0 ? muted : soft, max: r.W - 28);
+                if (r.H >= 368 && plan.Worst is { } issue)
+                {
+                    string offset = issue.Key < 0 ? "" : $"  /  {(issue.Time - issue.Nominal) * 1000:+0.##;-0.##;0} ms";
+                    Text($"{EnhanceAutoPlan.TierNames[issue.Tier]}  /  {issue.Nominal:0.000} s  /  LANE {issue.Hit.Lane}{offset}",
+                        sx, r.Y + 318, 12, soft, max: r.W - 28);
+                }
+            }
+            if (r.H >= 338)
+                SettingsHint("EnhanceAuto checks timing windows without random errors or fatigue.", sx, r.Y + 292, r.W - 28);
         }
         if (r.H >= 208)
             SettingsHint("Master switch is the VS UI button in the top bar. Sprites come from the installed Game UI pack.", sx, r.Y + r.H - 23, r.W - 28);

@@ -44,6 +44,7 @@ public sealed partial class Session
         Timeline = timeline.ForkForRender(Chart, NativeGimmick);
         Score = source.Score.ForkForRender();
         NoteIndex = source.NoteIndex;
+        autoPlan = source.autoPlan; // 已排好的输入和判定前缀表只读。
         EventDensity = new(Chart, Timeline.Bpm);
         HasProxyEvents = source.HasProxyEvents;
         Checker = source.Checker;

@@ -61,7 +61,19 @@ public sealed partial class SceneRenderer
         canvas.Begin(field, RenderWidth, RenderHeight, 320, 180, new(0, 0, 0, 0));
         double ui = M("bgalph"), noteAlpha = M("notealp");
         double alignment = 3 - 7 * Math.Clamp(session.Project.NoteAlignment, 0, 1);
-        PlayfieldLayerBands.Draw(DrawLayer,(low,high)=>DrawImages(session,t,low,high,field));
+        PlayfieldLayerBands.Draw(DrawLayer, (low, high) =>
+        {
+            // o_pressindicator (-360) sits between notes (-350) and feedback (-375).
+            // Split only this VSP interval; the beam follows the field into proxies and FX.
+            const double beamPriority = 360;
+            if (drawNotes && session.Project.LaneBeamOpacity > 0 && low <= beamPriority && beamPriority < high)
+            {
+                DrawImages(session, t, low, beamPriority, field);
+                DrawLaneBeams(session, t, ui);
+                low = beamPriority;
+            }
+            DrawImages(session, t, low, high, field);
+        });
         canvas.Flush();
 
         void DrawLayer(PlayfieldLayerBands.Layer layer)
@@ -207,7 +219,7 @@ public sealed partial class SceneRenderer
             canvas.Clip(new(0, 0, 320, TrackBottom));
             // 原生批处理只替代音符运动数值计算，绘制顺序、裁剪、混合层和 SDL_GPU 输出仍沿用原路径。
             int visibleCount = 0;
-            void DrawOne(Note n, double y, double endY, double motionX)
+            void DrawOne(Note n, double y, double endY, double motionX, bool pressed)
             {
                 int lane = n.Type is 1 or 7 or 8 ? 4 + n.Lane : n.Lane;
                 double laneAlpha = lane >= 0 && lane < alphaByLane.Length
@@ -218,7 +230,7 @@ public sealed partial class SceneRenderer
                 float x = (float)(NoteSkin.LaneX(n.Type, n.Lane) + motionX);
                 if (n.Type == 2)
                 {
-                    noteSkin.Hold(n.Lane, x, (float)y, (float)endY, laneAlpha, n.Time <= visualTime, noteSkinIndex);
+                    noteSkin.Hold(n.Lane, x, (float)y, (float)endY, laneAlpha, pressed, noteSkinIndex);
                 }
                 else
                 {
@@ -276,13 +288,16 @@ public sealed partial class SceneRenderer
                 {
                     var n = rustNoteCandidates[i];
                     var o = rustMotionOutputs[i];
-                    DrawOne(n, o.Y, o.EndY, o.XOffset);
+                    DrawOne(n, o.Y, o.EndY, o.XOffset, holdPressed[i]);
                     rustNoteCandidates[i] = null!; // 切换会话时释放对旧会话的引用。
                 }
             }
             int chunk = 0;
             bool validLanes = true;
-            var candidates = session.NoteIndex.PreviewVisible(visualTime, latestStart, previewLayers, interactivePreview).GetEnumerator();
+            // 位置始终按原始谱面算；提前打掉的音符消失，迟判的保留到实际触发或超时。
+            var plan = session.EnhanceAuto;
+            double from = plan == null ? visualTime : visualTime - .200;
+            var candidates = session.NoteIndex.PreviewSpans(from, latestStart, previewLayers, interactivePreview).GetEnumerator();
             bool available = true;
             while (available)
             {
@@ -297,6 +312,10 @@ public sealed partial class SceneRenderer
                             available = false;
                             break;
                         }
+                        // 负长条的 End 只决定画面上另一端的位置，不能在按键前就把整根剔除。
+                        var (start, end) = plan?.Visibility(entry.Order, n) ?? (n.Time, n.JudgementEnd);
+                        if (end < visualTime || (n.IsReversedHold && end == visualTime)) continue;
+                        holdPressed[chunk] = start <= visualTime;
                         rustNoteCandidates[chunk] = n;
                         rustCandidateIndices[chunk] = (uint)candidates.CurrentIndex;
                         int lane = n.Type is 1 or 7 or 8 ? n.Lane + 4 : n.Lane;

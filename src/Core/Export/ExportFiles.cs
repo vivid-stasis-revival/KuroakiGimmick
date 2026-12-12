@@ -5,6 +5,11 @@ namespace KuroakiGimmick.Core;
 /// <summary>先写同目录临时文件，成功后再发布；失败不会截断原有输出。</summary>
 public static class ExportFiles
 {
+    // Unix 符号链接由 LinkTarget 识别（含断链）。仅 Windows 另查其他 reparse point。
+    // iOS 上读父目录 Attributes 会额外查询只读权限，模拟器的 getgroups 可能失败。
+    internal static bool IsLinked(FileSystemInfo entry) => entry.LinkTarget != null ||
+        OperatingSystem.IsWindows() && entry.Exists && (entry.Attributes & FileAttributes.ReparsePoint) != 0;
+
     /// <summary>检查目标是否为链接、目录或禁止覆盖的已有文件。</summary>
     /// <param name="path">输出文件路径。</param>
     /// <param name="overwrite">是否允许替换已有输出文件。</param>
@@ -13,7 +18,7 @@ public static class ExportFiles
     {
         path = Path.GetFullPath(path);
         var entry = new FileInfo(path);
-        if (entry.LinkTarget != null || entry.Exists && (entry.Attributes & FileAttributes.ReparsePoint) != 0)
+        if (IsLinked(entry))
             throw new IOException("Linked export paths are not supported: " + entry.FullName);
         if (Directory.Exists(path)) throw new IOException("Output is a directory: " + path);
         if (!overwrite && File.Exists(path)) throw new IOException("Output already exists. Enable Overwrite exports in Settings or choose a new filename: " + path);

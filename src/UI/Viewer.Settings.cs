@@ -162,6 +162,12 @@ public sealed partial class Viewer
             {
                 var p = Current.Project;
                 SetDockingEnabled(false);
+                SelectHitSound("", false);
+                preferences.HitSoundVolume = 1;
+                preferences.HitSoundHoldTicks = true;
+                preferences.LaneBeamOpacity = 0;
+                preferences.EnhanceAuto = false;
+                preferences.ApplyFeedback(p);
                 preferences.UiAnimations = true;
                 preferences.ModalValueEditor = false;
                 preferences.GroupGimmickTracks = true;

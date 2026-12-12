@@ -11,7 +11,7 @@ public sealed partial class SceneRenderer
     Rect judgmentWhiteUv;
     Texture? judgmentWhite;
     bool judgmentSingleTexture;
-    readonly Dictionary<(double Time, int Lane, ScoreState.HitKind Kind, double Lead), (int Slot, int Count)> judgmentTemplates = [];
+    readonly Dictionary<(double Time, int Lane, ScoreState.HitKind Kind, double Lead, int Tier), (int Slot, int Count)> judgmentTemplates = [];
     readonly List<float[]> judgmentTemplateBuffers = [];
 
     void BuildJudgmentAtlas(GpuDevice gpu)

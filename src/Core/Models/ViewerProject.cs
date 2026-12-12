@@ -14,6 +14,9 @@ public sealed class ViewerProject
     /// <summary>运行期持有的独占工作目录和打开时的包指纹，仅用于保存冲突检测。</summary>
     internal string? PackageDirectory { get; set; }
     internal string? PackageHash { get; set; }
+    // Copied into the render worker snapshot, not an authored setting.
+    internal double LaneBeamOpacity { get; set; }
+    internal bool EnhanceAuto { get; set; }
     /// <summary>首次创建 SGV V2 时使用的 K/G 版本，另存工程继承该值。</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? CreatedWith { get; set; }

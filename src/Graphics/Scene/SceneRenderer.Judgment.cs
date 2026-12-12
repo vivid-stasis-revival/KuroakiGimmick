@@ -6,8 +6,6 @@ namespace KuroakiGimmick.Graphics;
 
 public sealed partial class SceneRenderer
 {
-    /// <summary>判定档位，定义在 ScoreState 上：命中特效与 HUD 上的判定文本必须用同一个档位。</summary>
-    const int JudgementTier = ScoreState.Tier;
     /// <summary>指示框存活 0.5 秒：透明度补间延迟 1/6 秒再走 1/3 秒。这是三种特效里最长的一个，扫描窗口按它取。</summary>
     const double IndicatorLife = .5, IndicatorGrow = 1.0 / 3, IndicatorFadeDelay = 1.0 / 6;
     /// <summary>
@@ -51,7 +49,7 @@ public sealed partial class SceneRenderer
     {
         var map = session.Timeline;
         bool holdTicks = session.Project.GameUiEnabled && session.Project.GameUiHoldEffects;
-        void DrawHit(ScoreState.Hit h)
+        void DrawHit(ScoreState.Hit h, int tier)
         {
             // 地雷在原版 autoplay 分支里只结算不出特效。长条中途的节拍点是独立开关。
             if (h.Kind == ScoreState.HitKind.Mine || (h.Kind == ScoreState.HitKind.HoldTick && !holdTicks))
@@ -63,8 +61,8 @@ public sealed partial class SceneRenderer
             int lane = h.Lane, chartLane = wide ? lane - 4 : lane;
             // 特效创建时坐标就定死了，所以横向偏移按这次判定自己的时刻求值，而不是按当前帧。
             // 用当前帧会让已经炸开的特效跟着 xoffset 一起漂，原版不会。
-            // distance = 音符距判定线的毫秒数 + 视觉延迟：普通音符判定成立时前一项归零，
-            // 长条的节拍点和尾判用的却是长条头的坐标，于是前一项变成负数，正好是 Hit.Lead。
+            // Lead 是谱面头时刻减实际判定时刻（毫秒）：正拍为零，提前为正，迟判为负。
+            // 长条的节拍点和尾判也用长条头的坐标。
             // 这里统一走 NoteMotion.X —— 它比轨道里那份内联公式只多一个 xoffsetind{lane}，
             // 而该 mod 不在 VSB 的二进制表里，非自制谱恒为 0，两者等价。
             float cx = (float)(NoteSkin.LaneX(wide ? 1 : 0, chartLane) + map.NoteX(h.Time, lane, h.Lead + session.Project.VisualDelayMs));
@@ -74,17 +72,17 @@ public sealed partial class SceneRenderer
             if (h.Kind == ScoreState.HitKind.HoldTick)
             {
                 // 原版 obj_pressed_holds 对每个 piece 只传 arg7：没有指示框，也没有音符颗粒，只有两簇钻尘。
-                DrawHitDust(cx - 11, cy, age, seed + 128, -.4f, -1.3f, DustLife, judgementColors[JudgementTier]);
-                DrawHitDust(cx + 11, cy, age, seed + 192, .4f, -1.3f, DustLife, judgementColors[JudgementTier]);
+                DrawHitDust(cx - 11, cy, age, seed + 128, -.4f, -1.3f, DustLife, judgementColors[tier]);
+                DrawHitDust(cx + 11, cy, age, seed + 192, .4f, -1.3f, DustLife, judgementColors[tier]);
                 return;
             }
-            DrawHitIndicator(cx, cy, age, wide);
+            DrawHitIndicator(cx, cy, age, wide, tier);
             if (wide)
             {
                 // 宽键横跨三个常规轨道，颗粒也铺三簇。
                 for (int cluster = -1; cluster <= 1; cluster++)
                 {
-                    DrawHitNoteParticles(cx + cluster * 22, cy, age, seed + (uint)(cluster + 1) * 64);
+                    DrawHitNoteParticles(cx + cluster * 22, cy, age, seed + (uint)(cluster + 1) * 64, tier);
                 }
                 // 钻尘按轨道朝外侧甩：xspd 量级 5 是常规组的十几倍，yspd 只有 0.4，所以宽键的尘几乎是横着飞的。
                 (float dx, float vx, float vy)[] bursts = lane switch
@@ -96,27 +94,27 @@ public sealed partial class SceneRenderer
                 for (int b = 0; b < bursts.Length; b++)
                 {
                     DrawHitDust(cx + bursts[b].dx, cy, age, seed + (uint)(b + 8) * 64, bursts[b].vx, bursts[b].vy, WideDustLife,
-                        judgementColors[JudgementTier]);
+                        judgementColors[tier]);
                 }
             }
             else
             {
                 // ±11 就是 sp_note_chip_normal（22×7、原点居中）的左右两端。
-                DrawHitNoteParticles(cx - 11, cy, age, seed);
-                DrawHitNoteParticles(cx + 11, cy, age, seed + 64);
-                DrawHitDust(cx - 11, cy, age, seed + 128, -.4f, -1.3f, DustLife, judgementColors[JudgementTier]);
-                DrawHitDust(cx + 11, cy, age, seed + 192, .4f, -1.3f, DustLife, judgementColors[JudgementTier]);
+                DrawHitNoteParticles(cx - 11, cy, age, seed, tier);
+                DrawHitNoteParticles(cx + 11, cy, age, seed + 64, tier);
+                DrawHitDust(cx - 11, cy, age, seed + 128, -.4f, -1.3f, DustLife, judgementColors[tier]);
+                DrawHitDust(cx + 11, cy, age, seed + 192, .4f, -1.3f, DustLife, judgementColors[tier]);
             }
         }
         judgmentTemplates.Clear();
-        foreach (var h in session.Score.HitsBetween(t - IndicatorLife, t, holdTicks, preview: interactivePreview, layers: previewLayers))
+        foreach (var (h, tier) in session.Played.HitsBetween(t - IndicatorLife, t, holdTicks, preview: interactivePreview, layers: previewLayers))
         {
             if (!judgmentSingleTexture || judgmentWhite == null)
             {
-                DrawHit(h);
+                DrawHit(h, tier);
                 continue;
             }
-            var key = (h.Time, h.Lane, h.Kind, h.Lead);
+            var key = (h.Time, h.Lane, h.Kind, h.Lead, tier);
             if (judgmentTemplates.TryGetValue(key, out var template))
             {
                 canvas.AppendInstances(judgmentWhite, judgmentTemplateBuffers[template.Slot].AsSpan(0, template.Count));
@@ -124,7 +122,7 @@ public sealed partial class SceneRenderer
             }
             if (judgmentTemplates.Count >= 256)
             {
-                DrawHit(h);
+                DrawHit(h, tier);
                 continue;
             }
             int slot = judgmentTemplates.Count;
@@ -134,7 +132,7 @@ public sealed partial class SceneRenderer
             int count;
             try
             {
-                DrawHit(h);
+                DrawHit(h, tier);
             }
             finally
             {
@@ -158,7 +156,7 @@ public sealed partial class SceneRenderer
     void DrawComboParticles(Session session, double t)
     {
         if (!session.Project.GameUiEnabled || session.Project.GameUiCombo <= 0) return;
-        foreach (var hit in session.Score.HitsBetween(t - ComboDustAlpha * ComboDustLife / 240, t, preview: interactivePreview, layers: previewLayers))
+        foreach (var (hit, _) in session.Played.HitsBetween(t - ComboDustAlpha * ComboDustLife / 240, t, preview: interactivePreview, layers: previewLayers))
         {
             // 字宽要按这次判定当时的连击数来量，不能用当前帧的：数字位数一变，喷射点会整体外扩。
             double hitTime = hit.Time;
@@ -192,7 +190,7 @@ public sealed partial class SceneRenderer
     /// 指数曲线自己永远到不了终点，是补间跑满后被直接 snap 过去的，Easings.Eval 在端点精确返回 0/1，语义一致。
     /// round 与右边界的 -1 照抄原版：常规键的矩形是左闭右开、比宽键窄一像素，去掉就会左右不对称。
     /// </summary>
-    void DrawHitIndicator(float cx, float cy, double age, bool wide)
+    void DrawHitIndicator(float cx, float cy, double age, bool wide, int tier)
     {
         if (age >= IndicatorLife)
         {
@@ -203,7 +201,7 @@ public sealed partial class SceneRenderer
         float dx = (float)((wide ? 27 : 15) * grow), dy = (float)(7 * grow);
         float x1 = MathF.Round(cx - dx), x2 = MathF.Round(wide ? cx + dx : cx - 1 + dx);
         float y1 = MathF.Round(cy - dy), y2 = MathF.Round(cy + dy);
-        var color = judgementColors[JudgementTier].Alpha(alpha);
+        var color = judgementColors[tier].Alpha(alpha);
         JudgmentFill(new(x1, y1, x2 - x1 + 1, 1), color);
         JudgmentFill(new(x1, y2, x2 - x1 + 1, 1), color);
         // 矩形刚张开的那一帧上下边重合，左右两条竖边高度为负。原版靠精灵翻转糊过去，
@@ -220,7 +218,7 @@ public sealed partial class SceneRenderer
     /// 透明度每秒掉 240/lifetime，缩放恒等于 2×透明度，所以颗粒一边淡出一边缩小成一点。
     /// 帧号直接取判定档位：sp_noteparticle 的五帧依次是淡黄、亮黄、绿、青、红，与档位一一对应。
     /// </summary>
-    void DrawHitNoteParticles(float cx, float cy, double age, uint seed)
+    void DrawHitNoteParticles(float cx, float cy, double age, uint seed, int tier)
     {
         double alpha = 1 - age * 240 / NoteParticleLife;
         if (alpha <= 0)
@@ -235,7 +233,7 @@ public sealed partial class SceneRenderer
             float vx = (Timeline.Hash(seed + (uint)i * 2) * 2 - 1) * .75f;
             float vy = (Timeline.Hash(seed + (uint)i * 2 + 1) * 2 - 1) * .4f;
             float x = cx + vx * travel, y = cy + vy * travel;
-            JudgmentQuad(noteParticles[JudgementTier], new(x - half, y - half, half * 2, half * 2), Color.White.Alpha(alpha), angle: 45);
+            JudgmentQuad(noteParticles[tier], new(x - half, y - half, half * 2, half * 2), Color.White.Alpha(alpha), angle: 45);
         }
     }
 

@@ -134,11 +134,16 @@ public static class NativeSequenceAudio
     /// <summary>将交错浮点采样写为 WAVE 音频。</summary>
     /// <param name="path">输出 WAVE 路径。</param>
     /// <param name="audio">要写入的浮点 PCM。</param>
-    public static void WriteFloatWave(string path, AudioData audio)
+    public static void WriteFloatWave(string path, AudioData audio) =>
+        WriteFloatWave(path, audio, null, audio.Samples.Length);
+
+    // Stream the optional hits into the export WAV without modifying the decoder
+    // cache or allocating a second full-duration song buffer.
+    internal static void WriteFloatWave(string path, AudioData audio, NoteHitMixer? hits, int sampleCount)
     {
         using var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
         using var writer = new BinaryWriter(file, Encoding.ASCII, leaveOpen: true);
-        int bytes = checked(audio.Samples.Length * sizeof(float));
+        int bytes = checked(sampleCount * sizeof(float));
         writer.Write("RIFF"u8);
         writer.Write(checked(bytes + 36));
         writer.Write("WAVEfmt "u8);
@@ -152,6 +157,17 @@ public static class NativeSequenceAudio
         writer.Write("data"u8);
         writer.Write(bytes);
         // 支持的 .NET 目标使用小端；BinaryWriter.Write(float) 在其他主机上同样按 WAVE 的小端格式写出。
-        foreach (float sample in audio.Samples) writer.Write(sample);
+        var buffer = new float[4096 * audio.Channels];
+        for (int index = 0; index < sampleCount;)
+        {
+            int count = Math.Min(buffer.Length, sampleCount - index);
+            var samples = buffer.AsSpan(0, count);
+            if (audio.Samples.Length == 0) samples.Clear();
+            else audio.Samples.AsSpan(index, count).CopyTo(samples);
+            hits?.Mix(samples, index / audio.Channels, audio.Rate, audio.Channels);
+            if (BitConverter.IsLittleEndian) writer.Write(System.Runtime.InteropServices.MemoryMarshal.AsBytes(samples));
+            else foreach (float sample in samples) writer.Write(sample);
+            index += count;
+        }
     }
 }

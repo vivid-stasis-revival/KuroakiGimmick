@@ -1,4 +1,12 @@
 {
+  "EnhanceAuto checks timing windows without random errors or fatigue.": "EnhanceAuto checks timing windows without random errors or fatigue.",
+  "Judgement limit exceeded": "Judgement limit exceeded",
+  "Note Hit Sound": "Note Hit Sound",
+  "Refresh": "Refresh",
+  "Hit volume": "Hit volume",
+  "Hold ticks": "Hold ticks",
+  "Lane beam opacity": "Lane beam opacity",
+  "Add .ogg or .wav files to Assets/HitSound": "Add .ogg or .wav files to Assets/HitSound",
   "Exporting SGV Pack": "Exporting SGV Pack",
   "Choose an export path different from the open project.": "Choose an export path different from the open project.",
   "Use Legacy Project": "Use Legacy Project",

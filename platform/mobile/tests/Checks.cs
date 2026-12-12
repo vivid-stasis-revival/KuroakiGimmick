@@ -1,6 +1,7 @@
 // 检查移动端资源包、导入路径及不同平台的 shader 缓存。
 
 using System.IO.Compression;
+using KuroakiGimmick.Core;
 using KuroakiGimmick.Native;
 using KuroakiGimmick.Graphics;
 using static KuroakiGimmick.Native.Sdl;
@@ -77,11 +78,50 @@ internal static class Checks
         Assert(!MobilePlatform.TakeSharedProject(out _), "Duplicate project delivery.");
         Console.WriteLine("PASS mobile SGV inbox: cold start, streaming copy completion, order, failure and next delivery.");
     }
+    static void CheckChartExports(string root)
+    {
+        string song = Directory.CreateDirectory(Path.Combine(root, "Songs", "聖夜讚歌")).FullName;
+        string chart = Path.Combine(song, "ENCORE.vsc"), original = Path.Combine(song, "ENCORE.vsm");
+        File.WriteAllText(chart, "0,3,0,b:120\n0,0,0\n");
+        File.WriteAllText(original, "!obj:obj_base_gimmick\n");
+        File.WriteAllBytes(Path.Combine(song, "grid.png"), [1, 2, 3]);
+        const string vsm = "!obj:obj_base_gimmick\n0,0,linear,1,1,pra,0\n";
+        var input = new ChartExportInput(new ViewerProject { Chart = chart }, null, vsm,
+            System.Text.Encoding.UTF8.GetBytes(vsm), "{}", [original], [],
+            ImageText: "#Layer\nbg,1\n#Image\nbg:\nstatic,grid,grid.png,0,10,10\n", ImageRoot: song);
+        string Output(string name) => MobilePlatform.SavePath(null, name);
+        foreach (var kind in new[] { ChartExportKind.Vsm, ChartExportKind.VsmAndConfig, ChartExportKind.VspAndAssets, ChartExportKind.ChartFolder })
+        {
+            var plan = ChartExport.Prepare(input, kind, Output(kind.ToString()));
+            ChartExport.Write(plan);
+            string folder = kind == ChartExportKind.ChartFolder ? plan.Destination : Path.GetDirectoryName(plan.Destination)!;
+            foreach (var item in plan.Files)
+                Assert(File.ReadAllBytes(Path.Combine(folder, item.Name)).SequenceEqual(item.Data ?? File.ReadAllBytes(item.Source!)),
+                    "Incorrect exported bytes: " + item.Name);
+        }
+        if (OperatingSystem.IsMacOS())
+        {
+            Assert(root.StartsWith("/var/", StringComparison.Ordinal), "Test must exercise the Apple /var alias.");
+            Reject(() => ChartExport.Prepare(input, ChartExportKind.Vsm, "/private" + original, overwrite: true),
+                "An alias allowed overwriting the original.");
+            Reject(() => ChartExport.Prepare(input, ChartExportKind.ChartFolder, "/private" + song + "/nested"),
+                "An alias allowed a nested chart export.");
+            var link = Directory.CreateSymbolicLink(Output("redirect"), song);
+            Reject(() => ChartExport.Prepare(input, ChartExportKind.Vsm, Path.Combine(link.FullName, "escape.vsm")),
+                "An application-created output link was allowed.");
+            File.CreateSymbolicLink(Path.Combine(song, "linked.png"), Path.Combine(song, "grid.png"));
+            Reject(() => ChartExport.Prepare(input with { ImageText = input.ImageText!.Replace("grid.png", "linked.png") },
+                ChartExportKind.VspAndAssets, Output("unsafe.vsp")), "An application-created input link was allowed.");
+        }
+        Console.WriteLine("PASS mobile chart exports: VSM, config, VSP, folder, protected sources and nested links");
+    }
+
     static int Main(string[] args)
     {
         CheckSharedProjects();
         if (args.SequenceEqual(["--shared-projects"])) return 0;
         string root = Path.Combine(Path.GetTempPath(), "kg-mobile-checks-" + Guid.NewGuid().ToString("N"));
+        if (OperatingSystem.IsMacOS() && root.StartsWith("/private/var/", StringComparison.Ordinal)) root = root[8..];
         string original = Environment.CurrentDirectory;
         try
         {
@@ -93,12 +133,17 @@ internal static class Checks
             string assets = Path.Combine(root, "Assets");
             Directory.CreateDirectory(assets);
             MobilePlatform.Configure(root, assets, (_, _, _, complete) => complete([]));
+            if (args.SequenceEqual(["--export-paths"]))
+            {
+                CheckChartExports(root);
+                return 0;
+            }
             if (args.SequenceEqual(["--shader-fallback"]))
             {
                 const string fragment = "uniform vec4 tint; out vec4 fragColor; void main(){fragColor=tint;}";
                 foreach (var format in new[] { GpuShaderFormat.SpirV, GpuShaderFormat.Msl })
                 {
-                    foreach (var src in new[] { NativeGimmickRenderer.RoomLayerCompositeFragment, NativeGimmickRenderer.StarcrashMixFragment })
+                    foreach (var src in new[] { SceneRenderer.CompositeFragmentSource, CustomEffects.CombineFragmentSource })
                         Assert(ShaderCompiler.Compile(src, false, format).Samplers.Length > 0, "Startup stage lost samplers.");
                     var shader = ShaderCompiler.Compile(fragment, false, format);
                     Assert(shader.Uniforms.Single().Name == "tint", "Fallback lost uniform layout.");

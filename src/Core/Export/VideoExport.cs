@@ -109,16 +109,23 @@ public sealed class VideoExport : IDisposable
         // -n 禁止 ffmpeg 覆盖已有文件；像素格式与帧率必须与后面推送的 RGBA 原始帧完全一致。
         Add("-hide_banner", "-loglevel", "error", "-n", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", $"{options.Width}x{options.Height}", "-r",
             options.Fps.ToString(), "-i", "pipe:0");
-        bool audio = s.Audio != null && route.Legs.Any(l => l.Start < s.Audio.Duration);
+        var hitSound = options.Notes ? options.HitSound : null;
+        var pcm = s.Audio ?? new AudioData([], 48000, 2);
+        double audioEnd = s.Audio?.Duration ?? (hitSound != null ? s.PresentationDuration : 0);
+        bool audio = route.Legs.Any(l => l.Start < audioEnd);
         if (audio)
         {
             string? inputAudio = s.Project.Audio;
-            if (s.HasNativeSequenceAudio)
+            if (s.HasNativeSequenceAudio || hitSound != null)
             {
                 nativeAudioTemporary = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "kg-native-voice-" + Guid.NewGuid().ToString("N") + ".wav");
                 try
                 {
-                    NativeSequenceAudio.WriteFloatWave(nativeAudioTemporary, s.Audio!);
+                    var mixer = hitSound == null ? null :
+                        new NoteHitMixer(s.Played, s.Interludes, s.Project.TimelineOffsetMs / 1000, hitSound);
+                    int samples = s.Audio?.Samples.Length ?? AudioData.ValidateSampleCount(
+                        checked((long)Math.Ceiling(audioEnd * pcm.Rate) * pcm.Channels));
+                    NativeSequenceAudio.WriteFloatWave(nativeAudioTemporary, pcm, mixer, samples);
                 }
                 catch
                 {
@@ -136,9 +143,9 @@ public sealed class VideoExport : IDisposable
             if (spans.Length > 512) throw new InvalidOperationException("Export exceeds 512 audio speed segments. Choose a shorter interval.");
             // 每个变速段单独截取并重采样：超出音频末尾的段用静音填充，其余用 asetrate 变调变速后再 aresample 回原采样率，
             // 最后 apad+atrim 把长度对齐到该段应有的时长，保证拼接后音画不漂移。
-            var filters = spans.Select((span, i) => span.Start >= s.Audio!.Duration
-                ? $"anullsrc=r={s.Audio.Rate}:cl={(s.Audio.Channels == 1 ? "mono" : "stereo")},atrim=duration={N(span.Duration)}[a{i}]"
-                : $"[1:a]atrim=start={N(span.Start)}:end={N(Math.Min(span.End, s.Audio.Duration))},asetpts=PTS-STARTPTS,aresample={s.Audio.Rate},asetrate={N(s.Audio.Rate * span.Rate)},aresample={s.Audio.Rate},apad,atrim=duration={N(span.Duration)}[a{i}]").ToList();
+            var filters = spans.Select((span, i) => span.Start >= audioEnd
+                ? $"anullsrc=r={pcm.Rate}:cl={(pcm.Channels == 1 ? "mono" : "stereo")},atrim=duration={N(span.Duration)}[a{i}]"
+                : $"[1:a]atrim=start={N(span.Start)}:end={N(Math.Min(span.End, audioEnd))},asetpts=PTS-STARTPTS,aresample={pcm.Rate},asetrate={N(pcm.Rate * span.Rate)},aresample={pcm.Rate},apad,atrim=duration={N(span.Duration)}[a{i}]").ToList();
             filters.Add(string.Concat(Enumerable.Range(0, spans.Length).Select(i => $"[a{i}]")) + $"concat=n={spans.Length}:v=0:a=1,apad[sound]");
             Add("-filter_complex", string.Join(";", filters), "-map", "[sound]", "-c:a", "aac", "-b:a", "192k");
         }

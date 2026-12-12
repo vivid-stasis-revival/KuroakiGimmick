@@ -299,6 +299,7 @@ public sealed partial class Viewer
         }
         try
         {
+            UpdateNoteFeedback();
             transport.SetChartPlayback(Current.Playback);
             transport.Update();
         }
@@ -310,6 +311,7 @@ public sealed partial class Viewer
         UpdateImageImport();
         UpdateWorkflow();
         UpdateEditor();
+        if (feedbackActive) preferences.ApplyFeedback(Current.Project);
         // 导出每帧只推进一步（渲染一帧或等待编码器），GPU 读回因此留在窗口线程；结束后在此释放并清空。
         if (export != null)
         {

@@ -122,6 +122,7 @@ public sealed partial class Viewer : IDisposable
             host.Gpu.ReportShaderDiagnostics();
         }
         Current = session;
+        if (!silent && preferences.HitSoundFile.Length > 0) SelectHitSound(preferences.HitSoundFile, preview: false);
         UseSession(session, silent);
         startup = showStartup && session.IsEmpty;
         if (!silent) RememberRecentSource(initialPath ?? session.ProjectPath);
@@ -140,6 +141,8 @@ public sealed partial class Viewer : IDisposable
             else if (s.ProjectPath == null) preferences.Apply(s.Project);
         }
         Current = s;
+        feedbackActive = !silent;
+        if (feedbackActive) preferences.ApplyFeedback(s.Project);
         notes = s.Project.Notes;
         effects = s.Project.PostProcessing;
         RefreshDifficulties();
@@ -477,7 +480,7 @@ public sealed partial class Viewer : IDisposable
             }
             [resolution];
             export = new(Canvas, Renderer, Current, new(path, rangeIn, rangeOut, fps, width, width * 9 / 16, notes, effects,
-                preferences.OverwriteExports, ViewerSettings.ValidRenderWorkers(preferences.VideoRenderWorkers)));
+                preferences.OverwriteExports, ViewerSettings.ValidRenderWorkers(preferences.VideoRenderWorkers)) { HitSound = hitSound?.Gain > 0 ? hitSound : null });
             message = L.Get("Rendering video...");
         });
 #endif
@@ -554,6 +557,7 @@ public sealed partial class Viewer : IDisposable
     /// <summary>打开设备和工作区设置界面。</summary>
     public void OpenSettings()
     {
+        RefreshHitFiles();
         settings = true;
         settingsSection = "general";
         help = false;
@@ -605,6 +609,7 @@ public sealed partial class Viewer : IDisposable
         nativeWindows?.Dispose();
         workspaceWindows.Dispose();
         export?.Dispose();
+        audition?.Dispose();
         transport.Dispose();
         cardRenderer?.Dispose();
         uiTarget?.Dispose();

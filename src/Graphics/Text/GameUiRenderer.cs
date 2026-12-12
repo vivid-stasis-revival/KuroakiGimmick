@@ -374,12 +374,12 @@ public sealed partial class GameUiRenderer : IDisposable
         if (p.GameUiScore)
         {
             Sprite("sp_2024cc_score", 0, 259, 2, white);
-            Text("fnt_credits", Whole(session.Score.AccScore(time)), 290, 1, white, white, true);
+            Text("fnt_credits", Whole(session.EnhanceAuto?.Rolling(time, false) ?? session.Score.AccScore(time)), 290, 1, white, white, true);
         }
         if (p.GameUiExScore)
         {
             Sprite("sp_2024cc_score", 2, 259, 18, white);
-            Text(font, Whole(session.Score.ExScore(time)), 295, 19, white, white, true);
+            Text(font, Whole(session.EnhanceAuto?.Rolling(time, true) ?? session.Score.ExScore(time)), 295, 19, white, white, true);
         }
         Text(font, "Escape", 38, 4, white, white);
     }
