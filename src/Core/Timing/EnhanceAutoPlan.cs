@@ -226,24 +226,35 @@ internal sealed partial class EnhanceAutoPlan
             if (tier == 4 || end <= at) return null;
             int next = SortedSearch.LowerBound(upcoming[k], n.Time, static x => x);
             double gap = next < upcoming[k].Count ? upcoming[k][next] - at : double.PositiveInfinity;
-            double cost = (dropTail ? 4 : 0) + tier + Math.Abs(at - n.Time) + (gap < Tap ? .0001 : 0);
+            // 尾判宽限允许提前松键，不代表该键已经空闲。按 Commit 实际会截断的
+            // 按键区间计价：同档时优先保住 Hold，另一键不可用时仍允许借用宽限。
+            bool cutsHold = t.Wide && occupied[k] != null && lane[^1].End > at - Step + Epsilon;
+            double tailCost = dropTail ? 4 : cutsHold ? .25 : 0;
+            double cost = tailCost + tier + Math.Abs(at - n.Time) + (gap < Tap ? .0001 : 0);
             return new(k, at, end, cost);
+        }
+
+        // 同等代价时先试空闲更久的手指。复用实际按键历史，让双侧连打各自轮指，
+        // 且不改变 Hold、避雷、下一固定键和同拍共享按下沿的代价。
+        (Choice? First, Choice? Second) BumperChoices(int index)
+        {
+            int left = targets[index].Note.Lane, right = left + 1;
+            double LastRelease(int k) => keys[k].Count == 0 ? double.NegativeInfinity : keys[k][^1].End;
+            if (LastRelease(right) < LastRelease(left)) (left, right) = (right, left);
+            return (Candidate(index, left), Candidate(index, right));
         }
 
         void Match(int start, int count)
         {
             if (count == 1)
             {
-                var t = targets[start];
-                var left = Candidate(start, t.Note.Lane);
-                var right = Candidate(start, t.Note.Lane + 1);
-                Commit(t, left == null || right?.Cost < left.Value.Cost ? right : left);
+                var (first, second) = BumperChoices(start);
+                Commit(targets[start], first == null || second?.Cost < first.Value.Cost ? second : first);
                 return;
             }
             var choices = new Choice?[count, 2];
             for (int i = 0; i < count; i++)
-                for (int j = 0; j < 2; j++)
-                    choices[i, j] = Candidate(start + i, targets[start + i].Note.Lane + j);
+                (choices[i, 0], choices[i, 1]) = BumperChoices(start + i);
             var current = new Choice?[count];
             var best = new Choice?[count];
             double bestCost = double.PositiveInfinity;

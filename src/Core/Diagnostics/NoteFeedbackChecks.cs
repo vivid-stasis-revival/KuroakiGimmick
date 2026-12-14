@@ -185,6 +185,39 @@ internal static class NoteFeedbackChecks
         var chord = new EnhanceAutoPlan(new NoteIndex(chart.Notes, bpm), bpm, new ScoreState(chart, bpm));
         Expect(chord.MissCount == 0 && chord.PressCount == 3 && chord.Mask(.21) == 7,
             "shared physical edge on adjacent bumpers");
-        Console.WriteLine("PASS EnhanceAuto windows: 6222 boundaries, early/late, grade weights, combo, audio, visibility, replay");
+        // Unraveling Stasis ENCORE: K3 is in tail grace but K4 is free.
+        foreach (int type in new[] { 1, 8 })
+        {
+            chart.Notes.Clear();
+            Add(141.12108, 2, 2, 141.390);
+            Add(141.12108, 2, 1, 141.390);
+            Add(141.25561, type, 2);
+            Add(141.4574, 0, 2);
+            var nested = new EnhanceAutoPlan(new NoteIndex(chart.Notes, bpm), bpm, new ScoreState(chart, bpm));
+            Expect(nested.Last(141.27) is { Key: 3, Tier: 0 } && nested.Mask(141.27) == 14 &&
+                nested.Mask(141.30) == 6 && nested.Key(2, 141.30).Start == 141.12108 &&
+                nested.Visibility(0, chart.Notes[0]).End == 141.390 &&
+                nested.Combo(141.27) == 3 && nested.Combo(141.39) == 5 && nested.Final.ACritical == 6,
+                $"bumper {type} should use the free key without judging a hold tail early");
+        }
+        // Unraveling ENCORE B495: four pairs followed by two left bumpers.
+        double[] rollTimes = [133.18384, 133.25113, 133.31839, 133.38566, 133.45290, 133.52019];
+        chart.Notes.Clear();
+        for (int i = 0; i < rollTimes.Length; i++)
+        {
+            if (i < 4) Add(rollTimes[i], 1, 2);
+            Add(rollTimes[i], 1, 0);
+        }
+        var roll = new EnhanceAutoPlan(new NoteIndex(chart.Notes, bpm), bpm, new ScoreState(chart, bpm));
+        Expect(roll.Final.ACritical == 10 && roll.PressCount == 10, "double bumper roll counts");
+        for (int i = rollTimes.Length - 1; i >= 0; i--)
+            Expect(roll.Mask(rollTimes[i] + .005) == ((i < 4 ? 5 : 1) << (i % 2)),
+                $"independent bumper alternation on reverse seek at {rollTimes[i]}");
+        chart.Notes.Clear();
+        Add(0, 8, 1); Add(.067, 1, 1); Add(.134, 8, 1);
+        var middle = new EnhanceAutoPlan(new NoteIndex(chart.Notes, bpm), bpm, new ScoreState(chart, bpm));
+        Expect(middle.Mask(.005) == 2 && middle.Mask(.072) == 4 && middle.Mask(.139) == 2,
+            "middle timing and ordinary bumpers alternate together");
+        Console.WriteLine("PASS EnhanceAuto windows: 6222 boundaries, early/late, grade weights, combo, audio, visibility, replay, bumper rolls");
     }
 }
