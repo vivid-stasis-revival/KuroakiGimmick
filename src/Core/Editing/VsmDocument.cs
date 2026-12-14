@@ -383,6 +383,19 @@ public sealed partial class VsmDocument
         else Lines.Add(added);
     }
 
+    // The asynchronous preview may still hold the previous chart after an edit or undo.
+    internal string ObjectName(string fallback)
+    {
+        foreach (var line in Lines)
+        {
+            if (line.Event != null) continue;
+            string body = Body(line.Text).Trim();
+            if (body == "mpf") break;
+            if (body.StartsWith("!obj:", StringComparison.Ordinal)) fallback = body[5..].Trim();
+        }
+        return fallback;
+    }
+
     /// <summary>仅限作者显式操作。保持文件结构与其它元数据完好：只替换值本身，原有缩进、行尾注释和行位置不变。</summary>
     /// <param name="key">头字段名称。</param>
     /// <param name="value">要写入的头字段内容。</param>
@@ -393,7 +406,11 @@ public sealed partial class VsmDocument
             throw new FormatException("Invalid object header.");
         bool found = false;
         for (int i = 0; i < Lines.Count; i++)
-            if (Body(Lines[i].Text).TrimStart().StartsWith("!" + key + ":", StringComparison.Ordinal))
+        {
+            if (Lines[i].Event != null) continue;
+            string body = Body(Lines[i].Text).Trim();
+            if (body == "mpf") break;
+            if (body.StartsWith("!" + key + ":", StringComparison.Ordinal))
             {
                 string raw = Lines[i].Text;
                 int colon = raw.IndexOf(':'), comment = raw.IndexOf("//", StringComparison.Ordinal);
@@ -404,6 +421,7 @@ public sealed partial class VsmDocument
                 Lines[i] = Lines[i] with { Text = raw[..(colon + 1)] + oldValue[..left] + value + suffix + (comment >= 0 ? raw[comment..] : "") };
                 found = true;
             }
+        }
         if (!found) Lines.Insert(0, new("!" + key + ":" + value, NewLine, null));
     }
     /// <summary>

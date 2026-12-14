@@ -120,6 +120,28 @@ internal static class Cgmk1142Checks
             catch (System.Text.Json.JsonException) { Check(editor.Vsm.Text == tilt, "invalid config leaves VSM untouched"); }
             editor.Undo();
             Check(!editor.Dirty && File.ReadAllText(configPath) == originalConfig, "raw config and VSM undo together without overwriting input");
+            foreach (string name in new[] { "starspawner_timer", "starspd_low", "starspd_high",
+                "starspd_multiplier", "startrans_alpha", "active_startrans" })
+            {
+                var authored = GimmickAuthoring.Create(name, 32, 2, "inQuad", "0", "2", -1, 0);
+                editor.Change("Add star", () => GimmickAuthoring.AddAuthored(editor, authored, "obj_custom_gimmick"));
+                Check(editor.Vsm.Clips.Single(c => c.Name == name) == authored &&
+                    editor.Vsm.Clips.Count() == (name is "starspd_multiplier" or "startrans_alpha" ? 5 : 4) &&
+                    editor.Vsm.Clips.Last().Name == "active_startrans", "preserve chosen star event: " + name);
+                var starsExport = ChartExportInput.Capture(editor, initial);
+                var config = JsonNode.Parse(starsExport.ConfigText)!;
+                Check(config["ENABLE_STARPARTICLE"]!.GetValue<bool>() && config["unknown"]!["keep"]!.GetValue<int>() == 7 &&
+                    starsExport.VsmText.Contains("active_startrans,-1"), "star config and VSM export together");
+                editor.Undo();
+                Check(!editor.Dirty && !editor.Vsm.Clips.Any(), "undo first star: " + name);
+            }
+            var originalSpeed = GimmickAuthoring.Create("starspd_high", 1, 0, "linear", "0", "4", -1, 0);
+            editor.Change("Partial setup", () => editor.Vsm.Add(originalSpeed));
+            editor.Change("Enable mask", () => GimmickAuthoring.AddAuthored(editor,
+                GimmickAuthoring.Create("active_startrans", 4, 0, "linear", "0", "1", -1, 0), "obj_custom_gimmick"));
+            Check(editor.Vsm.Clips.Single(c => c.Name == "starspd_high") == originalSpeed, "existing star speed kept");
+            editor.Undo();
+            editor.Undo();
             var clip = new VsmDocument.Clip(Guid.NewGuid(), 0, 10, "linear", "0", "3", "changeskin", -1);
             editor.Change("Add skin", () => editor.Vsm.Add(clip));
             Check(WindowMotionConfig.Flag(editor.Windows.Root, "ENABLE_SKIN_CHANGE"), "authoring enables CGMK setting");

@@ -44,6 +44,58 @@ internal static class GimmickAuthoring
             words.All(word => (e.Name + " " + e.Category + " " + e.Summary).Contains(word, StringComparison.OrdinalIgnoreCase)))).ToArray();
     }
 
+    public static bool IsIdentifier(string name) => name.Length is > 0 and <= 256 &&
+        Regex.IsMatch(name, @"^[\p{L}_][\p{L}\p{M}\p{N}_:.\-]*$");
+
+    // Only interactive additions seed the mask. Imports, paste and source editing stay literal.
+    static readonly (string Name, string Value)[] maskDefaults =
+    [
+        ("starspawner_timer", "3"), ("starspd_low", "0.8"),
+        ("starspd_high", "1.6"), ("active_startrans", "1")
+    ];
+
+    public static string? MaskDefault(string name) => name switch
+    {
+        "startrans_alpha" or "starspd_multiplier" => "1",
+        _ => Array.Find(maskDefaults, item => item.Name == name).Value
+    };
+
+    public static bool FirstMask(VsmDocument vsm, string name)
+    {
+        if (MaskDefault(name) == null) return false;
+        // Timer and speed also drive coloured stars. Never start a second effect
+        // when adjusting an existing coloured starfield.
+        bool shared = name is not ("active_startrans" or "startrans_alpha");
+        return !vsm.Clips.Any(c => c.Proxy == -1 && (c.Name == "active_startrans" ||
+            shared && (c.Name == "active_starchgcol" || c.Name.StartsWith("starchgcol_", StringComparison.Ordinal))));
+    }
+
+    /// <summary>Called inside the same editor transaction as any explicit OBJ switch.</summary>
+    public static void AddAuthored(EditorDocument editor, VsmDocument.Clip clip, string obj)
+    {
+        if (obj != "obj_custom_gimmick" || MaskDefault(clip.Name) == null)
+        {
+            editor.Vsm.Add(clip);
+            return;
+        }
+        if (clip.Proxy != -1) throw new FormatException("This mod requires GLOBAL (-1).");
+        editor.Windows.Root["ENABLE_STARPARTICLE"] = true;
+        if (!FirstMask(editor.Vsm, clip.Name))
+        {
+            editor.Vsm.Add(clip);
+            return;
+        }
+        var existing = editor.Vsm.Clips.Where(c => c.Proxy == -1).Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
+        // Keep the selected clip's identity, easing and values. Activate last.
+        if (!maskDefaults.Any(item => item.Name == clip.Name)) editor.Vsm.Add(clip);
+        foreach (var (name, value) in maskDefaults)
+        {
+            if (name == clip.Name) editor.Vsm.Add(clip);
+            else if (!existing.Contains(name))
+                editor.Vsm.Add(new(Guid.NewGuid(), clip.Beat, 0, "linear", "0", value, name, -1));
+        }
+    }
+
     // CGMK 将这些名称注册到全局字典，但 Draw_74 在每个 proxy 实例上读取值。
     internal static string? TargetScope(string? name, string? documented) =>
         name is "prtrX" or "prtrY" or "prtrD" or "prsy" ? "proxy" : documented;
@@ -69,7 +121,7 @@ internal static class GimmickAuthoring
         string from, string to, int proxy, int proxyCount, VsmReference.Entry? template = null)
     {
         name = name.Trim();
-        if (name.Length is 0 or > 256 || !Regex.IsMatch(name, @"^[\p{L}_][\p{L}\p{M}\p{N}_:.\-]*$"))
+        if (!IsIdentifier(name))
             throw new FormatException("Enter the actual mod name; replace [lane], [tid] or [image] first.");
         // beat 与 duration 单位都是拍，duration 不可为负。
         if (!double.IsFinite(beat) || Math.Abs(beat) > 1e8 || !double.IsFinite(duration) || duration < 0 || duration > 1e8)

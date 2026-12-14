@@ -505,6 +505,14 @@ public sealed partial class Viewer
             return;
         }
         double beat = at ?? InsertionBeat;
+        bool star = GimmickAuthoring.MaskDefault(name) != null;
+        string obj = star ? editor.Vsm.ObjectName(Current.Chart.ObjectName) : Current.Chart.ObjectName;
+        if (star && obj == "obj_custom_gimmick") target = -1;
+        if (star && obj != "obj_custom_gimmick" && Current.NativeGimmick.Data?.ExtraMods.Contains(name) != true)
+        {
+            OpenAddGimmick(GimmickAuthoring.Entry(name), beat);
+            return;
+        }
         double from = Current.Timeline.Get(name, Current.Timeline.Bpm.Time(beat), target);
         double to = name switch
         {
@@ -529,10 +537,12 @@ public sealed partial class Viewer
             : name.Equals("changeskin", StringComparison.OrdinalIgnoreCase)
                 ? new VsmDocument.Clip(Guid.NewGuid(), beat, 0, "linear", "_", VsmDocument.N(to), name, target)
                 : new VsmDocument.Clip(Guid.NewGuid(), beat, 1, "outSine", VsmDocument.Value(from), VsmDocument.N(to), name, target);
+        if (obj == "obj_custom_gimmick" && GimmickAuthoring.FirstMask(editor.Vsm, name))
+            clip = clip with { Duration = 0, Ease = "linear", From = "0", To = GimmickAuthoring.MaskDefault(name)! };
         Edit(L.Get("Add ") + name, () =>
         {
             EnsureProxyInitiallyVisible(target, name);
-            editor.Vsm.Add(clip);
+            GimmickAuthoring.AddAuthored(editor, clip, obj);
         });
         if (EditorFindClip(clip.Id) != null)
         {

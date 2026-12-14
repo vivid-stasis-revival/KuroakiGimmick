@@ -30,7 +30,10 @@ public sealed partial class Viewer
     string workflow = "", displayedWorkflow = "", workflowError = "", addQuery = "", addName = "", addFrom = "_", addTo = "1", addEase = "linear";
     double addBeat, addDuration = 1;
     int addProxy = -1, addListScroll;
-    bool workflowInput, addSwitchObject;
+    bool workflowInput, pickingAddObject, addSeedsMask;
+    string addObject = "", addOriginalObject = "", savedModQuery = "";
+    string[] addObjects = [];
+    VsmReference.Entry[] addObjectMods = [];
     float workflowAlpha;
     Rect addListRect, addRail, addThumb;
     int addListMax;
@@ -134,9 +137,15 @@ public sealed partial class Viewer
         addEase = "linear";
         addQuery = "";
         addListScroll = 0;
-        addSwitchObject = false;
-        addTemplate = entry ?? GimmickAuthoring.Entry(customMod);
+        pickingAddObject = false;
+        addOriginalObject = editor!.Vsm.ObjectName(Current.Chart.ObjectName);
+        addObjects = new[] { addOriginalObject, "obj_custom_gimmick", "obj_base_gimmick" }
+            .Concat(GimmickCatalog.BuiltIns.Select(o => o.Data.ObjectName).Order(StringComparer.Ordinal))
+            .Distinct(StringComparer.Ordinal).ToArray();
+        addTemplate = entry;
         addName = entry?.Name ?? customMod;
+        SelectAddObject(addOriginalObject);
+        addTemplate ??= ObjectMod(addName) ?? GimmickAuthoring.Entry(addName);
         addProxy = GimmickAuthoring.SuggestedProxy(addTemplate, newProxy, EditableProxyCount);
         SetExtraGimmickDefaults();
         transport.SetPlaying(false);
@@ -147,13 +156,52 @@ public sealed partial class Viewer
     {
         addTemplate = entry;
         addName = entry.Name;
-        addSwitchObject = false;
         workflowError = "";
         addProxy = GimmickAuthoring.SuggestedProxy(entry, newProxy, EditableProxyCount);
         SetExtraGimmickDefaults();
     }
+    void ToggleAddObjects()
+    {
+        if (!pickingAddObject) savedModQuery = addQuery;
+        pickingAddObject = !pickingAddObject;
+        SetAddQuery(pickingAddObject ? "" : savedModQuery);
+        workflowError = "";
+    }
+
+    void SelectAddObject(string obj)
+    {
+        addObject = obj;
+        if (pickingAddObject) ToggleAddObjects();
+        workflowError = "";
+        // Do not load textures or change the live session just to browse an object.
+        var names = obj == addOriginalObject && Current.NativeGimmick.Data is { } native && native.ObjectName == obj
+            ? native.ExtraMods
+            : GimmickCatalog.BuiltIns.FirstOrDefault(o => o.Data.ObjectName == obj)?.Data.ExtraMods ?? [];
+        addObjectMods = names.Distinct(StringComparer.Ordinal).Select(name => new VsmReference.Entry
+        {
+            Id = "object:" + obj + ":" + name, Kind = "mod", Name = name,
+            Scope = "global", Summary = obj + " / " + name
+        }).ToArray();
+        if (addTemplate?.Id.StartsWith("object:", StringComparison.Ordinal) == true)
+            addTemplate = ObjectMod(addName) ?? GimmickAuthoring.Entry(addName);
+        if (ObjectMod(addName) != null) addSeedsMask = false;
+        else if (!addSeedsMask && GimmickAuthoring.MaskDefault(addName) != null) SetExtraGimmickDefaults();
+    }
+
+    VsmReference.Entry? ObjectMod(string name) => Array.Find(addObjectMods, e => e.Name == name);
+
     void SetExtraGimmickDefaults()
     {
+        addSeedsMask = editor != null && ObjectMod(addName) == null && GimmickAuthoring.FirstMask(editor.Vsm, addName);
+        if (addSeedsMask)
+        {
+            addDuration = 0;
+            addEase = "linear";
+            addFrom = "0";
+            addTo = GimmickAuthoring.MaskDefault(addName)!;
+            addProxy = -1;
+            return;
+        }
         if (addName is not ("lr_slash" or "lr_slash_color")) return;
         addDuration = 0;
         addEase = "linear";
@@ -162,8 +210,8 @@ public sealed partial class Viewer
         addProxy = -1;
     }
     /// <summary>某些文档条目只在 obj_custom_gimmick 下有意义；谱面对象不匹配时必须由用户显式确认切换，而不是自动改 header。</summary>
-    bool NeedsCustomObject => (GimmickAuthoring.Entry(addName) ?? addTemplate)?.Scope == "custom" &&
-        Current.Chart.ObjectName != "obj_custom_gimmick";
+    bool NeedsCustomObject => addObject != "obj_custom_gimmick" && ObjectMod(addName.Trim()) == null &&
+        (GimmickAuthoring.Entry(addName.Trim()) ?? addTemplate)?.Scope == "custom";
     /// <summary>
     /// 提交新 gimmick。改 obj header 和加片段在同一个撤销步骤里，撤销不会留下"对象已换但片段没了"的中间态。
     /// 失败只写 workflowError 并保持面板打开，输入不丢。
@@ -173,13 +221,13 @@ public sealed partial class Viewer
         if (editor == null) return;
         try
         {
-            if (NeedsCustomObject && !addSwitchObject) throw new InvalidOperationException(L.Get("This entry requires obj_custom_gimmick. Explicitly enable USE CUSTOM OBJ or cancel."));
-            var clip = GimmickAuthoring.Create(addName, addBeat, addDuration, addEase, addFrom, addTo, addProxy, EditableProxyCount, addTemplate);
+            if (NeedsCustomObject) throw new InvalidOperationException(L.Get("This entry requires obj_custom_gimmick. Explicitly enable USE CUSTOM OBJ or cancel."));
+            var clip = GimmickAuthoring.Create(addName, addBeat, addDuration, addEase, addFrom, addTo, addProxy, EditableProxyCount, ObjectMod(addName.Trim()) ?? addTemplate);
             editor.Change(L.Get("Add ") + clip.Name, () =>
             {
-                if (NeedsCustomObject && addSwitchObject) editor.Vsm.SetHeader("obj", "obj_custom_gimmick");
+                if (addObject != addOriginalObject) editor.Vsm.SetHeader("obj", addObject);
                 EnsureProxyInitiallyVisible(clip.Proxy, clip.Name);
-                editor.Vsm.Add(clip);
+                GimmickAuthoring.AddAuthored(editor, clip, addObject);
             });
             selectedClip = clip.Id;
             selectedWindowEvent = -1;
@@ -344,6 +392,7 @@ public sealed partial class Viewer
             if (e.Scan == 41)
             {
                 if (ChartExportBusy) chartExportCancellation?.Cancel();
+                else if (workflow == "add" && pickingAddObject) ToggleAddObjects();
                 else if (!dialogOpen) workflow = "";
                 click = false;
             }
@@ -445,39 +494,70 @@ public sealed partial class Viewer
         addSearchRect = searchBox;
         inlineFields.Add((AddSearchKey, L.Get("Search name or description"), addQuery, SetAddQuery, false, false));
         if (inlineField == AddSearchKey) DrawInlineEditor(searchBox);
-        else if (WorkflowButton(addQuery.Length == 0 ? L.Get("SEARCH / Ctrl+F") : addQuery, searchBox)) OpenAddSearch();
+        else if (WorkflowButton(addQuery.Length == 0 ? (pickingAddObject ? L.Get("SEARCH OBJ / Ctrl+F") : L.Get("SEARCH / Ctrl+F")) : addQuery, searchBox)) OpenAddSearch();
         string query = inlineField == AddSearchKey ? inlineValue : addQuery;
         if (query != addShownQuery)
         {
             addShownQuery = query;
             addListScroll = 0;
         }
-        var results = GimmickAuthoring.Search(query);
-        addListRect = new(box.X + 24, box.Y + 110, split - box.X - 40, box.H - 175);
+        string term = query.Trim();
+        var results = pickingAddObject ? [] : addObjectMods
+            .Where(e => e.Name.Contains(term, StringComparison.OrdinalIgnoreCase))
+            .Concat(GimmickAuthoring.Search(query)).DistinctBy(e => e.Name).ToArray();
+        var objects = pickingAddObject ? addObjects.Where(o => o.Contains(term, StringComparison.OrdinalIgnoreCase)).ToArray() : [];
+        int count = pickingAddObject ? objects.Length : results.Length;
+        bool custom = !pickingAddObject && count == 0 && GimmickAuthoring.IsIdentifier(term) &&
+            GimmickAuthoring.Entry(term) == null;
+        float top = box.Y + 110;
+        if (custom)
+        {
+            if (WorkflowButton(L.Get("ADD CUSTOM NAME"), new(searchBox.X, top, searchBox.W, 31), primary: true))
+            {
+                addName = term;
+                addSeedsMask = false;
+                addTemplate = null;
+                addProxy = -1;
+                workflowError = "";
+            }
+            top += 34;
+        }
+        addListRect = new(searchBox.X, top, searchBox.W, box.Y + box.H - 65 - top);
         int visible = Math.Max(1, (int)(addListRect.H / 34));
-        addListMax = Math.Max(0, results.Length - visible);
+        addListMax = Math.Max(0, count - visible);
         addListScroll = Math.Clamp(addListScroll, 0, addListMax);
         addRail = new(addListRect.X + addListRect.W - 16, addListRect.Y, 16, addListRect.H);
         if (addListMax > 0)
         {
-            float h = Math.Min(addRail.H, Math.Max(22, addRail.H * visible / results.Length));
+            float h = Math.Min(addRail.H, Math.Max(22, addRail.H * visible / count));
             addThumb = new(addRail.X, addRail.Y + (addRail.H - h) * addListScroll / addListMax, addRail.W, h);
             Canvas.Fill(addRail, Theme.ScrollTrack);
             Canvas.Fill(addThumb, Theme.ScrollThumb);
         }
         Canvas.Clip(addListRect);
-        for (int row = 0; row < visible && row + addListScroll < results.Length; row++)
+        for (int row = 0; row < visible && row + addListScroll < count; row++)
         {
-            var entry = results[row + addListScroll];
-            if (WorkflowButton(entry.Name, new(addListRect.X, addListRect.Y + row * 34, addListRect.W - (addListMax > 0 ? 18 : 0), 31), active: addTemplate?.Id == entry.Id)) PickGimmick(entry);
+            int index = row + addListScroll;
+            var rect = new Rect(addListRect.X, addListRect.Y + row * 34, addListRect.W - (addListMax > 0 ? 18 : 0), 31);
+            if (pickingAddObject)
+            {
+                if (WorkflowButton(objects[index], rect, active: addObject == objects[index]))
+                {
+                    SelectAddObject(objects[index]);
+                    break;
+                }
+            }
+            else if (WorkflowButton(results[index].Name, rect, active: addTemplate?.Id == results[index].Id))
+                PickGimmick(results[index]);
         }
         Canvas.Clip(null);
-        Text(L.Format($"{results.Length} entries / custom names allowed"), box.X + 24, box.Y + box.H - 42, 12, muted, max: split - box.X - 30);
+        Text(pickingAddObject ? L.Get("SELECT CHART OBJ") : L.Format($"{count} entries / custom names allowed"), box.X + 24, box.Y + box.H - 42, 12, muted, max: split - box.X - 30);
         WorkflowField(L.Get("Name"), addName, x, box.Y + 65, rightWidth, value =>
-{
-    addName = value;
-    if (addTemplate?.MatchPattern.Length == 0) addTemplate = null;
-});
+        {
+            addName = value.Trim();
+            if (addTemplate?.MatchPattern.Length == 0) addTemplate = null;
+            SetExtraGimmickDefaults();
+        });
         WorkflowField(L.Get("Target / -1 global"), addProxy.ToString(CultureInfo.InvariantCulture), x, box.Y + 108, rightWidth,
             value => addProxy = int.Parse(value, CultureInfo.InvariantCulture));
         WorkflowField(L.Get("Beat"), VsmDocument.Ui(addBeat), x, box.Y + 151, rightWidth, value => addBeat = VsmDocument.Number(value));
@@ -485,24 +565,23 @@ public sealed partial class Viewer
         WorkflowField(L.Get("From / _"), addFrom, x, box.Y + 237, rightWidth, value => addFrom = value);
         WorkflowField(L.Get("To / _"), addTo, x, box.Y + 280, rightWidth, value => addTo = value);
         WorkflowField(L.Get("Easing"), addEase, x, box.Y + 323, rightWidth, value => addEase = value);
-        if (WorkflowButton(L.Get("CUSTOM NAME"), new(x, box.Y + 368, rightWidth, 32)))
-        {
-            addTemplate = null;
-            OpenValue(L.Get("New gimmick identifier"), "", value =>
-            {
-                addName = value;
-                addTemplate = null;
-            });
-        }
+        Text(L.Get("Chart OBJ"), x, box.Y + 376, 13, muted, max: 118);
+        if (WorkflowButton(addObject, new(x + 125, box.Y + 368, rightWidth - 125, 32),
+            active: pickingAddObject || addObject != addOriginalObject)) ToggleAddObjects();
         string note = addTemplate?.Summary ?? L.Get("A new track is created for this name. Unknown mods are preserved; preview support is unchanged.");
+        if (addSeedsMask)
+            note = L.Get("First use: adds missing masked star settings and enables ENABLE_STARPARTICLE.") + " " + note;
         var rows = EditorHelpLayout.Wrap(note, rightWidth, s => fonts.Measure(s, 14, unified: true)).Take(2).ToArray();
         for (int i = 0; i < rows.Length; i++) Text(rows[i], x, box.Y + 413 + i * 24, 14, white, unified: true);
         if (NeedsCustomObject)
         {
             Text(L.Get("Requires obj_custom_gimmick"), x, box.Y + 470, 13, soft);
-            if (WorkflowButton(L.Get("USE CUSTOM OBJ"), new(x, box.Y + 495, rightWidth, 31), active: addSwitchObject)) addSwitchObject = !addSwitchObject;
+            if (WorkflowButton(L.Get("USE CUSTOM OBJ"), new(x, box.Y + 495, rightWidth, 31), primary: true)) SelectAddObject("obj_custom_gimmick");
         }
-        if (WorkflowButton(L.Get("ADD TO CHART"), new(x, box.Y + box.H - 49, rightWidth * .59f, 33), primary: true)) CommitGimmick();
+        else if (addObject != addOriginalObject)
+            Text(L.Get("Changes OBJ for the whole chart") + " : " + addOriginalObject + " → " + addObject,
+                x, box.Y + 470, 13, soft, max: rightWidth);
+        if (WorkflowButton(L.Get("ADD TO CHART"), new(x, box.Y + box.H - 49, rightWidth * .59f, 33), primary: true, enabled: !pickingAddObject)) CommitGimmick();
         if (WorkflowButton(L.Get("CANCEL"), new(x + rightWidth * .62f, box.Y + box.H - 49, rightWidth * .38f, 33))) workflow = "";
     }
     void DrawChartExport(Rect box)

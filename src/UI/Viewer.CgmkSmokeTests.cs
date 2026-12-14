@@ -37,6 +37,63 @@ public sealed partial class Viewer
             selectedTextId = selectedImageId = null;
             textInspector = imageInspector = false;
             workflow = "";
+            void ClickAdd(float x, float y)
+            {
+                Handle(new() { Type = 0x401, Button = 1, X = x, Y = y });
+                Draw(1440, 940);
+                Handle(new() { Type = 0x402, Button = 1, X = x, Y = y });
+                Sync();
+            }
+
+            string beforeStars = editor.Vsm.Text;
+            OpenAddGimmick(at: 2);
+            SetAddQuery("active_startrans");
+            Sync();
+            ClickAdd(addListRect.X + 40, addListRect.Y + 14);
+            Check(addName == "active_startrans" && addDuration == 0 && addFrom == "0" && addTo == "1" && addProxy == -1,
+                "first masked star entry defaults");
+            ClickAdd(700, 780);
+            var stars = editor.Vsm.Clips.Where(c => GimmickAuthoring.MaskDefault(c.Name) != null).ToArray();
+            Check(workflow == "" && stars.Select(c => c.Name).SequenceEqual(new[] {
+                "starspawner_timer", "starspd_low", "starspd_high", "active_startrans" }) &&
+                stars.All(c => c.Beat == 2 && c.Proxy == -1 && c.Duration == 0 && c.Ease == "linear" &&
+                    c.From == "0" && c.To == GimmickAuthoring.MaskDefault(c.Name)) &&
+                selectedClip == stars[^1].Id, "star preset / selected event: " + workflowError);
+            Check(Current.Stars.Enabled && Current.Stars.Stars.Any(star => star.Mask) &&
+                WindowMotionConfig.Flag(editor.Windows.Root, "ENABLE_STARPARTICLE"), "unsaved preset spawns masked stars");
+            AddMod(4, "starspd_low", -1);
+            Check(editor.Vsm.Clips.Count(c => c.Name == "starspawner_timer") == 1, "later star edits must not reseed");
+            editor.Undo();
+            editor.Undo();
+            Sync();
+            Check(editor.Vsm.Text == beforeStars && !Current.Stars.Enabled, "undo preset and config together");
+            AddMod(0, "starspd_high", -1);
+            Sync();
+            Check(Current.Stars.Enabled && editor.Vsm.Clips.Single(c => c.Name == "starspd_high").To == "1.6",
+                "quick add initializes masked stars");
+            editor.Undo();
+            Sync();
+
+            OpenAddGimmick(at: 3);
+            SetAddQuery("test_unknown_mod");
+            Sync();
+            ClickAdd(addSearchRect.X + 45, addSearchRect.Y + 58);
+            Check(addName == "test_unknown_mod" && addTemplate == null && addProxy == -1, "use custom identifier from search");
+            ClickAdd(850, 510);
+            Check(pickingAddObject && addObjects.Contains("obj_times_gimmick"), "OBJ picker exposes the native catalog");
+            SetAddQuery("obj_times_gimmick");
+            Sync();
+            ClickAdd(addListRect.X + 40, addListRect.Y + 14);
+            Check(!pickingAddObject && addObject == "obj_times_gimmick" && addQuery == "test_unknown_mod" &&
+                ObjectMod("tspl") != null && editor.Vsm.Text == beforeStars, "OBJ selection is staged and loads extra mods");
+            ClickAdd(700, 780);
+            Check(Current.Chart.ObjectName == "obj_times_gimmick" && editor.Vsm.Clips.Any(c => c.Name == "test_unknown_mod"),
+                "commit OBJ and custom event: " + workflowError);
+            editor.Undo();
+            Sync();
+            Check(editor.Vsm.Text == beforeStars, "undo OBJ and event together");
+            Console.WriteLine("PASS masked stars, OBJ selection and custom name from search");
+
             AddMod(0, "changeskin", -1);
             Sync();
             Check(Current.SkinChangeEnabled && Current.Timeline.Get("changeskin", .5) == 1,
