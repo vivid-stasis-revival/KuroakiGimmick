@@ -195,7 +195,7 @@ public sealed partial class SceneRenderer : IDisposable
         RenderFrame(session, session.Interludes?.SongAt(time) ?? time, notes, effects, output);
     }
 
-    void RenderFrame(Session session, double time, bool notes, bool effects, Target output)
+    void RenderFrame(Session session, double time, bool notes, bool effects, Target finalTarget)
     {
         ExportCancellation.ThrowIfCancellationRequested();
         using var performanceScope = PerformanceStats.Measure(PerformanceStats.Stage.Scene);
@@ -216,13 +216,6 @@ public sealed partial class SceneRenderer : IDisposable
         // In particular, hdistort hashes each destination row's interpolated Y;
         // shading at source resolution and enlarging afterward repeats the hash.
         int presentationWidth = (Math.Clamp(PresentationWidth,320,7680) + 15) / 16 * 16;
-        var extent = FramePipeline.ApplicationExtent(new(width,height),new(presentationWidth,presentationWidth*9/16),
-            effects && UsesPresentationPostDistortion(session,time), false);
-        if (output.Texture.Width != extent.Width || output.Texture.Height != extent.Height)
-        {
-            canvas.Flush();
-            output.Resize(extent.Width, extent.Height);
-        }
         PrepareImages(session);
         var timeline = session.Timeline;
         double M(string n, int p = -1) => timeline.Get(n, time, p);
@@ -237,6 +230,18 @@ public sealed partial class SceneRenderer : IDisposable
         bool defaultMain=common&&(definition==null||session.Chart.ObjectName is "obj_base_gimmick" or "obj_custom_gimmick");
         bool compositeActive=effects && definition?.SceneComposite!=null &&
             !(definition.SceneComposite=="desktop" && UsesNativeApplication(session));
+        var presentation = FramePipeline.PlanPresentation(grid, FramePipeline.SourceGrid(presentationWidth),
+            effects && UsesPresentationPostDistortion(session, time),
+            compositeActive ? definition!.SceneComposite : null,
+            inspectionProxy == null && (nativeInterludeState is { Resumed: false } || nativeGimmick.HasStoryGui(session, time)));
+        if (finalTarget.Texture.Width != presentation.Output.Width || finalTarget.Texture.Height != presentation.Output.Height)
+        {
+            canvas.Flush();
+            finalTarget.Resize(presentation.Output.Width, presentation.Output.Height);
+        }
+        // Do not enlarge the application before a half-size Times window samples it.
+        var output = presentation.SeparateWorld
+            ? attachments.ForPass(FramePipeline.Attachment.PreGuiWorld, presentation.World) : finalTarget;
         var roomPlan=common?customEffects.PlanRoom(session,time):default;
         string? maskProbe=session.NativeGimmick.HasBehavior("masked-starfield")?Environment.GetEnvironmentVariable("KUROAKI_SC_MASK_VIEW"):null;
         var frame=FramePipeline.BuildComposition(
@@ -277,7 +282,11 @@ public sealed partial class SceneRenderer : IDisposable
                 return snapshot.Texture;
             },
             WritableWorld = ResolveOutput,
-            Present = ResolveOutput,
+            Present = input =>
+            {
+                output = finalTarget;
+                return ResolveOutput(input);
+            },
             RoomFilters = input => customEffects.RenderRoom(input, session, time, roomPlan),
             Quantize = (input, grid) =>
             {
@@ -303,6 +312,18 @@ public sealed partial class SceneRenderer : IDisposable
             },
             Composite = (world, source, kind, _) =>
             {
+                if (presentation.Desktop)
+                {
+                    // obj_times_gimmick disables drawInGui for combo, judgement and early/late.
+                    // Draw End precedes the window shader and every translated/split copy.
+                    ResolveOutput(world);
+                    canvas.Begin(output, output.Texture.Width, output.Texture.Height, 320, 180);
+                    DrawFeedbackHud();
+                    canvas.Flush();
+                    nativeGimmick.RenderDesktopComposite(finalTarget, output.Texture, session, time, gameUi);
+                    output = finalTarget;
+                    return output.Texture;
+                }
                 ResolveOutput(world);
                 RenderNativeComposite(session, time, output, kind == FramePipeline.FrameImage.Current ? output.Texture : source, kind);
                 return output.Texture;
@@ -494,9 +515,9 @@ public sealed partial class SceneRenderer : IDisposable
         void DrawGuiContent()
         {
             canvas.Begin(output, output.Texture.Width, output.Texture.Height, 320, 180);
-            // o_combodisplay / judgement 属于固定 GUI，不进入 application proxy，也不跟 uialpha 淡出。
+            // Times 的反馈已在桌面窗口内绘制；其余对象保留固定 GUI 层。
             nativeGimmick.DrawComponents(GimmickComponentStage.EarlyGui, session, time, output, gameUi);
-            if(!frame.FinalGui)DrawFeedbackHud();
+            if (!frame.FinalGui && !presentation.Desktop) DrawFeedbackHud();
             if (session.NativeGimmick.Data != null)
             {
                 nativeGimmick.DrawGui(session, time, notes, text => gameUi.DrawNativeText(session, time, text));
