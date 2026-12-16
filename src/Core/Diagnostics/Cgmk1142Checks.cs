@@ -13,6 +13,8 @@ internal static class Cgmk1142Checks
     {
         string root = Path.Combine(OperatingSystem.IsMacOS() ? "/private/tmp" : Path.GetTempPath(), "kg-cgmk1142-" + Guid.NewGuid().ToString("N"));
         int checks = 0;
+        string? storage = ProjectBackups.TestStorage.Value;
+        ProjectBackups.TestStorage.Value = Path.Combine(root, "user");
         void Check(bool condition, string label)
         {
             if (!condition) throw new InvalidDataException("CGMK 1.14.2: " + label);
@@ -188,6 +190,7 @@ internal static class Cgmk1142Checks
         }
         finally
         {
+            ProjectBackups.TestStorage.Value = storage;
             if (Directory.Exists(root)) Directory.Delete(root, true);
         }
     }

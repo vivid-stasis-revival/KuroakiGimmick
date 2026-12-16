@@ -67,11 +67,12 @@ internal static class ProjectWorkspace
         {
             // 锁住同一文件身份直到解包和记录指纹完成，防止用新包的指纹覆盖别人提交的更改。
             using var source = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            bool compressed = ProjectPackageArchive.IsCompressed(source);
             using var hash = SHA256.Create();
             using var measured = new CryptoStream(source, hash, CryptoStreamMode.Read);
-            ProjectPackageArchive.Extract(measured, directory);
+            ProjectPackageArchive.Extract(measured, directory, compressed: compressed);
             string digest = Convert.ToHexString(hash.Hash!);
-            var project = ProjectSnapshot.ReadManifest(directory);
+            var project = ProjectSnapshot.ReadManifest(directory, compressed ? null : path);
             project.PackageDirectory = directory;
             project.PackageHash = digest;
             return project;

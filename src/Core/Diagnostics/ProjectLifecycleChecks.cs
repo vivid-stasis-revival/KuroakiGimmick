@@ -13,6 +13,7 @@ internal static class ProjectLifecycleChecks
         ProjectBackups.TestStorage.Value = Path.Combine(root, "user");
         try
         {
+            CheckLightweight(root);
             string song = Directory.CreateDirectory(Path.Combine(root, "song")).FullName;
             string chart = Path.Combine(song, "FINALE.vsc"), vsm = Path.Combine(song, "FINALE.vsm");
             const string chartText = "0,3,0,b:120\r\n0,0,0\r\n500,0,1\r\n";
@@ -96,6 +97,9 @@ internal static class ProjectLifecycleChecks
             Check(referenced.Project.Version == 1 && File.ReadAllText(referenced.Project.Chart!) == chartText &&
                 File.ReadAllText(HostAssets.ResolveMpfSources(referenced.Project).Files["wave"]).Contains("0.7") &&
                 referenced.Project.EditorMarkers.Any(marker => marker.Beat == 11), "persistent legacy resources after cache removal");
+            Check(!Directory.Exists(Path.Combine(root, ".kuroaki")) &&
+                Path.GetDirectoryName(referenced.Project.Gimmick) == ProjectBackups.WorkingFolder(json), "local V1 work directory");
+            CheckOldWorkingFiles(root);
             doc.Mark(8);
             File.AppendAllText(copy, "external change");
             try { doc.SavePackage(copy); throw new InvalidOperationException("conflicting save accepted"); }
@@ -155,6 +159,115 @@ internal static class ProjectLifecycleChecks
         Check(restored.Project.EditorMarkers.Any(marker => marker.Beat == 42), "could not restore killed editor");
     }
 #endif
+
+    static void CheckLightweight(string root)
+    {
+        string tree = Path.Combine(root, "linked");
+        string song = Directory.CreateDirectory(Path.Combine(tree, "music")).FullName;
+        string save = Path.Combine(tree, "projects", "edit.sgv");
+        string InSong(string name) => Path.Combine(song, name);
+        void Put(string name, string text) => File.WriteAllText(InSong(name), text);
+        Put("ENCORE.vsc", "0,3,0,b:120\n500,0,2\n");
+        Put("ENCORE.vsm", "!obj:obj_custom_gimmick\n!story:story.json\nmpf\n0,4,wave\n");
+        Put("story.json", """{"steps":[]}""");
+        Put("ENCORE.vsp", "#Layer\nL,0\n#Image\nL:\nstatic,icon,icon.png,0\n");
+        Put("ENCORE_text.txt", "0,hello\n");
+        Put("info.json", """{"name":"Linked","audio_id":"music.wav","jacket":"jacket.png","difficulty_display_4":"18"}""");
+        Put("cgmk_config.json", """{"JACKET_MANAGE_MODE":"normal","future_option":42}""");
+        Directory.CreateDirectory(InSong("cmpf"));
+        Put("cmpf/ENCORE.wave.vsmpf", "::Main::\n");
+        Put("cmpf/GLOBAL.wave.vsmpf", "// fallback\n");
+        Put("cmpf/ENCORE.unused.vsmpf", "// retained\n");
+        Put("cmpf/FINALE.wave.vsmpf", "// unrelated\n");
+        ProjectCollectionChecks.WritePng(InSong("icon.png"), 1);
+        ProjectCollectionChecks.WritePng(InSong("jacket.png"), 2);
+        NativeSequenceAudio.WriteFloatWave(InSong("music.wav"), new AudioData(new float[48000], 48000, 1));
+        var doc = new EditorDocument(Session.Load(InSong("ENCORE.vsc")));
+        doc.Mark(4);
+        doc.SaveCopy(save);
+        string work = doc.Project.PackageDirectory!;
+        bool Has(string name) => File.Exists(Path.Combine(work, "song", name));
+        Check(doc.Project.Lightweight && new FileInfo(save).Length < new FileInfo(InSong("music.wav")).Length &&
+            !Has("ENCORE.vsc") && !Has("music.wav") && !Has("jacket.png") &&
+            Has("ENCORE.vsm") && Has("ENCORE.vsp") && Has("icon.png") && Has("ENCORE_text.txt") &&
+            Has("cmpf/ENCORE.wave.vsmpf") && Has("cmpf/GLOBAL.wave.vsmpf") && Has("cmpf/ENCORE.unused.vsmpf") &&
+            !Has("cmpf/FINALE.wave.vsmpf"), "lightweight package layout");
+        string body = File.ReadAllText(Path.Combine(work, ProjectSnapshot.ManifestName));
+        Check(body.Contains("../music/ENCORE.vsc") && !body.Contains(root), "lightweight manifest paths");
+        Check(ChartExport.Prepare(ChartExportInput.Capture(doc, Session.Load(save)), ChartExportKind.Vsm,
+            InSong("ENCORE.vsm"), overwrite: true).SourceVsm != null, "original VSM protection lost after lightweight save");
+        Directory.Delete(work, true);
+        Directory.Delete(InSong("cmpf"), true);
+        foreach (string name in new[] { "ENCORE.vsm", "ENCORE.vsp", "icon.png", "ENCORE_text.txt", "cgmk_config.json", "story.json" })
+            File.Delete(InSong(name));
+        string moved = Path.Combine(root, "moved");
+        Directory.Move(tree, moved);
+        string path = Path.Combine(moved, "projects", "edit.sgv");
+        var session = Session.Load(path);
+        doc = new EditorDocument(session);
+        Check(doc.Project.Lightweight && session.Images.Items.Single().Id == "icon" && session.Chart.Notes.Count > 0 &&
+            doc.Windows.Root["future_option"]!.GetValue<int>() == 42 && doc.TextSources.Values.Any(t => t.Contains("hello")) &&
+            File.Exists(EpisodeScript.Find(doc.Project, session.Chart)) &&
+            HostAssets.ResolveMpfSources(doc.Project).Files.ContainsKey("unused") && RecentSource.Title(path).Contains("Linked"),
+            "linked project moved, script, VSP, captions, configuration and recent title");
+        doc.Mark(9);
+        doc.SaveCopy(path);
+        var chartExport = ChartExport.Prepare(ChartExportInput.Capture(doc, Session.Load(path)),
+            ChartExportKind.ChartFolder, Path.Combine(root, "linked-export"));
+        ChartExport.Write(chartExport);
+        Check(File.Exists(Path.Combine(chartExport.Destination, "cmpf", "ENCORE.wave.vsmpf")) &&
+            File.Exists(Path.Combine(chartExport.Destination, "ENCORE.vsp")), "chart folder from linked package");
+        string full = Path.Combine(root, "share.sgv");
+        doc.SavePackage(full);
+        Directory.Delete(Path.Combine(moved, "music"), true);
+        try { Session.Load(path); throw new Exception("Missing linked files were silently accepted."); }
+        catch (FileNotFoundException) { }
+        var standalone = Session.Load(full);
+        Check(!standalone.Project.Lightweight && standalone.Project.EditorMarkers.Count == 2 &&
+            File.Exists(standalone.Project.Audio) && File.Exists(standalone.Project.Jacket) &&
+            standalone.Images.Items.Single().Id == "icon" && File.Exists(EpisodeScript.Find(standalone.Project, standalone.Chart)),
+            "portable export from lightweight project");
+        new EditorDocument(standalone).SaveCopy(full);
+        Check(!Session.Load(full).Project.Lightweight, "saving an existing full pack must keep it portable");
+        Console.WriteLine("PASS lightweight SGV: raw TAR, relative media links, embedded authoring, move, resave, missing files and full export");
+    }
+
+    static void CheckOldWorkingFiles(string root)
+    {
+        string dir = Directory.CreateDirectory(Path.Combine(root, "old")).FullName;
+        string path = Path.Combine(dir, "edit.sgv.json");
+        string old = ProjectBackups.OldWorkingFolder(path);
+        string assets = Directory.CreateDirectory(Path.Combine(old, "edit.editor-assets")).FullName;
+        string song = Directory.CreateDirectory(Path.Combine(old, "sources-original", "song")).FullName;
+        File.WriteAllText(Path.Combine(song, "ENCORE.vsc"), "0,3,0,b:120\n1000,0,0\n");
+        File.WriteAllText(Path.Combine(song, "cgmk_config.json"), """{"JACKET_MANAGE_MODE":"normal"}""");
+        ProjectCollectionChecks.WritePng(Path.Combine(assets, "icon.png"), 1);
+        File.WriteAllText(Path.Combine(old, "edit.editor.vsm"), "!obj:obj_custom_gimmick\n0,0,linear,0,1,imgalp_icon,-1\n");
+        File.WriteAllText(Path.Combine(old, "edit.editor.vsp"), "#Layer\nL,0\n#Image\nL:\nstatic,icon,edit.editor-assets/icon.png,0\n");
+        const string prefix = ".kuroaki/projects/edit.sgv.json/";
+        File.WriteAllText(path, AppJson.Serialize(new ViewerProject
+        {
+            Chart = prefix + "sources-original/song/ENCORE.vsc", Gimmick = prefix + "edit.editor.vsm",
+            Images = prefix + "edit.editor.vsp", ImagePathsRelativeToVsp = true, Profile = "core", RoomPreset = "none"
+        }, ViewerProject.Json));
+        var editor = new EditorDocument(Session.Load(path));
+        editor.Mark(3);
+        editor.SaveCopy(path);
+        Check(File.Exists(Path.Combine(assets, "icon.png")) && !File.ReadAllText(path).Contains(".kuroaki"),
+            "legacy source preserved and manifest rebound");
+        Directory.Move(Path.Combine(dir, ".kuroaki"), Path.Combine(root, "offline"));
+        var opened = Session.Load(path);
+        Check(opened.Images.Items.Single().Id == "icon" && opened.Chart.Notes.Count > 0 &&
+            opened.Project.EditorMarkers.Single().Beat == 3, "V1 still depends on old working files");
+        var next = new EditorDocument(opened);
+        next.Mark(5);
+        next.SaveCopy(path);
+        Check(!Directory.Exists(Path.Combine(dir, ".kuroaki")) && Session.Load(path).Project.EditorMarkers.Count == 2,
+            "V1 recreated hidden folder");
+        Check(Directory.EnumerateFiles(ProjectBackups.Folder(path), "edit.editor.vsm", SearchOption.AllDirectories).Any(),
+            "V1 companion backup missing");
+        Console.WriteLine("PASS relocated V1: old VSM/VSP, image and extracted chart survive offline .kuroaki and resave");
+    }
 
     static string Hash(string file)
     {

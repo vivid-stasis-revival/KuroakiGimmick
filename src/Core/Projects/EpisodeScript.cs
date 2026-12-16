@@ -110,6 +110,9 @@ public sealed class EpisodeScript
         string? story = chart.Metadata.GetValueOrDefault("story");
         // VSB 内置的剧情字段也经过同一包内边界；源谱面保持原始字节。
         if (p.Version == 2 && !string.IsNullOrEmpty(story)) ProjectSnapshotFiles.Name(story);
+        if (p.Lightweight && p.PackageDirectory != null &&
+            Resolve(System.IO.Path.Combine(p.PackageDirectory, "song"), difficulty, story) is { } embedded)
+            return embedded;
         return Resolve(directory, difficulty, story);
     }
 

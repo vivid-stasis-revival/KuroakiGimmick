@@ -67,7 +67,7 @@ internal sealed partial class ProjectSnapshot
         bool resolveImageNameConflicts = false) => new(document, settings, resolveImageNameConflicts);
 
     /// <summary>在调用者提供的新目录中写出工程及歌曲源，返回已重定位的工程副本。</summary>
-    internal ViewerProject Write(string directory, CancellationToken cancellation = default)
+    internal ViewerProject Write(string directory, CancellationToken cancellation = default, string? lightPackagePath = null)
     {
         cancellation.ThrowIfCancellationRequested();
         Directory.CreateDirectory(directory);
@@ -86,7 +86,20 @@ internal sealed partial class ProjectSnapshot
         p.Version = 2;
         p.MpfSourceRoot = "song";
         p.MpfSourceDifficulty = mpfDifficulty;
-        p.Chart = project.Chart == null ? null : "song/" + files.Copy(project.Chart, Path.GetFileName(project.Chart));
+        p.LinkedFiles = lightPackagePath == null ? null : new(StringComparer.Ordinal);
+        bool Link(string role, string? source)
+        {
+            // 解包缓存、旧工程伴生目录和应用内置资源都不能成为轻量工程的外部依赖。
+            if (source == null || p.LinkedFiles == null ||
+                ChartExport.Inside(source, ProjectBackups.UserDirectory) || ChartExport.Inside(source, Paths.Assets) ||
+                project.PackageDirectory != null && ChartExport.Inside(source, project.PackageDirectory)) return false;
+            string relative = Path.GetRelativePath(Path.GetDirectoryName(lightPackagePath!)!, source).Replace('\\', '/');
+            if (Path.IsPathRooted(relative)) return false; // Windows 跨盘无法相对定位，改为随包携带。
+            p.LinkedFiles.Add(role, relative);
+            return true;
+        }
+        bool externalChart = Link(nameof(p.Chart), project.Chart);
+        p.Chart = project.Chart == null || externalChart ? null : "song/" + files.Copy(project.Chart, Path.GetFileName(project.Chart));
         string NameFor(string source)
         {
             if (songRoot != null)
@@ -98,11 +111,15 @@ internal sealed partial class ProjectSnapshot
             return "assets/" + Component(names.GetValueOrDefault(source) ?? Path.GetFileName(source));
         }
         string? Resource(string? source) => source == null ? null : "song/" + files.Copy(source, NameFor(source));
-        p.Audio = Resource(project.Audio);
-        p.Jacket = Resource(project.Jacket);
+        p.Audio = Link(nameof(p.Audio), project.Audio) ? null : Resource(project.Audio);
+        p.Jacket = Link(nameof(p.Jacket), project.Jacket) ? null : Resource(project.Jacket);
 
         string Local(string token) => Path.GetFullPath(token.Replace('\\', Path.DirectorySeparatorChar),
             songRoot ?? Environment.CurrentDirectory);
+        string? embeddedSong = project.Lightweight && project.PackageDirectory != null
+            ? Path.Combine(project.PackageDirectory, "song") : null;
+        string? AuthoredSource(string name) => embeddedSong != null && SongFiles.Existing(embeddedSong, name) is { } embedded
+            ? embedded : songRoot == null ? null : SongFiles.Existing(songRoot, name);
         void Text(string relative, string value)
         {
             cancellation.ThrowIfCancellationRequested();
@@ -113,8 +130,9 @@ internal sealed partial class ProjectSnapshot
 
         if (songRoot != null)
         {
-            foreach (string relative in performanceAudio)
-                files.Copy(Path.Combine(songRoot, relative), relative);
+            if (!externalChart)
+                foreach (string relative in performanceAudio)
+                    files.Copy(Path.Combine(songRoot, relative), relative);
             // 取与游戏相同的 ENCORE / SHATTER 字段覆盖结果，仅收集本难度实际适用的音频、试听与曲绘。
             var songInfo = SongInfo.Read(songRoot);
             var view = songInfo?.Effective(stem);
@@ -130,7 +148,7 @@ internal sealed partial class ProjectSnapshot
                     string token = item.Node[item.Key]!.ToString();
                     string source = SongFiles.Existing(songRoot, token.Replace('\\', Path.DirectorySeparatorChar)) ?? Local(token);
                     string relative = NameFor(source);
-                    if (active.Contains(token) && File.Exists(source)) files.Copy(source, relative);
+                    if (lightPackagePath == null && active.Contains(token) && File.Exists(source)) files.Copy(source, relative);
                     if (relative != token) item.Node[item.Key] = relative;
                 }
                 Text(name, info.ToJsonString(Compact));
@@ -138,7 +156,7 @@ internal sealed partial class ProjectSnapshot
             string sourceStem = Path.GetFileNameWithoutExtension(project.Chart ?? project.Gimmick ?? project.Images) ?? stem;
             foreach (string name in new[] { stem + ".vsv", sourceStem + ".vsv", "GLOBAL.vsv", stem + "_story.json", "story.json" }
                 .Distinct(StringComparer.OrdinalIgnoreCase))
-                if (SongFiles.Existing(songRoot, name) is { } path) files.Copy(path, name);
+                if (AuthoredSource(name) is { } path) files.Copy(path, name);
 
             // 包含因旧式字幕优先而暂时隐藏的命名字幕。显式工作副本由下方的编辑快照覆盖。
             var subtitles = texts.Keys.Concat(project.TextFiles?.Keys.AsEnumerable() ?? []).Select(id => Subtitle(stem, id))
@@ -152,10 +170,10 @@ internal sealed partial class ProjectSnapshot
                 bool jacket = IsCover(path) && (Regex.IsMatch(name, @"^jacket\[\d+\]", RegexOptions.IgnoreCase) ||
                     jacketNames.Contains(name) ||
                     project.Jacket == null && Path.GetFileNameWithoutExtension(path).Equals("jacket", StringComparison.OrdinalIgnoreCase));
-                if ((caption && !subtitles.Contains(name)) || jacket) files.Copy(path, name);
+                if ((caption && !subtitles.Contains(name)) || jacket && lightPackagePath == null) files.Copy(path, name);
             }
             string jackets = Path.Combine(songRoot, "Jackets");
-            if (Directory.Exists(jackets))
+            if (lightPackagePath == null && Directory.Exists(jackets))
                 foreach (string path in Directory.EnumerateFiles(jackets).Where(IsCover).Order(StringComparer.Ordinal))
                     files.Copy(path, "Jackets/" + Path.GetFileName(path));
         }
@@ -181,6 +199,9 @@ internal sealed partial class ProjectSnapshot
         p.Gimmick = "song/" + AuthoredName(project.Gimmick, ".vsm");
         string body = RewriteStories(vsm, token =>
         {
+            if (embeddedSong != null && !Path.IsPathRooted(token) && !ProjectSnapshotFiles.WorkingName(token) &&
+                File.Exists(Path.Combine(embeddedSong, token)))
+                return storyPaths[token] = files.Copy(Path.Combine(embeddedSong, token), token);
             string source = Local(token);
             return storyPaths[token] = files.Copy(source, NameFor(source));
         });
@@ -191,8 +212,8 @@ internal sealed partial class ProjectSnapshot
             writer.Write(body);
         }
         p.Images = null;
-        p.ImagePathsRelativeToVsp = false;
-        if (hasVsp)
+        p.ImagePathsRelativeToVsp = externalChart;
+        if (hasVsp || externalChart)
         {
             string imageName = AuthoredName(vspSource, ".vsp");
             p.Images = "song/" + imageName;
@@ -268,7 +289,7 @@ internal sealed partial class ProjectSnapshot
         manifest.Remove(nameof(p.AudioDelayMs));
         manifest.Remove(nameof(p.VisualDelayMs));
         File.WriteAllText(Path.Combine(directory, ManifestName), manifest.ToJsonString(Compact));
-        return ReadManifest(directory);
+        return ReadManifest(directory, lightPackagePath);
     }
 
     static bool IsCover(string path) => Path.GetExtension(path).ToLowerInvariant() is ".png" or ".gif" or ".jpg" or ".jpeg";

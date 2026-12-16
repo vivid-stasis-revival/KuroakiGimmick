@@ -11,32 +11,66 @@ internal static partial class ProjectBackups
     internal static readonly AsyncLocal<string?> TestStorage = new();
     internal static string UserDirectory => TestStorage.Value ?? Paths.LogDirectory;
 
-    static void EnsureHiddenRoot(string path)
-    {
-        string root = Path.Combine(Path.GetDirectoryName(path)!, ".kuroaki");
-        Directory.CreateDirectory(root);
-        // Unix 隐藏目录由前导点决定；Windows 还必须显式设置 Hidden。
-        if (OperatingSystem.IsWindows())
-            File.SetAttributes(root, File.GetAttributes(root) | FileAttributes.Hidden);
-    }
-    internal static string WorkingFolder(string path) => Path.Combine(Path.GetDirectoryName(path)!, ".kuroaki", "projects", Path.GetFileName(path));
-    internal static string StorageRoot(string path)
+    static string ProjectKey(string path)
     {
         string full = Path.GetFullPath(path);
         if (OperatingSystem.IsWindows()) full = full.ToUpperInvariant();
-        string id = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(full)))[..24];
-        return Path.Combine(UserDirectory, "ProjectHistory", id);
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(full)))[..24];
     }
+    // V1 引用的是持久文件，不可放进会被回收的 V2 解包工作区或轮转的历史快照。
+    internal static string WorkingRoot => Path.Combine(UserDirectory, "ProjectFiles");
+    internal static string WorkingFolder(string path) => Path.Combine(WorkingRoot, ProjectKey(path));
+    // 工程在移动时不能把应用目录内的工作文件一起视作相对移动的歌曲资源。
+    internal static string? Reference(string directory, string? file)
+    {
+        if (file == null) return null;
+        string full = Path.GetFullPath(file);
+        return full.StartsWith(WorkingRoot + Path.DirectorySeparatorChar,
+            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)
+            ? full : Path.GetRelativePath(directory, full);
+    }
+    internal static string StorageRoot(string path) => Path.Combine(UserDirectory, "ProjectHistory", ProjectKey(path));
     internal static string Folder(string path) => Path.Combine(StorageRoot(path), "backup", Path.GetFileName(path));
 
-    internal static IEnumerable<string> Files(string path)
+    internal static IEnumerable<string> Files(string path) => BackupEntries(path).Select(e => e.File);
+
+    // 伴生文件现在可能在另一个卷。只相对于各自的根计算快照内路径，绝不把 ../ 带到备份目录。
+    static IEnumerable<(string File, string Name)> BackupEntries(string path)
     {
-        if (File.Exists(path)) yield return path;
+        if (File.Exists(path)) yield return (path, Path.GetFileName(path));
         if (path.EndsWith(".sgv", StringComparison.OrdinalIgnoreCase)) yield break;
         string working = WorkingFolder(path);
+        // 首次迁移时，新位置可能已有预复制的资源，但旧清单仍指向原目录。只备份一套；
+        // 成功保存后不再扫描旧目录，避免重复归档整份音源、曲绘和已失效的旧资源。
+        if (!File.Exists(Path.Combine(working, Path.GetFileName(path)[..^9] + ".editor.vsm")) &&
+            Directory.Exists(OldWorkingFolder(path)))
+        {
+            working = OldWorkingFolder(path);
+            RejectLink(Path.GetDirectoryName(Path.GetDirectoryName(working)!)!);
+            RejectLink(Path.GetDirectoryName(working)!);
+        }
         if (Directory.Exists(working))
-            foreach (string file in Directory.EnumerateFiles(working, "*", SearchOption.AllDirectories)) yield return file;
-        foreach (string file in LegacyFiles(path)) yield return file;
+            foreach (string file in WorkingFiles(working))
+                yield return (file, Path.Combine("files", Path.GetRelativePath(working, file)));
+        foreach (string file in LegacyFiles(path))
+            yield return (file, Path.GetRelativePath(Path.GetDirectoryName(path)!, file));
+    }
+
+    static IEnumerable<string> WorkingFiles(string directory)
+    {
+        RejectLink(directory);
+        foreach (string entry in Directory.EnumerateFileSystemEntries(directory))
+        {
+            if (Directory.Exists(entry))
+            {
+                foreach (string child in WorkingFiles(entry)) yield return child;
+            }
+            else
+            {
+                RejectLink(entry);
+                yield return entry;
+            }
+        }
     }
 
     internal static IEnumerable<string> LegacyFiles(string path)
@@ -86,14 +120,13 @@ internal static partial class ProjectBackups
 
     internal static void Write(string path, IReadOnlyDictionary<string, byte[]> files)
     {
-        string transaction = Path.Combine(Path.GetDirectoryName(path)!, ".kuroaki", "tmp", Guid.NewGuid().ToString("N"));
+        string transaction = Path.Combine(StorageRoot(path), "tmp", Guid.NewGuid().ToString("N"));
         var targets = files.Keys.ToArray();
         var originals = targets.Select(f => File.Exists(f) ? File.ReadAllBytes(f) : null).ToArray();
         int committed = 0;
         bool removable = true;
         try
         {
-            EnsureHiddenRoot(path);
             Directory.CreateDirectory(transaction);
             for (int i = 0; i < targets.Length; i++)
             {
@@ -105,7 +138,7 @@ internal static partial class ProjectBackups
             for (int i = 0; i < targets.Length; i++)
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(targets[i])!);
-                File.Move(Path.Combine(transaction, i + ".new"), targets[i], true);
+                Publish(Path.Combine(transaction, i + ".new"), targets[i]);
                 committed++;
             }
         }
@@ -115,7 +148,7 @@ internal static partial class ProjectBackups
             {
                 try
                 {
-                    if (originals[i] is { } bytes) File.WriteAllBytes(targets[i], bytes);
+                    if (originals[i] != null) Publish(Path.Combine(transaction, i + ".old"), targets[i]);
                     else File.Delete(targets[i]);
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -141,6 +174,18 @@ internal static partial class ProjectBackups
         }
     }
 
+    // 清单可能在外接盘，跨卷 Move 不能保证原子替换。只在目标旁短暂创建一个文件，不建目录。
+    static void Publish(string staged, string target)
+    {
+        string temp = Path.Combine(Path.GetDirectoryName(target)!, ".tmp-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            File.Copy(staged, temp, false);
+            File.Move(temp, target, true);
+        }
+        finally { if (File.Exists(temp)) File.Delete(temp); }
+    }
+
     internal static void Create(string path)
     {
         MigrateHistory(path);
@@ -149,9 +194,9 @@ internal static partial class ProjectBackups
         string temporary = Path.Combine(root, ".tmp-" + token);
         try
         {
-            foreach (string file in Files(path))
+            foreach (var (file, name) in BackupEntries(path))
             {
-                string target = Path.Combine(temporary, Path.GetRelativePath(Path.GetDirectoryName(path)!, file));
+                string target = Path.Combine(temporary, name);
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
                 File.Copy(file, target);
             }

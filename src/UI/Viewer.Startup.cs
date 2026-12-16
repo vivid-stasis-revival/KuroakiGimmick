@@ -41,8 +41,17 @@ public sealed partial class Viewer
 
     string? startupTip;
     bool startupTipVisible;
+    string[] startupTips = [], tipLines = [];
+    (string Text, float Width, string Language) tipLayout;
+    Rect tipBounds, tipUp, tipDown;
+    int tipScroll, tipMaxScroll;
+    float startupScale = 1;
 
-    void RefreshStartupTip() => startupTip = FunTips.Pick(FunTips.Load(), startupTip);
+    void RefreshStartupTip()
+    {
+        startupTip = FunTips.Pick(startupTips, startupTip);
+        tipScroll = 0;
+    }
     bool StartupVisible => startup || startupAlpha > .001f;
 
     /// <summary>
@@ -172,6 +181,14 @@ public sealed partial class Viewer
             mouseY = e.Y;
             if (e.Type == 0x401 && e.Button == 1 && startup && !dialogOpen)
             {
+                float x = mouseX / startupScale, y = mouseY / startupScale;
+                if (e.Clicks >= 2 && e.Clicks % 2 == 0 && startupTips.Length > 1 &&
+                    tipBounds.Contains(x, y) && !tipUp.Contains(x, y) && !tipDown.Contains(x, y))
+                {
+                    RefreshStartupTip();
+                    click = held = false;
+                    return true;
+                }
                 click = true;
                 held = true;
             }
@@ -179,7 +196,10 @@ public sealed partial class Viewer
         }
         if (e.Type == 0x403 && startup)
         {
-            startupScroll = Math.Clamp(startupScroll - (int)Math.Sign(e.WheelY), 0, Math.Max(0, StartupPaths.Count - 1));
+            if (tipBounds.Contains(mouseX / startupScale, mouseY / startupScale))
+                tipScroll = Math.Clamp(tipScroll - Math.Sign(e.WheelY) * 3, 0, tipMaxScroll);
+            else
+                startupScroll = Math.Clamp(startupScroll - Math.Sign(e.WheelY), 0, Math.Max(0, StartupPaths.Count - 1));
         }
         if (e.Type == 0x300 && e.Repeat == 0 && startup)
         {
@@ -194,15 +214,29 @@ public sealed partial class Viewer
         return true;
     }
 
+    // w/h 已经包含工作区缩放和窗口适配，不再乘屏幕 DPI。放大一部分给字和按钮，
+    // 余下的宽高用于减少提示折行、显示更多最近工程；超宽屏不沿长边无限拉伸。
+    static (Rect Card, float Scale) StartupLayout(int w, int h)
+    {
+        float fit = Math.Min(w / 1440f, h / 940f);
+        float scale = Math.Clamp(1 + .6f * (fit - 1), 1, 2);
+        float vw = w / scale, vh = h / scale;
+        float width = Math.Min(vw - 36, Math.Clamp(vw * 2 / 3, 960, 1240));
+        float height = Math.Min(vh - 36, Math.Clamp(vh * .72f, 690, 780));
+        return (new((vw - width) / 2, (vh - height) / 2, width, height), scale);
+    }
+
     void DrawStartup(int w, int h)
     {
         if (!StartupVisible)
         {
             startupTipVisible = false;
+            tipBounds = default;
             return;
         }
         if (!startupTipVisible)
         {
+            startupTips = FunTips.Load();
             RefreshStartupTip();
             RefreshRecoveryList();
             startupTipVisible = true;
@@ -210,8 +244,24 @@ public sealed partial class Viewer
         Canvas.Clip(null);
         using var fade = Canvas.Opacity(startupAlpha);
         Canvas.Fill(new(0, 0, w, h), Color.Hex(0x03060B, .87f));
-        float width = Math.Min(960, w - 36), height = Math.Min(690, h - 36);
-        var card = new Rect((w - width) / 2, (h - height) / 2 + (1 - startupAlpha) * 10, width, height);
+        var (bounds, scale) = StartupLayout(w, h);
+        startupScale = scale;
+        using var projection = new Canvas.UiScaleScope(Canvas, scale);
+        var pointer = (mouseX, mouseY);
+        mouseX /= scale;
+        mouseY /= scale;
+        try
+        {
+            DrawStartupCard(bounds with { Y = bounds.Y + (1 - startupAlpha) * 10 });
+        }
+        finally
+        {
+            (mouseX, mouseY) = pointer;
+        }
+    }
+
+    void DrawStartupCard(Rect card)
+    {
         Canvas.Fill(card, panel);
         Canvas.Border(card, soft);
         Canvas.Fill(new(card.X, card.Y, 5, card.H), red);
@@ -222,7 +272,7 @@ public sealed partial class Viewer
         Divider(card.X + 28, card.Y + 100, card.W - 56);
 
         float left = card.X + 28;
-        float split = card.X + Math.Max(210, card.W * .32f);
+        float split = card.X + Math.Max(210, card.W * .32f + Math.Max(0, card.W - 960) * .2f);
         float right = split + 28, rightWidth = card.X + card.W - 28 - right;
         Label(L.Get("OPEN PROJECT"), left, card.Y + 128);
         startupInput = startup;
@@ -236,9 +286,10 @@ public sealed partial class Viewer
                 BeginStartupDialog(folder: true);
             Text(L.Get("Open .sgv or legacy .sgv.json projects."), left, card.Y + 263, 11, muted,
                 max: split - left - 25);
-            if (startupLoadPending || message.StartsWith(L.Get("Load failed: "), StringComparison.Ordinal))
+            bool showStatus = startupLoadPending || message.StartsWith(L.Get("Load failed: "), StringComparison.Ordinal);
+            if (showStatus)
                 Text(message, left, card.Y + 301, 11, red, max: split - left - 25);
-            DrawStartupTip(left, card.Y + 342, split - left - 25, card.Y + card.H - 90);
+            DrawStartupTip(left, card.Y + (showStatus ? 342 : 316), split - left - 25, card.Y + card.H - 90);
             if (Button(L.Get("SETTINGS"), new(left, card.Y + card.H - 69, split - left - 24, 34)))
             {
                 startup = false;
@@ -255,7 +306,8 @@ public sealed partial class Viewer
                 startupScroll = 0;
             }
             var recent = StartupPaths;
-            int visibleRows = Math.Max(1, (int)((card.H - 234) / 48));
+            float rowHeight = Math.Clamp((card.H - 234) / ViewerSettings.MaxRecentProjects, 48, 55);
+            int visibleRows = Math.Max(1, (int)((card.H - 234) / rowHeight + .001f));
             startupScroll = Math.Clamp(startupScroll, 0, Math.Max(0, recent.Count - visibleRows));
             if (recent.Count == 0)
                 Text(L.Get("No recent projects yet."), right, card.Y + 183, 13, muted, max: rightWidth);
@@ -263,8 +315,8 @@ public sealed partial class Viewer
             {
                 string path = recent[row + startupScroll];
                 bool exists = File.Exists(path) || Directory.Exists(path);
-                float y = card.Y + 158 + row * 48;
-                var item = new Rect(right, y, rightWidth, 44);
+                float y = card.Y + 158 + row * rowHeight;
+                var item = new Rect(right, y, rightWidth, rowHeight - 4);
                 if (Button("", item, enabled: exists && !Busy, key: "startup-recent:" + path))
                 {
                     click = false;
@@ -272,6 +324,7 @@ public sealed partial class Viewer
                 }
                 string name = showingRecovery ? recoveryTitles[path] : RecentTitle(path);
                 float textWidth = rightWidth - (exists ? 22 : 95);
+                y += (rowHeight - 48) / 2;
                 Text(name, right + 11, y + 5, 14, exists ? white : muted, max: textWidth);
                 Text(path, right + 11, y + 25, 10, muted, max: textWidth);
                 if (!exists) Text(L.Get("MISSING"), right + rightWidth - 83, y + 14, 10, red, true, 75);
@@ -287,28 +340,113 @@ public sealed partial class Viewer
 
     void DrawStartupTip(float x, float y, float width, float bottom)
     {
+        tipBounds = tipUp = tipDown = default;
         if (startupTip == null || width < 40 || bottom - y < 75) return;
-        Label(L.Get("TIP"), x, y);
-        float lineY = y + 24;
-        string rest = startupTip.Replace("\r", "");
-        while (rest.Length > 0 && lineY + 16 <= bottom)
+        tipBounds = new(x, y, width, bottom - y);
+        // 长信只在内容、语言或面板宽度变化时重新测量；原始空行和终端列间空格保留。
+        if (tipLayout != (startupTip, width, L.Language))
         {
-            int count = 0;
-            while (count < rest.Length && rest[count] != '\n')
+            tipLayout = (startupTip, width, L.Language);
+            tipLines = WrapStartupTip(startupTip, width);
+        }
+        int rows = (int)((bottom - y - 24 + 2) / 18);
+        tipMaxScroll = Math.Max(0, tipLines.Length - rows);
+        tipScroll = Math.Clamp(tipScroll, 0, tipMaxScroll);
+        Label(L.Get("TIP"), x, y);
+        if (tipMaxScroll > 0 && width >= 106)
+        {
+            tipUp = new(x + width - 56, y - 5, 26, 23);
+            tipDown = new(x + width - 26, y - 5, 26, 23);
+            if (Button("^", tipUp, enabled: tipScroll > 0, key: "tip-up"))
+                tipScroll = Math.Max(0, tipScroll - rows);
+            if (Button("v", tipDown, enabled: tipScroll < tipMaxScroll, key: "tip-down"))
+                tipScroll = Math.Min(tipMaxScroll, tipScroll + rows);
+        }
+        for (int i = 0; i < rows && tipScroll + i < tipLines.Length; i++)
+            Text(tipLines[tipScroll + i], x, y + 24 + i * 18, 12, muted, max: width);
+    }
+
+    string[] WrapStartupTip(string text, float width)
+    {
+        var lines = new List<string>();
+        foreach (string paragraph in text.ReplaceLineEndings("\n").Split('\n'))
+        {
+            string rest = paragraph;
+            while (fonts.Measure(rest, 12) > width)
             {
-                int next = count + (char.IsHighSurrogate(rest[count]) && count + 1 < rest.Length ? 2 : 1);
-                if (fonts.Measure(rest[..next], 12) > width && count > 0) break;
-                count = next;
-            }
-            if (count < rest.Length && rest[count] != '\n' && count > 0)
-            {
+                int count = 0;
+                while (count < rest.Length)
+                {
+                    int next = count + System.Globalization.StringInfo.GetNextTextElementLength(rest.AsSpan(count));
+                    if (count > 0 && fonts.Measure(rest[..next], 12) > width) break;
+                    count = next;
+                }
                 int space = rest.LastIndexOf(' ', count - 1);
-                if (space > 0) count = space;
+                if (space > 0) count = space + 1;
+                lines.Add(rest[..count]);
+                rest = rest[count..];
             }
-            Text(rest[..count], x, lineY, 12, muted, max: width);
-            rest = rest[count..].TrimStart(' ', '\t');
-            if (rest.StartsWith('\n')) rest = rest[1..];
-            lineY += 18;
+            lines.Add(rest);
+        }
+        return lines.ToArray();
+    }
+
+    void SmokeStartupTips()
+    {
+        var saved = (startupTips, startupTip, tipScroll);
+        try
+        {
+            // 使用独立夹具，允许作者自由修改、替换或清空 tips.json。
+            string letter = string.Join("\n\n", Enumerable.Repeat("Welcome  to KG  /  欢迎使用 KuroakiGimmick", 14)) + "\nend";
+            startupTips = [letter, "Next tip"];
+            foreach (double uiScale in new[] { 1, .75, 1.5 })
+            {
+                var view = UiViewport.Create(2056, 1479, 4112, 2958, 2, 2, new WorkspaceLayout { UiScale = uiScale });
+                int w = view.Width, h = view.Height;
+                var (card, scale) = StartupLayout(w, h);
+                if (card.W * scale < w * .60f || card.W * scale > w - 36 || card.H * scale < h * .55f ||
+                    card.H * scale > h - 36 || Math.Abs((card.X * 2 + card.W) * scale - w) > .01f)
+                    throw new Exception("Startup card escaped the viewport or did not adapt to UI scale.");
+                startupTip = letter;
+                tipScroll = 0;
+                Draw(w, h);
+                if (tipMaxScroll == 0 || string.Concat(tipLines) != letter.Replace("\n", "") ||
+                    !tipLines.Contains("") || tipLines[^1] != "end")
+                    throw new Exception("Long tip lost text, spacing or its last line.");
+                void Press(float x, float y, byte count)
+                {
+                    Handle(new Sdl.Event { Type = 0x401, Button = 1, Clicks = count, X = x * scale, Y = y * scale });
+                    Draw(w, h);
+                    Handle(new Sdl.Event { Type = 0x402, Button = 1, X = x * scale, Y = y * scale });
+                }
+                int recent = startupScroll;
+                float x = tipBounds.X + 10, y = tipBounds.Y + 35;
+                Press(x, y, 1);
+                Handle(new Sdl.Event { Type = 0x403, WheelY = -1 });
+                if (startupTip != letter || tipScroll == 0 || startupScroll != recent)
+                    throw new Exception("Tip click or wheel affected the wrong control.");
+                for (int i = 0; i < 10 && tipScroll < tipMaxScroll; i++)
+                    Press(tipDown.X + 5, tipDown.Y + 5, 2);
+                if (startupTip != letter || tipScroll != tipMaxScroll)
+                    throw new Exception("Cannot page through long tips.");
+                Press(x, y, 2);
+                if (startupTip != "Next tip" || tipScroll != 0 || !startup)
+                    throw new Exception("Double-click did not switch and reset the tip.");
+                Press(x, y, 2);
+                if (startupTip != letter) throw new Exception("Double-click repeated the same tip.");
+                if (Environment.GetEnvironmentVariable("KG_STARTUP_LAYOUT_SCREENSHOT") is { } prefix)
+                {
+                    startupTip = FunTips.Load().LastOrDefault();
+                    Draw(w, h);
+                    Canvas.SavePpm(UiTarget, $"{prefix}-{w}.ppm");
+                }
+            }
+            Console.WriteLine("PASS welcome layout: 75/100/150%, long tips, wheel, paging and double click");
+        }
+        finally
+        {
+            (startupTips, startupTip, tipScroll) = saved;
+            Draw(1440, 940);
         }
     }
 
@@ -326,12 +464,17 @@ public sealed partial class Viewer
         Directory.CreateDirectory(song);
         File.WriteAllText(Path.Combine(song, "ENCORE.vsc"), "0,3,0\n1000,0,0\n");
         File.WriteAllText(Path.Combine(song, "info.json"), """
-        {"name":"Scarlet Death","artist":"lexycat","has_encore":true,
+        {"name":"Scarlet Death","artist":"lexycat","has_encore":true,"chart_id":"ftv2026r33",
          "difficulty_display_4":"17","enc_data":{"audio_id":"music_chart_scarlet.ogg"}}
         """);
         preferences.RecentProjects = [missing, song, sample];
         try
         {
+            var metadata = SongMetadata.Load(new ViewerProject { Chart = Path.Combine(song, "ENCORE.vsc") }, new Chart());
+            string filename = ProjectFileName(metadata.ChartId, "ENCORE");
+            if (filename != "ftv2026r33.sgv" || SaveName(filename, true) != "ftv2026r33.sgv.json" ||
+                ProjectFileName(null, "ENCORE") != "ENCORE.sgv" || ProjectFileName("../outside", "ENCORE") != "ENCORE.sgv")
+                throw new Exception("Project filename must use a safe chart_id or fall back to the chart stem.");
             Draw(1440, 940);
             // 用固定文本验证自动换行，使检查独立于随包提示内容。
             startupTip = "小贴士：拖动播放头，再添加字幕。 Tips stay stable while the welcome page is visible.";
@@ -343,6 +486,7 @@ public sealed partial class Viewer
             Draw(800, 600);
             Draw(1440, 940);
             Canvas.SavePpm(UiTarget, screenshot);
+            SmokeStartupTips();
             // 断言的正是绘制循环取标题的那个函数：谱面文件名是 ENCORE，列表里必须是这首歌。
             if (RecentTitle(song) != "Scarlet Death / lexycat @ BACKSTAGE  LV.17")
             {
@@ -436,8 +580,8 @@ public sealed partial class Viewer
         ProjectBackups.TestStorage.Value = Path.Combine(saveDir, "user");
         try
         {
-            // Default Save is an editable V1 project; SGV Pack is an independent export.
-            if (!preferences.UseLegacyProject) throw new Exception("New settings should default to .sgv.json.");
+            if (preferences.UseLegacyProject) throw new Exception("New settings should default to lightweight SGV.");
+            preferences.UseLegacyProject = true;
             string legacy = Path.Combine(saveDir, "author.sgv.json"), pack = Path.Combine(saveDir, "share.sgv");
             const string legacyEvent = "2,0,linear,1,1,cover1,-1", packEvent = "3,0,linear,1,1,cover2,-1";
             editor.ApplySource(editor.Vsm.Text.TrimEnd() + "\n" + legacyEvent + "\n", editor.Images.Text);
@@ -456,14 +600,19 @@ public sealed partial class Viewer
                 preferences.RecentProjects[0] != legacy || !packedEditor.Vsm.Text.Contains(packEvent) ||
                 new EditorDocument(Session.Load(legacy)).Vsm.Text.Contains(packEvent))
                 throw new Exception("SGV Pack did not isolate unsaved edits from the active legacy project.");
-            preferences.UseLegacyProject = false; // Exercise the optional direct V2 save path below.
+            preferences.UseLegacyProject = false;
             string saved = Path.Combine(saveDir, "new-project.sgv");
             editor.Mark(15);
-            SaveEditorAt(saved);
-            Draw(1440, 940);
-            Click(cancelPackageButton.X + 8, cancelPackageButton.Y + 8);
-            if (packageCancellation?.IsCancellationRequested != true)
-                throw new Exception("Save status cancel control did not handle the click.");
+            // 轻量包可能在首帧画完之前就已发布。测试线程持有进度锁，让后台停在 Collect，
+            // 确保点击测试的是可取消阶段，而不是对已经提交的工程请求取消。
+            lock (packageProgressLock)
+            {
+                SaveEditorAt(saved);
+                Draw(1440, 940);
+                Click(cancelPackageButton.X + 8, cancelPackageButton.Y + 8);
+                if (packageCancellation?.IsCancellationRequested != true)
+                    throw new Exception("Save status cancel control did not handle the click.");
+            }
             if (packageSave == null || !SpinWait.SpinUntil(() => packageSave.IsCompleted, TimeSpan.FromSeconds(30)))
                 throw new TimeoutException("SGV cancellation did not finish.");
             Update();
@@ -507,7 +656,7 @@ public sealed partial class Viewer
             LoadFromStartup([saved]);
             if (loading == null || !loading.Wait(TimeSpan.FromSeconds(30))) throw new TimeoutException("SGV reopen timed out.");
             Update();
-            if (Current.Project.Version != 2 || Current.ProjectPath != saved || startup)
+            if (Current.Project.Version != 2 || !Current.Project.Lightweight || Current.ProjectPath != saved || startup)
                 throw new Exception("Welcome could not reopen the saved package.");
         }
         finally

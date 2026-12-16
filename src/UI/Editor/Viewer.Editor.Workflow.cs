@@ -293,15 +293,22 @@ public sealed partial class Viewer
         }
     }
     /// <summary>后台写出导出计划。进度文本经 actions 队列回到窗口线程再赋值给 message，不在工作线程上直接改 UI 状态。</summary>
-    void WriteChartExport()
+    void WriteChartExport(bool confirmed = false)
     {
         if (chartExportPlan == null || ChartExportBusy) return;
         var plan = chartExportPlan;
+        workflowError = "";
+        if (plan.SourceVsm != null && !confirmed)
+        {
+            workflow = displayedWorkflow = "confirm-vsm";
+            return;
+        }
+        workflow = displayedWorkflow = "export";
         chartExportCancellation?.Dispose();
         chartExportCancellation = new();
         var token = chartExportCancellation.Token;
         chartExportWrite = Task.Run(() => ChartExport.Write(plan, token,
-            text => actions.Enqueue(() => message = text)), token);
+            text => actions.Enqueue(() => message = text), confirmSourceVsm: confirmed), token);
     }
     /// <summary>每帧回收导出任务结果，并在标记被删除后释放目标引用。取消视为正常结束，不会留下半成品目录。</summary>
     void UpdateWorkflow()
@@ -330,6 +337,8 @@ public sealed partial class Viewer
             {
                 chartExportWrite.GetAwaiter().GetResult();
                 message = L.Get("Export complete: ") + chartExportPlan?.Destination;
+                if (chartExportPlan?.SourceVsm is { } replaced)
+                    message = L.Get("VSM backup: ") + replaced.Backup;
                 workflow = "";
             }
             catch (OperationCanceledException)
@@ -392,6 +401,7 @@ public sealed partial class Viewer
             if (e.Scan == 41)
             {
                 if (ChartExportBusy) chartExportCancellation?.Cancel();
+                else if (workflow == "confirm-vsm") workflow = displayedWorkflow = "export";
                 else if (workflow == "add" && pickingAddObject) ToggleAddObjects();
                 else if (!dialogOpen) workflow = "";
                 click = false;
@@ -442,6 +452,11 @@ public sealed partial class Viewer
             DrawImageSaveConflict(w, h);
             return;
         }
+        if (displayedWorkflow == "confirm-vsm" && chartExportPlan?.SourceVsm is { } replacement)
+        {
+            DrawVsmConfirmation(w, h, replacement);
+            return;
+        }
 #if !KG_MOBILE && !KG_SWITCH
         if (displayedWorkflow == "chart-size-warning")
         {
@@ -461,6 +476,26 @@ public sealed partial class Viewer
             var lines = EditorHelpLayout.Wrap(workflowError, box.W - 48, s => fonts.Measure(s, 13)).Take(2).ToArray();
             for (int i = 0; i < lines.Length; i++) Text(lines[i], box.X + 24, box.Y + box.H - 105 + i * 20, 13, soft);
         }
+    }
+
+    void DrawVsmConfirmation(int w, int h, ChartExportPlan.VsmReplacement replacement)
+    {
+        float width = Math.Min(760, w - 32);
+        var box = new Rect((w - width) / 2, (h - 270) / 2, width, 270);
+        Canvas.Fill(box, panel);
+        Canvas.Border(box, soft);
+        float x = box.X + 22, y = box.Y + 20, max = width - 44;
+        Text(L.Get("REPLACE SOURCE VSM?"), x, y, 20, white, max: max);
+        Text(L.Get("The original VSM will be backed up beside the source before replacement."), x, y + 40, 14, soft, max: max);
+        Text(L.Get("DESTINATION"), x, y + 78, 12, muted);
+        Text(replacement.Source, x, y + 98, 13, white, max: max);
+        Text(L.Get("VSM backup: "), x, y + 136, 12, muted);
+        Text(replacement.Backup, x, y + 156, 13, white, max: max);
+        float half = (max - 12) / 2;
+        if (WorkflowButton(L.Get("CANCEL"), new(x, y + 192, half, 36)))
+            workflow = displayedWorkflow = "export";
+        if (WorkflowButton(L.Get("BACK UP AND REPLACE"), new(x + half + 12, y + 192, half, 36), primary: true))
+            WriteChartExport(confirmed: true);
     }
 
     void DrawImageSaveConflict(int w, int h)
@@ -605,7 +640,10 @@ public sealed partial class Viewer
         {
             try
             {
-                string location = SuggestedExportPath("SgvPack", ChartExportInput.Stem(editor!.Project) + ".sgv");
+                string name = ProjectFileName(Current.Song.ChartId, ChartExportInput.Stem(editor!.Project));
+                string location = SuggestedExportPath("SgvPack", name);
+                if (string.Equals(location, editor.SavedProjectPath ?? Current.ProjectPath, StringComparison.OrdinalIgnoreCase))
+                    location = SuggestedExportPath("SgvPack", Path.GetFileNameWithoutExtension(name) + "_pack.sgv");
                 Dialog(true, location, paths =>
                 {
                     RememberExportDestination("SgvPack", paths[0]);
@@ -620,7 +658,10 @@ public sealed partial class Viewer
         {
             Text(L.Get("DESTINATION"), box.X + 24, y, 12, muted);
             Text(plan.Destination, box.X + 24, y + 23, 14, white, max: box.W - 48);
-            Text(L.Format($"{plan.Files.Count} files / {plan.TotalBytes / 1048576.0:0.00} MiB"), box.X + 24, y + 52, 14, soft);
+            string summary = L.Format($"{plan.Files.Count} files / {plan.TotalBytes / 1048576.0:0.00} MiB");
+            if (plan.ReusedImages.Count > 0) summary += L.Format($" / {plan.ReusedImages.Count} images reused");
+            if (plan.RenamedImages > 0) summary += L.Format($" / {plan.RenamedImages} images renamed");
+            Text(summary, box.X + 24, y + 52, 14, soft, max: box.W - 290);
             Text(L.Get("Overwrite exports") + ": " + L.Get(plan.Overwrite ? "ON" : "OFF"), box.X + box.W - 260, y + 52, 12, muted, max: 236);
             int shown = Math.Min(7, plan.Files.Count);
             for (int i = 0; i < shown; i++) Text(plan.Files[i].Name, box.X + 24, y + 87 + i * 22, 13, white, max: box.W - 48);
@@ -638,7 +679,7 @@ public sealed partial class Viewer
         {
             Text(L.Get(preferences.OverwriteExports ? "Choose an export type, then select an output path." : "Choose an export type, then select a NEW output path."), box.X + 24, y, 16, white, max: box.W - 48);
             Text(L.Get(preferences.OverwriteExports ? "Chart Folder: matching files are replaced; other files are kept." : "Chart Folder: enter a new folder name in the save dialog."), box.X + 24, y + 38, 14, muted, max: box.W - 48);
-            Text(L.Get("Source files are never overwritten. Unsaved edits are included."), box.X + 24, y + 70, 14, muted, max: box.W - 48);
+            Text(L.Get("Replacing a source VSM requires overwrite, confirmation and a backup."), box.X + 24, y + 70, 14, muted, max: box.W - 48);
 #if KG_MOBILE
             var package = Current.ProjectPath;
             if (WorkflowButton(L.Get("Share saved SGV"), new(box.X + 24, y + 111, 210, 36), enabled: IsPackage(package)))
@@ -646,7 +687,8 @@ public sealed partial class Viewer
 #endif
         }
         if (ChartExportBusy) Text(message, box.X + 24, box.Y + box.H - 78, 13, white, max: box.W - 48);
-        if (WorkflowButton(L.Get("EXPORT"), new(box.X + 24, box.Y + box.H - 49, box.W * .52f, 33), primary: true, enabled: chartExportPlan != null)) WriteChartExport();
+        if (WorkflowButton(L.Get(chartExportPlan?.SourceVsm == null ? "EXPORT" : "REVIEW VSM REPLACEMENT"),
+            new(box.X + 24, box.Y + box.H - 49, box.W * .52f, 33), primary: true, enabled: chartExportPlan != null)) WriteChartExport();
         // 取消在工作线程忙碌期间始终可用；它不会改动编辑文档。
         var cancel = new Rect(box.X + box.W * .57f, box.Y + box.H - 49, box.W * .43f - 24, 33);
         if (ChartExportBusy)

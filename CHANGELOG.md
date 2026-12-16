@@ -2,6 +2,16 @@
 
 版本以 `KuroakiGimmick.csproj` 为准。16.2 及更早的开发记录可通过 Git 历史查看。
 
+## KuroakiGimmick 27.3.1 — 生日快乐Kuroaki。
+
+- 默认使用轻量 SGV，内置 VSM、VSP、CMPF 及图片资源，不再生成 .kuroaki 文件夹。
+- 支持图片复用、导出自动去重及同名冲突处理。
+- 支持覆盖原始 VSM，自动备份。
+- 支持 OBJ 切换及自定义 Gimmick 名称。
+- 优化 EnhanceAuto
+- 修复自定义难度等级、Image Canvas、星星特效及 Times 渲染问题。
+- 更新 KenomaGMK。
+
 ## v0.2.1 / 27.3
 
 - 新增可选的 **EnhanceAuto**。按 6222 的判定窗口安排四键输入，处理宽键、长条和地雷冲突。设置页显示五档判定统计，`--inspect --enhance-auto` 可定位降档音符。默认仍使用全完美预览。

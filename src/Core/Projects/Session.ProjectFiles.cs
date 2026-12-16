@@ -138,14 +138,14 @@ public sealed partial class Session
     {
         path = Path.GetFullPath(path);
         if (!path.EndsWith(".sgv.json", StringComparison.OrdinalIgnoreCase))
-            return new Editing.EditorDocument(this).SavePackage(path);
+            return new Editing.EditorDocument(this).SavePackage(path, lightweight: Project.SaveLightweight);
         var p = Project.Copy();
         p.Version = 1;
         p.CreatedWith = null;
         string dir = Path.GetDirectoryName(Path.GetFullPath(path))!;
         Directory.CreateDirectory(dir);
-        // 写回相对路径，工程连同素材整体搬目录后仍能打开；这里只改写引用，磁盘上的歌曲素材一个字节都不动。
-        string? Rel(string? x) => x == null ? null : Path.GetRelativePath(dir, x);
+        // 歌曲资源仍用相对路径；应用内持久伴生文件不随清单移动。
+        string? Rel(string? x) => ProjectBackups.Reference(dir, x);
         p.Chart = Rel(p.Chart);
         p.Gimmick = Rel(p.Gimmick);
         p.MpfSourceRoot = Rel(p.MpfSourceRoot);

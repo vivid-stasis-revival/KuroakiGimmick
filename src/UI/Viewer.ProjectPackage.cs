@@ -31,6 +31,19 @@ public sealed partial class Viewer
         return legacy ? path + ".json" : path;
     }
 
+    // chart_id 是文件名建议，不是路径。非法 ID 仍使用原来的谱面名。
+    static string ProjectFileName(string? chartId, string fallback)
+    {
+        string id = chartId?.Trim() ?? "";
+        if (id.Length > 0 && !id.StartsWith('.') && !id.EndsWith('.') &&
+            id.IndexOfAny(['/', '\\']) < 0 && System.Text.Encoding.UTF8.GetByteCount(id) <= 200)
+        {
+            try { return ChartExport.Portable(id + ".sgv"); }
+            catch (IOException) { } // 保留设备名或其它不可移植的文件名。
+        }
+        return fallback + ".sgv";
+    }
+
     /// <summary>从任意工作区保存；保留隐藏编辑器中的修改。</summary>
     void SaveProject(bool saveAs = false) => SaveEditor(saveAs);
 
@@ -52,7 +65,7 @@ public sealed partial class Viewer
         else
         {
             string? source = Current.Project.Chart ?? Current.Project.Gimmick ?? Current.Project.Images;
-            string name = source == null ? "project.sgv" : Path.GetFileNameWithoutExtension(source) + ".sgv";
+            string name = ProjectFileName(Current.Song.ChartId, Path.GetFileNameWithoutExtension(source) ?? "project");
             // 恢复草稿的歌曲文件在私有目录内，建议位置应位于用户输出目录。
             string directory = Current.Project.PackageDirectory == null ? Path.GetDirectoryName(source) ?? Paths.Output : Paths.Output;
             suggestion = Path.Combine(directory, name);
@@ -114,7 +127,8 @@ public sealed partial class Viewer
             {
                 if (legacy) return Session.Load(writer.SaveLegacyCopy(path, resolveImageNameConflicts, settings));
                 if (exportPack) writer.PreparePackExportDestination(path, overwriteExport, token);
-                var packed = writer.SavePackage(path, extreme, ReportPackageProgress, token, resolveImageNameConflicts, settings);
+                var packed = writer.SavePackage(path, extreme, ReportPackageProgress, token, resolveImageNameConflicts, settings,
+                    lightweight: !exportPack && writer.Project.SaveLightweight);
                 if (exportPack) ProjectWorkspace.RemoveUnopened(Path.GetDirectoryName(packed.Project.PackageDirectory!)!);
                 return packed;
             }
@@ -181,7 +195,7 @@ public sealed partial class Viewer
             // 对象名可通过本机共享目录解析到用户覆盖的定义；在保存反馈中标出这项安装依赖。
             message = saved.NativeGimmick.DefinitionSource == "shared"
                 ? L.Get("Playback uses the installed object definition and its resources: ") + saved.NativeGimmick.Manifest
-                : L.Get("Project saved: ") + saved.ProjectPath;
+                : L.Get(saved.Project.Lightweight ? "Lightweight SGV saved: " : "Project saved: ") + saved.ProjectPath;
             if (rebound && !owner.Dirty) after?.Invoke();
         }
         catch (OperationCanceledException)

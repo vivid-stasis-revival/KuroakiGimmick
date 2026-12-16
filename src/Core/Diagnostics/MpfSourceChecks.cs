@@ -9,6 +9,8 @@ internal static class MpfSourceChecks
     internal static int Run()
     {
         string temp = Path.Combine(OperatingSystem.IsMacOS() ? "/private/tmp" : Path.GetTempPath(), "kg-mpf-sources-" + Guid.NewGuid().ToString("N"));
+        string? storage = ProjectBackups.TestStorage.Value;
+        ProjectBackups.TestStorage.Value = Path.Combine(temp, "user");
         int checks = 0;
         void Check(bool value, string label)
         {
@@ -38,7 +40,8 @@ internal static class MpfSourceChecks
 
             var editor = new EditorDocument(new Session(project));
             string saved = editor.SaveCopy(Path.Combine(root, "DifferentProjectName.sgv.json"));
-            Check(editor.Project.Gimmick!.Contains(".kuroaki"), "saved working file relocated");
+            Check(Path.GetDirectoryName(editor.Project.Gimmick) == ProjectBackups.WorkingFolder(saved) &&
+                !Directory.Exists(Path.Combine(root, ".kuroaki")), "working files outside song");
             Check(HostAssets.ResolveMpfSources(editor.Project).Files["wave"] == local, "SaveCopy retains VSM-only identity");
             var reopened = Session.ReadProject(saved, out _);
             Check(HostAssets.ResolveMpfSources(reopened).Files["wave"] == local, "reopening retains source identity");
@@ -47,6 +50,7 @@ internal static class MpfSourceChecks
             string moved = Path.Combine(temp, "moved");
             Directory.Move(root, moved);
             reopened = Session.ReadProject(Path.Combine(moved, Path.GetFileName(saved)), out _);
+            Check(File.ReadAllText(reopened.Gimmick!) == text, "moving project folder preserves working VSM");
             Check(HostAssets.ResolveMpfSources(reopened).Files["wave"] == Path.Combine(moved, "cmpf", Path.GetFileName(local)), "moving project folder preserves lookup");
 
             string chart = Path.Combine(moved, "ENCORE.vsc");
@@ -76,6 +80,7 @@ internal static class MpfSourceChecks
         }
         finally
         {
+            ProjectBackups.TestStorage.Value = storage;
             if (Directory.Exists(temp)) Directory.Delete(temp, true);
         }
     }

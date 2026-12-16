@@ -8,13 +8,15 @@ internal sealed partial class ProjectSnapshot
     internal const string ManifestName = "project.sgv.json";
 
     /// <summary>在调用引擎前检查显式清单及能间接打开文件的 VSM、VSP、配置和歌曲元数据。</summary>
-    internal static ViewerProject ReadManifest(string directory)
+    internal static ViewerProject ReadManifest(string directory, string? lightPackagePath = null)
     {
         string manifest = Path.Combine(directory, ManifestName);
         if (new FileInfo(manifest).Length > 32L << 20) throw new InvalidDataException("SGV manifest exceeds 32 MiB.");
         using var stream = File.OpenRead(manifest);
         var p = AppJson.Deserialize<ViewerProject>(stream, Compact) ?? throw new InvalidDataException("Empty SGV manifest.");
         if (p.Version != 2 || string.IsNullOrWhiteSpace(p.CreatedWith)) throw new InvalidDataException("Expected SGV V2 with CreatedWith.");
+        if ((p.LinkedFiles != null) != (lightPackagePath != null))
+            throw new InvalidDataException("SGV container and linked source manifest do not match.");
         string song = Path.GetFullPath("song", directory);
         // 恢复工作副本也可以直接打开，须阻止外部在工作目录中植入链接。
         if (!Directory.Exists(song) || (File.GetAttributes(song) & FileAttributes.ReparsePoint) != 0)
@@ -87,8 +89,46 @@ internal sealed partial class ProjectSnapshot
         }
         if (p.WindowMotion != null && Path.GetDirectoryName(p.WindowMotion) != song)
             throw new InvalidDataException("SGV configuration must be directly under song/.");
+        if (p.LinkedFiles is { } links)
+        {
+            // 只允许三种显式外部输入。VSP、剧本、配置、MPF 等均已走上面的包内边界检查。
+            foreach (var (role, relative) in links)
+            {
+                string path = ResolveLink(lightPackagePath!, role, relative);
+                switch (role)
+                {
+                    case nameof(p.Chart) when p.Chart == null: p.Chart = path; break;
+                    case nameof(p.Audio) when p.Audio == null: p.Audio = path; break;
+                    case nameof(p.Jacket) when p.Jacket == null: p.Jacket = path; break;
+                    default: throw new InvalidDataException("Conflicting SGV linked source: " + role);
+                }
+            }
+            p.ImagePathsRelativeToVsp = true;
+            p.Lightweight = true;
+            p.LinkedFiles = null;
+        }
         p.PackageDirectory = directory;
         return p;
+    }
+
+    static string ResolveLink(string packagePath, string role, string relative)
+    {
+        if (string.IsNullOrWhiteSpace(relative) || relative.Contains('\\') || relative.Contains(':') ||
+            Path.IsPathRooted(relative) || relative.Any(char.IsControl))
+            throw new InvalidDataException("Expected a relative SGV link: " + relative);
+        string extension = Path.GetExtension(relative).ToLowerInvariant();
+        bool allowed = role switch
+        {
+            nameof(ViewerProject.Chart) => extension is ".vsc" or ".vsb",
+            nameof(ViewerProject.Audio) => extension is ".ogg" or ".wav" or ".mp3" or ".flac" or ".m4a" or ".opus" or ".aac",
+            nameof(ViewerProject.Jacket) => extension is ".png" or ".jpg" or ".jpeg" or ".gif" or ".webp" or ".bmp",
+            _ => false
+        };
+        if (!allowed) throw new InvalidDataException("Invalid SGV linked source: " + role + " " + relative);
+        string path = Path.GetFullPath(relative, Path.GetDirectoryName(Path.GetFullPath(packagePath))!);
+        if (!File.Exists(path)) throw new FileNotFoundException("Missing linked " + role + " / 轻量工程缺少外部文件: " + path, path);
+        if (ExportFiles.IsLinked(new FileInfo(path))) throw new IOException("Linked file is a symlink: " + path);
+        return path;
     }
 
     static JsonObject ObjectFile(string path, int maxMiB)

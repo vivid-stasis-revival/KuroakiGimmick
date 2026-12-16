@@ -14,6 +14,12 @@ public sealed class ViewerProject
     /// <summary>运行期持有的独占工作目录和打开时的包指纹，仅用于保存冲突检测。</summary>
     internal string? PackageDirectory { get; set; }
     internal string? PackageHash { get; set; }
+    // 仅轻量 TAR 清单使用；打开时解析成普通路径并清空，避免向 V1、游戏导出或完整包泄漏。
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, string>? LinkedFiles { get; set; }
+    internal bool Lightweight { get; set; }
+    // 新作和 V1 升级默认轻量；继续编辑独立包时不得把包内资源改成临时工作区引用。
+    internal bool SaveLightweight => Version != 2 || Lightweight;
     // Copied into the render worker snapshot, not an authored setting.
     internal double LaneBeamOpacity { get; set; }
     internal bool EnhanceAuto { get; set; }

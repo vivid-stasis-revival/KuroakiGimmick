@@ -6,7 +6,7 @@
 
 在同一条时间轴上编排 gimmick、图片、字幕、场景效果和窗口运动，并在歌曲场景中检查实际表现。
 
-![Version](https://img.shields.io/badge/version-0.2.1_%2F_27.3-94cddd?style=flat-square)
+![Version](https://img.shields.io/badge/version-0.2.1_%2F_27.3.1-94cddd?style=flat-square)
 ![.NET](https://img.shields.io/badge/.NET-10-b5a3e8?style=flat-square)
 ![Renderer](https://img.shields.io/badge/renderer-SDL3_GPU-94cddd?style=flat-square)
 ![Engine](https://img.shields.io/badge/engine-C%23_%2B_Rust-b5a3e8?style=flat-square)
@@ -72,7 +72,7 @@ KuroakiGimmick 的重点是**演出**，而不只是把 VSM 文本换一种方�
 
 ## 下载与平台支持
 
-当前版本为 **v0.2.1 / Build 27.3**，构建序号为 `2730`。
+当前版本为 **v0.2.1 / Build 27.3.1**，构建序号为 `2731`。
 
 [前往 GitHub Releases](https://github.com/vivid-stasis-revival/KuroakiGimmick/releases)
 
@@ -327,7 +327,7 @@ VSC 和 VSB 允许长条的尾锚早于头时刻。例如 `2205,2,3,1761`：第 
 
 1. **打开谱面或工程**：通过 OPEN CHART / VSM 导入 VSB、VSC、VSM、SGV 或歌曲目录，也可以拖入对应文件。需要额外素材时使用 `+ FILES / RESOURCES`。
 2. **编辑演出**：按 `Tab` 在 Viewer / Editor 之间切换；在时间轴中修改事件，并使用 IMAGES、TEXT、SCENE 检查图片、字幕和实际歌曲场景。
-3. **保存工程**：使用 SAVE / SAVE AS 默认写入 `.sgv.json`；编辑后的 VSM 等伴生源文件在同目录的 `.kuroaki/projects/` 内，不覆盖原谱。需要分享单文件时，选 **EXPORT → SGV Pack**。导出包含当前已应用但未保存的修改，不切换当前工程。包内保留当前难度的可编辑源文件，包括未触发的 MPF、剧情和已声明图片。详见[工程格式与恢复说明](docs/SGV_V2.md)。
+3. **保存工程**：SAVE / SAVE AS 默认写入轻量 `.sgv`，内含 VSM、VSP、图片、当前难度和 GLOBAL 的 MPF、字幕与配置，谱面、音乐和曲绘通过相对路径引用。移动时请保留它们与工程文件的相对位置。需要跨设备分享时选 **EXPORT → SGV Pack**，导出包含未保存修改的完整独立包，不切换当前工程。详见[工程格式与恢复说明](docs/SGV_V2.md)。
 4. **检查并导出**：先用 REVIEW FILES 查看输出文件与警告，再执行 EXPORT COPY。默认不覆盖既有导出文件。
 
 ### 时间轴
@@ -447,6 +447,7 @@ TEXT CANVAS 支持多行文字、RGB 颜色、对齐方式、行距、换行宽�
 
 | 模式 | 输出 |
 | --- | --- |
+| **SGV Pack** | 完整独立的可编辑工程，含谱面、音乐和曲绘 |
 | **VSM** | 当前演出文本 |
 | **VSM + cgmk config** | VSM 及其窗口配置 |
 | **VSP + assets** | VSP 与实际引用的图片资源 |
@@ -454,7 +455,9 @@ TEXT CANVAS 支持多行文字、RGB 颜色、对齐方式、行距、换行宽�
 | **Info Card** | 当前难度的 16:9 乐曲信息卡片 |
 | **Video** | H.264 / AAC MP4，录制歌曲场景 |
 
-**VSP + assets** 只收集 VSP 真正引用的图片，尽可能保留原始文件名并改写为可移动的相对路径。
+**复用图片**：在图片列表选中一张图，点击「复用图片」。新实例从插入拍开始，沿用该拍的基础姿态和图片资源，但拥有独立 ID、图层和动画轨道。可以单独移动、换图或删除，也可撤销。
+
+**VSP + assets** 只收集 VSP 真正引用的图片，尽可能保留原始文件名并改写为可移动的相对路径。它和 **Chart Folder** 都按内容处理同名图片：内容相同只用一份，目标目录已有相同文件则跳过写入；内容不同自动尝试 `_2`、`_3` 等后缀。只调整导出 VSP 的文件引用，不改图片 ID 或原图。
 
 它不会把 VSM、音频和整个歌曲目录一起塞进去。
 
@@ -462,7 +465,7 @@ TEXT CANVAS 支持多行文字、RGB 颜色、对齐方式、行距、换行宽�
 
 自动备份和历史归档保存在应用数据目录的 `KuroakiGimmick/ProjectHistory/` 下，按工程绝对路径隔离；进入编辑或保存旧工程时，会复制并校验该工程的旧备份，成功后移除谱面目录内对应的备份。迁移失败会保留原数据，之后可重试。
 
-`.kuroaki/projects/` 是工程引用的工作文件，仍随工程保留；`.kuroaki/tmp/` 用于保存事务恢复，不会整体搬走。分享谱面时，建议通过 **EXPORT → Chart Folder** 导出到全新目录，再压缩导出结果。覆盖导出到已有目录不会清理其中不相关的文件。
+保存不再创建 `.kuroaki/`。设置 → 导出 → 默认保存格式可切换回旧版 `.sgv.json`。旧版工程的伴生文件保存在 `ProjectFiles/<工程路径哈希>/`，中断的保存事务位于 `ProjectHistory/<工程路径哈希>/tmp/`。**ProjectFiles 不是缓存，不要清理。** 已有的 `.kuroaki/` 仍可读取，重新保存时会把该工程的工作文件写入新位置；不会自动删除可能被其他工程引用的旧文件。跨设备请使用 **EXPORT → SGV Pack**；分享游戏谱面请使用 **EXPORT → Chart Folder**。
 
 **Video** 输出普通歌曲场景，不是操作系统屏幕录像。
 
@@ -474,7 +477,9 @@ TEXT CANVAS 支持多行文字、RGB 颜色、对齐方式、行距、换行宽�
 
 设置中的 Overwrite exports / 允许导出覆盖文件默认为关闭。
 
-开启后同名文件可以被替换；Chart Folder 按文件合并，不会因此删除其它未导出的文件。
+开启后同名输出文件可以被替换；图片仍按上述规则复用或改名。Chart Folder 按文件合并，不会删除其它未导出的文件。
+
+**覆盖原 VSM**：开启「允许导出覆盖文件」后，通过 **VSM** 或 **VSM + cgmk config** 选择正在编辑的源 VSM，检查目标及备份路径，再点击「备份并覆盖」。原文件保留在同一目录的 `原文件名.时间戳-唯一标识.bak` 中。若源文件在确认前被修改，需重新预览导出。普通工程保存和其他源文件仍受保护。
 
 命令行可使用 `--overwrite` 单次允许覆盖。
 
@@ -703,7 +708,7 @@ dotnet run -c Release --no-build -- \
 
 ## 构建与发布
 
-当前应用版本为 **v0.2.1 / Build 27.3**。
+当前应用版本为 **v0.2.1 / Build 27.3.1**。
 
 最终版本号以 [KuroakiGimmick.csproj](KuroakiGimmick.csproj) 为准。
 

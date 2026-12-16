@@ -99,6 +99,33 @@ public sealed class VspDocument
     /// <exception cref="InvalidDataException">图片数量、ID 或现有图层声明结构不符合导入约束。</exception>
     public void Add(string id, ImageImportBatch.Image image)
     {
+        string path = image.StagedPath.Replace('\\', '/');
+        if (path.IndexOfAny([',', '\n', '\r']) >= 0)
+            throw new IOException("Temporary image path cannot be represented by VSP.");
+        AddDeclaration(id, 1000, $"static,{id},{path},0,{image.Width},{image.Height},0");
+        staged[Path.GetFullPath(image.StagedPath)] = image;
+    }
+
+    // 只替换 ID，保留相对路径/暂存引用、帧条、逻辑大小、轨道及扩展字段。
+    internal void Reuse(CustomImages.Item item, string id)
+    {
+        string? declaration = null;
+        bool inImages = false;
+        foreach (Match row in Regex.Matches(Text, @"[^\r\n]+"))
+        {
+            string line = row.Value.Trim();
+            if (line.StartsWith('#')) inImages = line == "#Image";
+            if (!inImages || VspSyntax.ImageDeclarationId(line) != item.Id) continue;
+            if (declaration != null) throw new InvalidOperationException("Ambiguous image ID: " + item.Id);
+            string[] fields = line.Split(',');
+            fields[1] = VspSyntax.ReplaceCell(fields[1], id);
+            declaration = string.Join(',', fields);
+        }
+        AddDeclaration(id, item.LayerPriority, declaration ?? throw new InvalidOperationException("Missing image: " + item.Id));
+    }
+
+    void AddDeclaration(string id, double priority, string declaration)
+    {
         if (ChartLoadLimits.Exceeds((long)Ids().Count + 1, 4096)) throw new InvalidDataException("VSP image limit is 4096.");
         if (Ids().Contains(id)) throw new InvalidDataException("Image ID already exists: " + id);
         string text = Text;
@@ -134,16 +161,10 @@ public sealed class VspDocument
         if (headers.Any(header => header is not ("#Layer" or "#Image")) || headers.Count(header => header == "#Layer") != 1 ||
             headers.Count(header => header == "#Image") != 1)
             throw new InvalidDataException("Import needs one #Layer and one #Image section. Existing/unknown sections were not changed.");
-        // 优先级 1000 即游戏本身的前景图片层，导入的图片走的是正规图层，不引入任何只有预览器才认得的叠加层。
         int position = imageHeader.Index;
-        text = text.Insert(position, layer + ",1000" + NewLine);
+        text = text.Insert(position, layer + "," + VsmDocument.N(priority) + NewLine);
         if (text.Length > 0 && text[^1] is not ('\r' or '\n')) text += NewLine;
-        string stagedPath = image.StagedPath.Replace('\\', '/');
-        if (stagedPath.Contains(',') || stagedPath.Contains('\n') || stagedPath.Contains('\r'))
-            throw new IOException("Temporary image path cannot be represented by VSP.");
-        text += layer + ":" + NewLine + $"static,{id},{stagedPath},0,{image.Width},{image.Height},0" + NewLine;
-        staged[Path.GetFullPath(image.StagedPath)] = image;
-        Text = text;
+        Text = text + layer + ":" + NewLine + declaration + NewLine;
     }
     /// <summary>
     /// 只把某个实例的资源路径换成新文件，ID、所在图层、动画帧数与逻辑宽高一律保留——换图不是重新导入，引用它的 VSM 事件必须继续有效。

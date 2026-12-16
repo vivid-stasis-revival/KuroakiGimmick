@@ -12,7 +12,7 @@ namespace KuroakiGimmick.Core;
 
 /// <summary>
 /// 谱面导出：写出 VSM、VSM + cgmk 配置，或当前谱面与其资源。先 Prepare 出完整计划（含哈希）再 Write，
-/// 全程只读源素材、不修改也不安装任何游戏文件；同名输出是否覆盖由导出计划决定。
+/// 源 VSM 仅在开启覆盖并再次确认后可替换；同名图片按内容复用或改名。
 /// </summary>
 public static class ChartExport
 {
@@ -107,6 +107,7 @@ public static class ChartExport
         CancellationToken cancellation = default, bool overwrite = false, bool putImageGimmickIntoAssetsFolder = false)
     {
         destination = ExportPath(destination);
+        string baseDir = kind == ChartExportKind.ChartFolder ? destination : Path.GetDirectoryName(destination)!;
         var warnings = new List<string>();
         var files = new Dictionary<string, ChartExportPlan.Item>(StringComparer.OrdinalIgnoreCase);
         void Bytes(string name, byte[] data)
@@ -128,7 +129,11 @@ public static class ChartExport
                 if (!replace) throw new IOException("Two resources map to the same output name: " + name);
             }
             var info = new FileInfo(path);
-            files[name] = new(name, path, null, info.Length, HashFile(path, cancellation));
+            Register(new(name, path, null, info.Length, HashFile(path, cancellation)));
+        }
+        void Register(ChartExportPlan.Item item)
+        {
+            files[item.Name] = item;
             // 20000 个文件 / 20 GiB 的硬上限：防止误选家目录之类的根目录被整个复制。
             if (ChartLoadLimits.Exceeds(files.Count, 20000) || ChartLoadLimits.Exceeds(files.Values.Sum(f => f.Length), 20L * 1024 * 1024 * 1024))
                 throw new IOException("Chart Folder exceeds 20000 files or 20 GiB. Use a dedicated song folder.");
@@ -138,9 +143,16 @@ public static class ChartExport
         bool legacyImageNameFallback = false;
         static bool EditorAssetPath(string path) => path.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
             .Any(part => part.EndsWith(".editor-assets", StringComparison.OrdinalIgnoreCase));
+        var imagesByPath = new Dictionary<string, string>(StringComparer.Ordinal);
+        var imagesByContent = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        int renamed = 0;
+        bool mergeImageFolder = false;
         string ImageResource(string id, string path)
         {
-            path = Path.GetFullPath(path);
+            cancellation.ThrowIfCancellationRequested();
+            path = ExportPath(path);
+            if (imagesByPath.TryGetValue(path, out string? resolved)) return resolved;
+            NoLinks(path);
             string fileName;
             if (input.ImageOriginalNames != null && input.ImageOriginalNames.TryGetValue(path, out string? original) && !string.IsNullOrWhiteSpace(original))
                 fileName = Path.GetFileName(original);
@@ -157,25 +169,33 @@ public static class ChartExport
             }
             fileName = Portable(fileName);
             if (fileName.Contains('/')) throw new IOException("Image gimmick filename must be a single file name: " + fileName);
-            string name = putImageGimmickIntoAssetsFolder ? "Assets/" + fileName : fileName;
-            if (files.TryGetValue(name, out var existing))
+            string prefix = putImageGimmickIntoAssetsFolder ? "Assets/" : "";
+            string stem = Path.GetFileNameWithoutExtension(fileName), extension = Path.GetExtension(fileName);
+            long length = new FileInfo(path).Length;
+            string hash = HashFile(path, cancellation);
+            string key = hash + ":" + fileName;
+            if (imagesByContent.TryGetValue(key, out resolved)) return imagesByPath[path] = resolved;
+            // 同时检查本批次和目标目录。不同内容绝不互相覆盖；已有的 _2、_3 也可复用。
+            for (int suffix = 1; ; suffix++)
             {
-                // 同一图像可被多个 gimmick 引用；重复导入会产生路径不同、内容相同的暂存副本。
-                // 用导出计划中的长度与 SHA-256 识别共享资源，保留原文件名和所有 VSP 引用。
-                NoLinks(path);
-                if (existing.Source == path || new FileInfo(path).Length == existing.Length
-                    && HashFile(path, cancellation) == existing.Sha256)
-                    return existing.Name;
+                cancellation.ThrowIfCancellationRequested();
+                string name = prefix + (suffix == 1 ? fileName : $"{stem}_{suffix}{extension}");
+                if (files.TryGetValue(name, out var prior))
+                {
+                    if (prior.Length != length || prior.Sha256 != hash) continue;
+                    name = prior.Name;
+                }
+                string output = Path.Combine(baseDir, name);
+                NoLinks(output);
+                if (Directory.Exists(output)) continue;
+                bool reuse = File.Exists(output);
+                if (reuse && kind == ChartExportKind.ChartFolder) mergeImageFolder = true;
+                if (reuse && (new FileInfo(output).Length != length || HashFile(output, cancellation) != hash))
+                    continue;
+                if (suffix > 1) renamed++;
+                Register(new(name, path, null, length, hash) { Image = true, Reuse = reuse });
+                return imagesByPath[path] = imagesByContent[key] = name;
             }
-            try
-            {
-                Copy(name, path);
-            }
-            catch (IOException ex) when (ex.Message.StartsWith("Two resources map to the same output name:", StringComparison.Ordinal))
-            {
-                throw new IOException("Two image gimmick resources have the same original filename. Rename one before export: " + fileName, ex);
-            }
-            return name;
         }
         string RewrittenVsp()
         {
@@ -272,7 +292,12 @@ public static class ChartExport
             if (includedMpf > 0)
                 warnings.Add("CGMK 1.14.2 MPF scripts are included under cmpf/. Install the matching Custom Gimmicks mod to run them in the game.");
             if (sourceChart.Mods.Any(e => e.Name == EpisodeScript.ModName) && EpisodeScript.Find(input.Project, sourceChart) is { } story)
-                Dependency(story);
+            {
+                if (input.Project.Lightweight && input.Project.PackageDirectory is { } package &&
+                    Inside(story, Path.Combine(package, "song")))
+                    Copy(Path.GetRelativePath(Path.Combine(package, "song"), story), story, replace: true);
+                else Dependency(story);
+            }
             var project = input.Project.Copy();
             // 游戏目录附带的 JSON 仍使用外部文件引用协议。
             project.Version = 1;
@@ -316,24 +341,6 @@ public static class ChartExport
                 Copy(name, path);
                 return name;
             }
-            if (input.ImageText != null || input.Images != null)
-            {
-                // 与独立 VSP 导出共用资源改写规则，产物使用可移植、可辨认的文件名。
-                string body = RewrittenVsp();
-                project.Images = stem + ".vsp";
-                project.ImagePathsRelativeToVsp = false;
-                Bytes(project.Images, Encoding.UTF8.GetBytes(body));
-                warnings.Add(putImageGimmickIntoAssetsFolder
-                    ? "Image gimmick resources are exported as Assets/<original filename>."
-                    : "Image gimmick resources are exported at the chart root with their original filenames.");
-                if (legacyImageNameFallback)
-                    warnings.Add("Legacy hashed editor image names were exported using their VSP image IDs because older projects did not preserve the original filenames.");
-            }
-            else
-            {
-                project.Images = null;
-                project.ImagePathsRelativeToVsp = false;
-            }
             string? OptionalResource(string? path) => path == null ? null : Resource(path);
             project.Audio = OptionalResource(project.Audio);
             project.Jacket = OptionalResource(project.Jacket);
@@ -353,6 +360,24 @@ public static class ChartExport
             project.GameUi = InternalOnly(project.GameUi);
             project.GimmickAssets = InternalOnly(project.GimmickAssets);
             project.GimmickDefinition = InternalOnly(project.GimmickDefinition);
+            if (input.ImageText != null || input.Images != null)
+            {
+                // 与独立 VSP 导出共用资源改写规则，产物使用可移植、可辨认的文件名。
+                string body = RewrittenVsp();
+                project.Images = stem + ".vsp";
+                project.ImagePathsRelativeToVsp = false;
+                Bytes(project.Images, Encoding.UTF8.GetBytes(body));
+                warnings.Add(putImageGimmickIntoAssetsFolder
+                    ? "Image gimmick resources are exported as Assets/<original filename>."
+                    : "Image gimmick resources are exported at the chart root with their original filenames.");
+                if (legacyImageNameFallback)
+                    warnings.Add("Legacy hashed editor image names were exported using their VSP image IDs because older projects did not preserve the original filenames.");
+            }
+            else
+            {
+                project.Images = null;
+                project.ImagePathsRelativeToVsp = false;
+            }
             Bytes("Kuroaki.sgv.json", Encoding.UTF8.GetBytes(AppJson.Serialize(project, ViewerProject.Json)));
             warnings.Add("Includes the current chart and its referenced resources only. Other difficulties, unrelated files and editor backups are excluded.");
             warnings.Add("Kuroaki.sgv.json retains E markers. Game compatibility still depends on the target game and required mods.");
@@ -370,33 +395,74 @@ public static class ChartExport
         if (JsonNode.Parse(input.ConfigText) is JsonObject config &&
             ((config[WindowMotionConfig.EventsKey] as JsonArray)?.Count > 0 || (config[WindowMotionConfig.BindingsKey] as JsonArray)?.Count > 0))
             warnings.Add("Window choreography requires the matching ExtCustomGimmick installation in the game.");
-        string baseDir = kind == ChartExportKind.ChartFolder ? destination : Path.GetDirectoryName(destination)!;
         NoLinks(destination);
-        if (kind == ChartExportKind.ChartFolder && (File.Exists(destination) || !overwrite && Directory.Exists(destination)))
+        if (kind == ChartExportKind.ChartFolder && (File.Exists(destination) ||
+            !overwrite && Directory.Exists(destination) && !mergeImageFolder))
             throw new IOException("Chart Folder destination already exists. Choose a new folder name.");
         var protectedPaths = input.ProtectedPaths.Select(ExportPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (input.Project.Gimmick != null) protectedPaths.Add(ExportPath(input.Project.Gimmick));
+        ChartExportPlan.VsmReplacement? sourceVsm = null;
         foreach (var item in files.Values)
         {
+            if (item.Reuse) continue;
             string output = Path.GetFullPath(item.Name, baseDir);
-            // ProtectedPaths 是当前会话正在使用的源文件；导出绝不能就地覆盖它们。
-            if (protectedPaths.Contains(output)) throw new IOException("Refusing to overwrite a source file: " + output);
             NoLinks(output);
-            ExportFiles.Validate(output, overwrite);
+            if (protectedPaths.Contains(output))
+            {
+                // 另存工程后 Gimmick 指向 .editor.vsm，导入时的原始 VSM 仍在 ProtectedPaths 中。
+                // 只有原始 VSM 可以进入二次确认，不开放编辑器工作副本、配置、谱面或 VSP。
+                if (!overwrite || kind is not (ChartExportKind.Vsm or ChartExportKind.VsmAndConfig)
+                    || output != destination || IgnoreFile(output) || !File.Exists(output)
+                    || Inside(output, Path.Combine(ProjectBackups.UserDirectory, "ProjectWorkspaces")))
+                    throw new IOException("Refusing to overwrite a source file: " + output);
+                string backup = output + $".{DateTime.UtcNow:yyyyMMdd-HHmmssfff}-{Guid.NewGuid():N}.bak";
+                sourceVsm = new(output, HashFile(output, cancellation), backup);
+            }
+            ExportFiles.Validate(output, overwrite && !item.Image);
         }
-        return new(kind, destination, files.Values.OrderBy(f => f.Name, StringComparer.Ordinal), warnings, overwrite);
+        return new(kind, destination, files.Values.OrderBy(f => f.Name, StringComparer.Ordinal), warnings, overwrite)
+        {
+            SourceVsm = sourceVsm, RenamedImages = renamed, MergeImageFolder = mergeImageFolder
+        };
     }
 
     /// <summary>先暂存并校验全部字节，再发布；覆盖时备份旧文件，失败则回滚。</summary>
     /// <param name="plan">要执行的导出计划。</param>
     /// <param name="cancellation">用于请求取消本次操作的令牌。</param>
     /// <param name="progress">发布文件时报告进度的回调。</param>
+    /// <param name="confirmSourceVsm">用户已在预览后单独确认覆盖源 VSM，仅对本次写入有效。</param>
     /// <exception cref="OperationCanceledException">在暂存、校验或逐文件发布期间观察到取消请求。</exception>
     /// <exception cref="IOException">目标不允许写入、源数据与计划不符或文件无法发布。</exception>
-    public static void Write(ChartExportPlan plan, CancellationToken cancellation = default, Action<string>? progress = null)
+    public static void Write(ChartExportPlan plan, CancellationToken cancellation = default, Action<string>? progress = null,
+        bool confirmSourceVsm = false)
     {
+        var source = plan.SourceVsm;
+        if (source != null && (!plan.Overwrite || !confirmSourceVsm))
+            throw new InvalidOperationException("Replacing the source VSM requires explicit confirmation.");
         bool folder = plan.Kind == ChartExportKind.ChartFolder;
         // 1. 在目标附近准备暂存目录，并记录需要在失败时恢复的文件。
         string parent = Path.GetDirectoryName(plan.Destination)!;
+        string root = folder ? plan.Destination : parent;
+        void Verify(string path, string hash)
+        {
+            NoLinks(path);
+            if (!File.Exists(path) || HashFile(path, cancellation) != hash)
+                throw new IOException("File changed since export review. Prepare the export again: " + path);
+        }
+        void VerifyReusedImages()
+        {
+            foreach (var image in plan.ReusedImages)
+            {
+                string output = Path.Combine(root, image.Name);
+                Verify(output, image.Sha256);
+                if (image.Source != output) Verify(image.Source!, image.Sha256);
+            }
+        }
+        if (source != null)
+        {
+            Verify(source.Source, source.Sha256);
+            ExportFiles.Validate(source.Backup, false);
+        }
         NoLinks(parent);
         Directory.CreateDirectory(parent);
         NoLinks(parent);
@@ -424,9 +490,9 @@ public static class ChartExport
                     if (item.Data != null) output.Write(item.Data);
                     else
                     {
-                        string source = item.Source ?? throw new InvalidDataException("Missing export source.");
-                        NoLinks(source);
-                        using var input = File.OpenRead(source);
+                        string inputPath = item.Source ?? throw new InvalidDataException("Missing export source.");
+                        NoLinks(inputPath);
+                        using var input = File.OpenRead(inputPath);
                         byte[] buffer = new byte[128 * 1024];
                         int read;
                         while ((read = input.Read(buffer)) > 0)
@@ -442,6 +508,7 @@ public static class ChartExport
                     throw new IOException("Source changed while exporting; no output committed: " + item.Name);
             }
             cancellation.ThrowIfCancellationRequested();
+            VerifyReusedImages();
             // 3. 新目录整体发布；已有目录先复查各目标，再逐个备份和发布。
             if (folder && !Directory.Exists(plan.Destination))
             {
@@ -450,13 +517,13 @@ public static class ChartExport
             }
             else
             {
-                if (folder && !plan.Overwrite) throw new IOException("Chart Folder destination already exists.");
-                string root = folder ? plan.Destination : parent;
+                if (folder && !plan.Overwrite && !plan.MergeImageFolder)
+                    throw new IOException("Chart Folder destination already exists.");
                 foreach (var item in plan.Files)
                 {
                     string target = Path.Combine(root, item.Name);
                     NoLinks(target);
-                    ExportFiles.Validate(target, plan.Overwrite);
+                    ExportFiles.Validate(target, plan.Overwrite && !item.Image);
                 }
                 // 已有目录按文件合并，不删除未包含在本次计划中的文件。
                 foreach (var item in plan.Files)
@@ -465,7 +532,8 @@ public static class ChartExport
                     cancellation.ThrowIfCancellationRequested();
                     string target = Path.Combine(root, item.Name);
                     NoLinks(target);
-                    ExportFiles.Validate(target, plan.Overwrite);
+                    bool replace = plan.Overwrite && !item.Image;
+                    ExportFiles.Validate(target, replace);
                     var missing = new Stack<string>();
                     for (string? dir = Path.GetDirectoryName(target); dir != null && !Directory.Exists(dir); dir = Path.GetDirectoryName(dir))
                         missing.Push(dir);
@@ -474,7 +542,14 @@ public static class ChartExport
                         Directory.CreateDirectory(dir);
                         createdDirectories.Add(dir);
                     }
-                    if (plan.Overwrite && File.Exists(target))
+                    if (source != null && target == source.Source)
+                    {
+                        // 原文件直接移到同目录的持久备份；若审阅后发生变化，回滚恢复最新字节。
+                        File.Move(target, source.Backup, false);
+                        backups.Add(target, source.Backup);
+                        Verify(source.Backup, source.Sha256);
+                    }
+                    else if (replace && File.Exists(target))
                     {
                         Directory.CreateDirectory(backupRoot);
                         string backup = Path.Combine(backupRoot, backups.Count.ToString());
@@ -485,6 +560,7 @@ public static class ChartExport
                     File.Move(Path.Combine(stage, item.Name), target, false);
                     committed.Add((target, item));
                 }
+                VerifyReusedImages();
             }
             succeeded = true;
         }

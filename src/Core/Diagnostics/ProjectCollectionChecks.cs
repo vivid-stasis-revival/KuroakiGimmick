@@ -9,6 +9,14 @@ namespace KuroakiGimmick.Core;
 /// <summary>用磁盘歌曲和真实编辑器装载路径验证 SGV 收集范围、难度回退及包内资源边界。</summary>
 internal static class ProjectCollectionChecks
 {
+    // --sgv-test 也在不带游戏素材的发布包中执行，所有图像均由测试生成。
+    internal static void WritePng(string path, int width)
+    {
+        using var stream = File.Create(path);
+        new ImageWriter().WritePng(Enumerable.Repeat((byte)255, width * 4).ToArray(), width, 1,
+            ColorComponents.RedGreenBlueAlpha, stream);
+    }
+
     static void CheckDifficultyBadge()
     {
         Check(GameUiRenderer.DifficultyNumberFrame("17+") == 27 && GameUiRenderer.DifficultyNumberFrame("18") == 18
@@ -62,12 +70,7 @@ internal static class ProjectCollectionChecks
             string original = Directory.CreateDirectory(Path.Combine(root, "original")).FullName;
             string FileIn(string path) => Path.Combine(original, path);
             void Put(string name, string value) => File.WriteAllText(FileIn(name), value);
-            void Png(string name, int width)
-            {
-                using var stream = File.Create(FileIn(name));
-                new ImageWriter().WritePng(Enumerable.Repeat((byte)255, width * 4).ToArray(), width, 1,
-                    ColorComponents.RedGreenBlueAlpha, stream);
-            }
+            void Png(string name, int width) => WritePng(FileIn(name), width);
             Put("ENCORE.vsc", "0,3,0,b:120\n1200,0,2\n");
             Put("SHATTER.vsc", "0,3,0,b:150\n1750,0,1\n");
             Put("ENCORE.vsm", "!obj:obj_custom_gimmick\r!story:../outside.json\r");

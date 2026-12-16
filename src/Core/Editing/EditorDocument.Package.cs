@@ -29,7 +29,8 @@ public sealed partial class EditorDocument
 
     /// <summary>在调用方的保存工作线程冻结工程，验证独立副本后原子发布。仅成功提交才切换文档的工作目录和干净基线。</summary>
     public Session SavePackage(string path, bool extreme = false, Action<string, double>? progress = null,
-        CancellationToken token = default, bool resolveImageNameConflicts = false, ViewerProject? settings = null)
+        CancellationToken token = default, bool resolveImageNameConflicts = false, ViewerProject? settings = null,
+        bool lightweight = false)
     {
         path = Path.GetFullPath(path);
         if (!path.EndsWith(".sgv", StringComparison.OrdinalIgnoreCase)) path += ".sgv";
@@ -55,7 +56,7 @@ public sealed partial class EditorDocument
         string temporary = Path.Combine(Path.GetDirectoryName(path)!, "." + Guid.NewGuid().ToString("N") + ".tmp");
         try
         {
-            var p = snapshot.Write(work, token);
+            var p = snapshot.Write(work, token, lightweight ? path : null);
             progress?.Invoke("Collect", 1);
 
             p.PackageDirectory = work;
@@ -84,7 +85,7 @@ public sealed partial class EditorDocument
             var nextMarkers = markers.ToArray();
             var nextOrder = p.EditorTrackOrder.ToArray();
             string nextWindows = committedWindows.Serialize(), nextTexts = TextSnapshot();
-            ProjectPackageArchive.Write(work, temporary, extreme, progress, token);
+            ProjectPackageArchive.Write(work, temporary, extreme, progress, token, lightweight);
             string digest = Hash(temporary, token);
             CheckDestination();
             progress?.Invoke("Commit", 0);

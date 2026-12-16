@@ -6,7 +6,7 @@ namespace KuroakiGimmick.Core;
 public static class FunTips
 {
     /// <summary>单条提示允许的最大字符数。</summary>
-    public const int MaxLength = 512;
+    public const int MaxLength = 1024;
     /// <summary>加载提示资源，无法取得资源时返回空列表。</summary>
     /// <param name="path">可选的本地提示文件路径。</param>
     /// <returns>可展示的提示数组，缺少可用来源时为空。</returns>

@@ -7,16 +7,26 @@ public static class ProjectPackageArchive
 {
     private sealed record Parameters(int DictionaryMiB, int Nice, int Depth);
 
+    // 完整包为 XZ，轻量包直接使用 TAR。探测后恢复位置，文件指纹仍覆盖全部字节。
+    internal static bool IsCompressed(Stream source)
+    {
+        long position = source.Position;
+        Span<byte> signature = stackalloc byte[6];
+        source.ReadExactly(signature);
+        source.Position = position;
+        return signature.SequenceEqual(new byte[] { 0xfd, 0x37, 0x7a, 0x58, 0x5a, 0 });
+    }
+
     /// <summary>写入、读回并校验候选包，最终在目标目录内原子替换。调用者应在后台线程执行。</summary>
     public static void Write(string snapshotDirectory, string destination, bool extreme = false,
-        Action<string, double>? progress = null, CancellationToken token = default)
+        Action<string, double>? progress = null, CancellationToken token = default, bool lightweight = false)
     {
         token.ThrowIfCancellationRequested();
         var files = ProjectPackageTar.Inventory(Path.GetFullPath(snapshotDirectory), token);
         long bytes = files.Sum(f => f.Length);
         destination = Path.GetFullPath(destination);
         string? best = null;
-        var candidates = Candidates(bytes, extreme);
+        var candidates = Candidates(bytes, extreme && !lightweight);
         try
         {
             for (int index = 0; index < candidates.Count; index++)
@@ -32,21 +42,21 @@ public static class ProjectPackageArchive
                     byte[] expectedHash;
                     Report("Compress", 0);
                     using (var output = new FileStream(candidate, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                    using (var xz = new ProjectXzStream(output, true, parameters.DictionaryMiB, parameters.Nice, parameters.Depth, token))
+                    using (var xz = lightweight ? null : new ProjectXzStream(output, true, parameters.DictionaryMiB, parameters.Nice, parameters.Depth, token))
                     using (var hash = SHA256.Create())
                     {
-                        using var measured = new CryptoStream(xz, hash, CryptoStreamMode.Write, leaveOpen: true);
+                        using var measured = new CryptoStream((Stream?)xz ?? output, hash, CryptoStreamMode.Write, leaveOpen: true);
                         ProjectPackageTar.Write(measured, files, done => Report("Compress", .75 * Fraction(done, bytes)), token);
                         measured.FlushFinalBlock();
                         expectedHash = hash.Hash!;
-                        xz.Finish();
+                        xz?.Finish();
                         output.Flush(true);
                     }
                     Report("Verify", .75);
                     using (var input = File.OpenRead(candidate))
-                    using (var xz = new ProjectXzStream(input, false, token: token))
+                    using (var xz = lightweight ? null : new ProjectXzStream(input, false, token: token))
                     using (var hash = SHA256.Create())
-                    using (var measured = new CryptoStream(xz, hash, CryptoStreamMode.Read))
+                    using (var measured = new CryptoStream((Stream?)xz ?? input, hash, CryptoStreamMode.Read))
                     {
                         ProjectPackageTar.Read(measured, null, token, done => Report("Verify", .75 + .25 * Fraction(done, bytes)));
                         if (!expectedHash.AsSpan().SequenceEqual(hash.Hash))
@@ -94,11 +104,11 @@ public static class ProjectPackageArchive
     public static void Extract(string packagePath, string emptyDirectory, CancellationToken token = default)
     {
         using var source = File.OpenRead(packagePath);
-        Extract(source, emptyDirectory, token);
+        Extract(source, emptyDirectory, token, IsCompressed(source));
     }
 
     /// <summary>从调用方已经固定身份的包流解包。流从当前位置开始，所有权保留在调用方。</summary>
-    internal static void Extract(Stream package, string emptyDirectory, CancellationToken token = default)
+    internal static void Extract(Stream package, string emptyDirectory, CancellationToken token = default, bool compressed = true)
     {
         token.ThrowIfCancellationRequested();
         string root = Path.GetFullPath(emptyDirectory);
@@ -108,8 +118,8 @@ public static class ProjectPackageArchive
             throw new IOException("SGV extraction requires an empty private directory.");
         try
         {
-            using var xz = new ProjectXzStream(package, false, token: token);
-            ProjectPackageTar.Read(xz, root, token);
+            using var xz = compressed ? new ProjectXzStream(package, false, token: token) : null;
+            ProjectPackageTar.Read(xz ?? package, root, token);
         }
         catch
         {

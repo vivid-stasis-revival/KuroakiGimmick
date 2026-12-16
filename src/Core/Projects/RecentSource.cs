@@ -82,10 +82,10 @@ public static class RecentSource
     static string ArchiveTitle(string path, string fallback, CancellationToken token)
     {
         using var file = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
-        using var tar = new ProjectXzStream(file, false, token: token);
+        using var xz = ProjectPackageArchive.IsCompressed(file) ? new ProjectXzStream(file, false, token: token) : null;
         ViewerProject? project = null;
         JsonElement? main = null, alternative = null, side = null;
-        ProjectPackageTar.ReadMetadata(tar, token,
+        ProjectPackageTar.ReadMetadata((Stream?)xz ?? file, token,
             (name, size) => name == ProjectSnapshot.ManifestName ||
                 (size <= 4L << 20 && name.StartsWith("song/", StringComparison.Ordinal) &&
                  !name.AsSpan(5).Contains('/') && SongInfo.IsInfoFile(name)),

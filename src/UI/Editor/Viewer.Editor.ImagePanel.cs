@@ -35,7 +35,7 @@ public sealed partial class Viewer
         var ids = Current.Images.Items.Select(item => item.Id).Where(declaredImageIds.Contains)
             .Concat(declaredImageIds.Where(id => !resources.ContainsKey(id))).ToArray();
         Text(ids.Length + L.Get(" IMAGE OBJECTS"), r.X + 5, r.Y + 40, 12, muted);
-        float listY = r.Y + 64, bottom = r.Y + r.H - 42;
+        float listY = r.Y + 64, bottom = r.Y + r.H - 78;
         int visible = Math.Max(1, (int)((bottom - listY) / 61));
         imageListScroll = Math.Clamp(imageListScroll, 0, Math.Max(0, ids.Length - visible));
         Canvas.Clip(new(r.X, listY, r.W, Math.Max(1, bottom - listY)));
@@ -75,8 +75,22 @@ public sealed partial class Viewer
         }
         Canvas.Clip(null);
         if (ids.Length == 0) Text(L.Get("Drop an image to begin."), r.X + 5, listY + 20, 12, muted, max: r.W - 10);
-        if (EButton(L.Get("DELETE IMAGE"), new(r.X, bottom + 6, r.W, 30), enabled: selectedImageId != null && !Busy && !ImageGestureActive))
+        if (EButton(L.Get("REUSE IMAGE"), new(r.X, bottom + 6, r.W, 30),
+            enabled: ActiveImageItem != null && !Busy && !ImageGestureActive, key: "image-reuse"))
+            ImageAction(ReuseSelectedImage);
+        if (EButton(L.Get("DELETE IMAGE"), new(r.X, bottom + 42, r.W, 30), enabled: selectedImageId != null && !Busy && !ImageGestureActive))
             ImageAction(DeleteSelectedImage);
+    }
+
+    void ReuseSelectedImage()
+    {
+        if (editor == null || ActiveImageItem is not { } item || Busy || ImageGestureActive) return;
+        double beat = InsertionBeat;
+        string id = editor.ReuseImage(item, beat, Current.Timeline.Bpm);
+        layoutRevision = -1;
+        SelectImageObject(id);
+        FocusImageTrack(id, beat);
+        message = L.Get("Reused image: ") + item.Id + " → " + id;
     }
     /// <summary>
     /// image 检视面板。显示值做过换算：scale 与 alpha 以百分比显示（存的是倍率 / 0~1），X/Y 与旋转是逻辑单位和度。
@@ -240,13 +254,12 @@ public sealed partial class Viewer
     {
         if (editor == null || selectedImageId is not { } id) return;
         editor.DeleteImage(id);
+        EnsureImageModel();
         hiddenImageItems.Remove(id);
         lockedImageItems.Remove(id);
         expandedImageTracks.Remove(id);
-        selectedImageId = null;
-        selectedImageGroup = selectedClip = null;
+        selectedClip = null;
         imagePoseTarget = ImagePoseTarget.Initial;
-        imageInspector = false;
         layoutRevision = -1;
         inspectorScroll = 0;
         message = L.Get("Deleted image: ") + id;

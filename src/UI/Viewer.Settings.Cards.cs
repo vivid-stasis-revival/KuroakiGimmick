@@ -303,13 +303,17 @@ public sealed partial class Viewer
         }
         if (r.H >= 180)
         {
-            Text(L.Get("Use Legacy Project"), sx, y + 100, 12, white, max: toggleX - sx - 8);
-            if (Button(L.Get(preferences.UseLegacyProject ? "ON" : "OFF"), new(toggleX, y + 95, 70, 28),
+            float formatWidth = Math.Min(148, r.W * .48f);
+            float formatX = r.X + r.W - 16 - formatWidth;
+            Text(L.Get("Default save format"), sx, y + 100, 12, white, max: formatX - sx - 8);
+            if (Button(L.Get(preferences.UseLegacyProject ? "Legacy .sgv.json" : "Lightweight SGV"), new(formatX, y + 95, formatWidth, 28),
                 active: preferences.UseLegacyProject, key: "settings-legacy-project"))
             {
                 preferences.UseLegacyProject = !preferences.UseLegacyProject;
                 SaveSettings();
             }
+            if (r.H >= 200)
+                Text(L.Get("For a standalone project, use Export → SGV Pack."), sx, y + 135, 11, muted, max: r.W - 32);
         }
 #if !KG_MOBILE && !KG_SWITCH
         if (r.H >= 250)

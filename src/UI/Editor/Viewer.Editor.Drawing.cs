@@ -131,6 +131,7 @@ public sealed partial class Viewer
     /// <summary>在指定的停靠面板区域绘制共用的场景、图片或文本预览。</summary>
     void DrawEditorPreview(Rect dockPreview, int w, int h, int pw, int ph, double time)
     {
+        EnsureImageModel();
         float previewX = dockPreview.X + PreviewHorizontalPadding, previewW = Math.Max(1, dockPreview.W - 2 * PreviewHorizontalPadding),
             previewH = Math.Max(1, dockPreview.H - 66), previewTop = dockPreview.Y;
         // 停靠面板裁剪到内容区域，整个工具栏都需放在边界内。
@@ -138,7 +139,9 @@ public sealed partial class Viewer
         float titleWidth = Math.Max(0, toolbarX - previewX - 12);
         if (titleWidth > 0)
             Text(textCanvas ? L.Get("TEXT CANVAS / LOCAL") : imageCanvas ? L.Get("IMAGE CANVAS / LOCAL COORDINATES") : L.Get("PREVIEW / SAME RENDERER"), previewX, previewTop + 8, 11, muted, true, titleWidth);
-        if (EButton(L.Get("IMAGE CANVAS"), new(toolbarX, previewTop + 2, 130 * toolbarScale, 25), active: imageCanvas, enabled: Current.Images.Items.Count > 0))
+        // 只限制进入，不限制退出。预览未更新时，已删除的图片也不能重新打开画布。
+        if (EButton(L.Get("IMAGE CANVAS"), new(toolbarX, previewTop + 2, 130 * toolbarScale, 25), active: imageCanvas,
+            enabled: imageCanvas || Current.Images.Items.Exists(item => declaredImageIds.Contains(item.Id))))
         {
             imageCanvas = !imageCanvas;
             textCanvas = false;

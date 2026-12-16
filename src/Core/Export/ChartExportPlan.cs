@@ -9,7 +9,18 @@ public sealed class ChartExportPlan
     /// <param name="Data">可选的内存文件内容。</param>
     /// <param name="Length">预期字节数。</param>
     /// <param name="Sha256">预期 SHA-256 摘要。</param>
-    public sealed record Item(string Name, string? Source, byte[]? Data, long Length, string Sha256);
+    public sealed record Item(string Name, string? Source, byte[]? Data, long Length, string Sha256)
+    {
+        // 图片只允许新建或按摘要复用，绝不受通用覆盖开关影响。
+        internal bool Image { get; init; }
+        internal bool Reuse { get; init; }
+    }
+    public sealed record VsmReplacement(string Source, string Sha256, string Backup);
+    public VsmReplacement? SourceVsm { get; internal init; }
+    public IReadOnlyList<Item> ReusedImages { get; }
+    public int RenamedImages { get; internal init; }
+    // 目标目录已有要复用或避让的图片时，允许合并新文件；不放宽其它文件的覆盖检查。
+    internal bool MergeImageFolder { get; init; }
     /// <summary>本次导出的文件组合形式。</summary>
     public ChartExportKind Kind { get; }
     /// <summary>本计划的目标位置。</summary>
@@ -32,7 +43,9 @@ public sealed class ChartExportPlan
     {
         Kind = kind;
         Destination = destination;
-        Files = files.ToArray();
+        var items = files.ToArray();
+        Files = items.Where(f => !f.Reuse).ToArray();
+        ReusedImages = items.Where(f => f.Reuse).ToArray();
         Warnings = warnings.ToArray();
         Overwrite = overwrite;
     }

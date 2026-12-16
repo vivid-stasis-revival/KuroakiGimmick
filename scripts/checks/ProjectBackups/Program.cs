@@ -44,8 +44,10 @@ try
     ProjectBackups.Create(second);
     string saved = Directory.GetDirectories(ProjectBackups.Folder(first)).Single();
     Check(File.ReadAllText(Path.Combine(saved, Path.GetFileName(first))) == "original project", "Project backup missing");
-    Check(File.ReadAllText(Path.Combine(saved, ".kuroaki", "projects", Path.GetFileName(first), "FINALE.editor.vsm")) == "working VSM", "Working files absent from recovery snapshot");
-    Check(!Directory.Exists(Old(first, "backup")), "New backup appeared inside the song");
+    Check(File.ReadAllText(Path.Combine(saved, "files", "FINALE.editor.vsm")) == "working VSM", "Working files absent from recovery snapshot");
+    Check(ProjectBackups.WorkingFolder(first) != ProjectBackups.WorkingFolder(second) &&
+        ProjectBackups.WorkingFolder(first).StartsWith(Paths.LogDirectory + Path.DirectorySeparatorChar), "Working directory not isolated");
+    Check(!Directory.Exists(Path.Combine(Path.GetDirectoryName(first)!, ".kuroaki")), "Backup polluted the song directory");
     string pending = Path.Combine(Path.GetDirectoryName(first)!, ".kuroaki", "tmp", "pending", "0.old");
     Put(pending, "recover me");
 
@@ -123,8 +125,10 @@ try
     ProjectBackups.Prune(second);
     Check(Directory.GetDirectories(ProjectBackups.Folder(second)).Length == 20, "Retention does not keep 20 external backups");
     Check(Directory.Exists(archive), "Pruning backups deleted legacy archives");
-    Check(!Directory.Exists(Old(second, "backup")) && !Directory.Exists(Old(second, "legacy")), "Saving recreated local history");
-    Console.WriteLine("PASS project history: external storage, path isolation, verified migration/retry/collisions, failure retention, link rejection, portable working/recovery files, legacy archives, save rollback and retention");
+    Check(File.ReadAllText(Path.Combine(ProjectBackups.WorkingFolder(second), "FINALE.editor.vsm")) == "working VSM", "Pruning damaged active data");
+    Check(!Directory.Exists(Path.Combine(Path.GetDirectoryName(second)!, ".kuroaki")), "Saving recreated .kuroaki");
+    Check(!Directory.EnumerateFiles(Path.GetDirectoryName(second)!, ".tmp-*").Any(), "Save left temporary files");
+    Console.WriteLine("PASS project history: external working and transaction storage, path isolation, verified migration/retry/collisions, failure retention, link rejection, legacy archives, save rollback and retention");
 }
 finally
 {

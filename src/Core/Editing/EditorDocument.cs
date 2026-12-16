@@ -319,7 +319,7 @@ public sealed partial class EditorDocument
 
     /// <summary>
     /// 写出工程文件、VSM/cgmk 配置，以及本次编辑产生的 VSP 与图片伴生文件。全部内容先在内存里备齐，再一次性落盘；中途失败按提交的逆序回滚。
-    /// 进程被强杀时恢复数据保留在工程目录的 .kuroaki/tmp 中。这不是跨文件的原子事务，别当成事务来依赖。
+    /// 进程被强杀时恢复数据保留在应用数据目录的 ProjectHistory/&lt;id&gt;/tmp 下，不是跨文件原子事务。
     /// 保存只记录对外部素材的引用与设置，绝不复制或修改歌曲目录里的原始音频、封面与图片。
     /// </summary>
     /// <param name="path">工程副本的目标路径。</param>
@@ -331,7 +331,7 @@ public sealed partial class EditorDocument
     {
         path = Path.GetFullPath(path);
         if (!path.EndsWith(".sgv.json", StringComparison.OrdinalIgnoreCase))
-            return SavePackage(path, resolveImageNameConflicts: resolveImageNameConflicts).ProjectPath!;
+            return SavePackage(path, resolveImageNameConflicts: resolveImageNameConflicts, lightweight: Project.SaveLightweight).ProjectPath!;
         return SaveLegacyCopy(path, resolveImageNameConflicts, Project);
     }
 
@@ -366,6 +366,23 @@ public sealed partial class EditorDocument
                 else File.Copy(from, to);
             }
             if (song != null) CopyTree(song, Path.Combine(persistent, "song"));
+            // 旧版清单的 VSM、VSP、字幕、配置会由 WriteLegacyCopy 重新生成。
+            // 另外迁移导入图片及从 SGV 提取的源目录，原件留给其它清单和未完成的恢复事务。
+            if (SavedProjectPath is { } previous && previous.EndsWith(".sgv.json", StringComparison.OrdinalIgnoreCase))
+            {
+                string old = ProjectBackups.OldWorkingFolder(previous);
+                if (Directory.Exists(old) && (Project.Gimmick != null && ChartExport.Inside(Project.Gimmick, old)
+                    || Project.Images != null && ChartExport.Inside(Project.Images, old)))
+                {
+                    foreach (string folder in Directory.EnumerateDirectories(old))
+                    {
+                        string name = Path.GetFileName(folder);
+                        if (name.EndsWith(".editor-assets", StringComparison.OrdinalIgnoreCase) ||
+                            name.StartsWith("sources-", StringComparison.Ordinal))
+                            CopyTree(folder, Path.Combine(persistent, name));
+                    }
+                }
+            }
             if (privateMpf && mpf != null && !moved.ContainsKey(mpf) &&
                 ChartExport.Inside(mpf, Path.Combine(ProjectBackups.UserDirectory, "ProjectWorkspaces")))
                 CopyTree(mpf, Path.Combine(persistent, "mpf"));
@@ -373,6 +390,10 @@ public sealed partial class EditorDocument
             p.Chart = Durable(p.Chart);
             p.Audio = Durable(p.Audio);
             p.Jacket = Durable(p.Jacket);
+            p.FxProfile = Durable(p.FxProfile);
+            p.GameUi = Durable(p.GameUi);
+            p.GimmickAssets = Durable(p.GimmickAssets);
+            p.GimmickDefinition = Durable(p.GimmickDefinition);
             p.MpfSourceRoot = Durable(mpf);
             p.PackageDirectory = p.PackageHash = null;
             string result = WriteLegacyCopy(path, resolveImageNameConflicts, p, moved);
@@ -443,8 +464,8 @@ public sealed partial class EditorDocument
             files[target] = Encoding.UTF8.GetBytes(pair.Value);
             p.TextFiles.Add(pair.Key, target);
         }
-        // 工程文件里一律存相对于自身目录的路径，整个工程文件夹可以随意搬动；解析基准是工程文件所在目录，不是当前工作目录。
-        string? Rel(string? value) => value == null ? null : Path.GetRelativePath(dir, value);
+        // 歌曲素材相对于清单保存，应用内的持久伴生文件保持绝对路径。
+        string? Rel(string? value) => ProjectBackups.Reference(dir, value);
         var jsonProject = p.Copy();
         jsonProject.Chart = Rel(p.Chart);
         jsonProject.Gimmick = Rel(p.Gimmick);

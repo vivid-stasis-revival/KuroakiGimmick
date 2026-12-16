@@ -61,17 +61,20 @@ public sealed partial class Viewer
     {
         if (editor == null) return;
         if (imageModelOwner == editor && imageModelRevision == editor.Revision && ReferenceEquals(imageModelMap, Current.Timeline.Bpm)) return;
+        bool hadImages = imageModelOwner == editor && declaredImageIds.Count > 0;
         imageModelOwner = editor;
         imageModelRevision = editor.Revision;
         imageModelMap = Current.Timeline.Bpm;
         imageSampler = new(editor.Vsm, Current.Timeline.Bpm);
         declaredImageIds = new(editor.Images.DeclaredIds(), StringComparer.Ordinal);
         imageGroups.Clear();
+        // 删除、撤销导入、源码编辑都可能清空 VSP。预览异步重建，不能等 Current.Images 才退出。
+        if (hadImages && declaredImageIds.Count == 0) imageCanvas = false;
         if (selectedImageId != null && !declaredImageIds.Contains(selectedImageId))
         {
             selectedImageId = null;
             selectedImageGroup = null;
-            imageInspector = false;
+            imageInspector = imageSolo = false;
         }
     }
     /// <summary>取某个 image 的动画分组，按 id 记忆化；缓存由 EnsureImageModel 统一失效，这里不再自行判断。</summary>

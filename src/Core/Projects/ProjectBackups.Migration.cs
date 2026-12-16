@@ -6,7 +6,11 @@ namespace KuroakiGimmick.Core;
 
 internal static partial class ProjectBackups
 {
-    // 仅迁移指定工程的历史，工作文件与待完成的保存事务仍随工程移动。
+    // 仅供兼容性读取；不要删除可能仍被其它清单或恢复事务引用的旧工作目录。
+    internal static string OldWorkingFolder(string path) =>
+        Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!, ".kuroaki", "projects", Path.GetFileName(path));
+
+    // 仅迁移指定工程的历史，不动旧工作文件与中断的事务。
     internal static void MigrateHistory(string path)
     {
         string hidden = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!, ".kuroaki");

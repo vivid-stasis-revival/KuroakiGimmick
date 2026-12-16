@@ -4,6 +4,28 @@ namespace KuroakiGimmick.Graphics;
 
 public sealed partial class Canvas
 {
+    // 覆盖层直接在原目标上以新逻辑尺寸绘制，字体仍按实际像素密度栅格化。
+    internal readonly struct UiScaleScope : IDisposable
+    {
+        readonly Canvas canvas;
+        readonly float width, height;
+
+        internal UiScaleScope(Canvas canvas, float scale)
+        {
+            this.canvas = canvas;
+            (width, height) = (canvas.width, canvas.height);
+            canvas.Flush();
+            canvas.width /= scale;
+            canvas.height /= scale;
+        }
+
+        public void Dispose()
+        {
+            canvas.Flush();
+            (canvas.width, canvas.height) = (width, height);
+        }
+    }
+
     // 顶点 alpha 只在显式的 UI 作用域内被乘一次。Begin 会把它重置为 1；
     // 场景渲染与导出从不进入这种作用域，产出的顶点因此保持不变。
     float presentationOpacity = 1;

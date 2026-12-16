@@ -50,6 +50,21 @@ try
 
     string longFile = new string('曲', 42) + ".txt";
     File.WriteAllText(Path.Combine(song, longFile), "PAX UTF-8");
+    ProjectPackageArchive.Write(workspace, output, extreme: true, lightweight: true);
+    using (var file = File.OpenRead(output))
+    using (var tar = new TarReader(file))
+    {
+        var names = new HashSet<string>();
+        while (tar.GetNextEntry() is { } entry) names.Add(entry.Name);
+        Check(names.Contains("project.sgv.json") && names.Contains("song/" + longFile), "lightweight uncompressed PAX");
+    }
+    ProjectPackageArchive.Extract(output, unpack);
+    foreach (var file in ProjectPackageTar.Inventory(workspace))
+        Check(FileHash(file.File).SequenceEqual(FileHash(Path.Combine(unpack, file.Name))), "lightweight " + file.Name);
+    Directory.Delete(unpack, true);
+    using (var raw = File.OpenWrite(output)) raw.SetLength(raw.Length - 1);
+    Reject(() => ProjectPackageArchive.Extract(output, unpack));
+    Check(!Directory.EnumerateFileSystemEntries(unpack).Any(), "truncated lightweight package left files");
     ProjectPackageArchive.Write(workspace, output);
     // 从文件尾定位索引，只读取固定尺寸的头部与块数字段。
     using (var file = File.OpenRead(output))

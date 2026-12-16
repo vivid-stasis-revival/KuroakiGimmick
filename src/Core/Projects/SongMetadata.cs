@@ -10,6 +10,8 @@ namespace KuroakiGimmick.Core;
 /// <param name="DifficultyFrame">难度标识使用的精灵帧。</param>
 public sealed record SongMetadata(string Name, string Artist, string Difficulty, string Level, int DifficultyFrame)
 {
+    public string? ChartId { get; init; }
+
     /// <summary>
     /// 读取 info.json/song.json 的显示文字；命令行给出的 --song-* 覆盖文件内容。
     /// 元数据缺失或损坏只记诊断、不抛错，HUD 退回谱面标题与 "?" 等级。
@@ -37,6 +39,6 @@ public sealed record SongMetadata(string Name, string Artist, string Difficulty,
         }
         // DifficultyFrame 是 HUD 难度图框的索引：backstage 用第 5 张，已知难度 1..4 映射到 0..3，其余归到 4。
         return new(p.SongName ?? name, p.SongArtist ?? artist, difficulty, p.SongLevel ?? level,
-            backstage ? 5 : slot is >= 1 and <= 4 ? slot - 1 : 4);
+            backstage ? 5 : slot is >= 1 and <= 4 ? slot - 1 : 4) { ChartId = info?.ChartId };
     }
 }
