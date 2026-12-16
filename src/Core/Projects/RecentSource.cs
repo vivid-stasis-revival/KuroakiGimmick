@@ -106,8 +106,12 @@ public static class RecentSource
                         case SongInfo.ShatterFile: side = value; break;
                     }
                 }
-                return project != null && main != null &&
-                    (side != null || SongInfo.Normalize(Difficulty(project) ?? "") != "SHATTER");
+                if (project == null || main == null) return false;
+                if (side != null) return true;
+                // 无普通等级的别名仍需等待 shatterinfo.json，不能在读到 info.json 时提前结束。
+                string difficulty = Difficulty(project) ?? "";
+                return SongInfo.Normalize(difficulty) != "SHATTER" &&
+                    SongInfo.FromMetadata(main, null)?.Effective(difficulty) is { Level: not null } or { Constant: not null };
             });
         return project?.Version == 2 ? ProjectTitle(project, SongInfo.FromMetadata(main ?? alternative, side), fallback) : fallback;
     }

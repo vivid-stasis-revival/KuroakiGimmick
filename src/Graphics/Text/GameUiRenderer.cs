@@ -128,14 +128,15 @@ public sealed partial class GameUiRenderer : IDisposable
     }
 
     /// <summary>居中分支复用 Width，两处的 kerning 规则必须一致；top/bottom 是原版字面的上下渐变色，不是描边。</summary>
-    void Text(string font, string text, float x, float y, Color top, Color bottom, bool center = false, float scale = 1)
+    void Text(string font, string text, float x, float y, Color top, Color bottom, bool center = false, float scale = 1, float maxWidth = float.PositiveInfinity)
     {
         var f = current!.Data!.Fonts[font];
         var texture = Image(f.File);
         int previous = -1;
+        float scaleX = float.IsFinite(maxWidth) ? FitScale(Width(font, text) * scale, scale, maxWidth) : scale;
         if (center)
         {
-            x -= Width(font, text) * scale / 2;
+            x -= Width(font, text) * scaleX / 2;
         }
         foreach (var rune in text.EnumerateRunes())
         {
@@ -144,75 +145,19 @@ public sealed partial class GameUiRenderer : IDisposable
             {
                 continue;
             }
-            x += (g.Kerning.FirstOrDefault(k => k.Character == previous)?.Shift ?? 0) * f.ScaleX * scale;
+            x += (g.Kerning.FirstOrDefault(k => k.Character == previous)?.Shift ?? 0) * f.ScaleX * scaleX;
             // AscenderOffset 属于图集源 V 的行偏移，只能加在 source 上。
             // 之前改成移动目标位置，结果把 Monaco CJK 字形的最后六行裁掉了。
-            canvas.QuadGradient(texture, new(x + g.Offset * f.ScaleX * scale, y, g.W * f.ScaleX * scale, g.H * f.ScaleY * scale), top, bottom,
+            canvas.QuadGradient(texture, new(x + g.Offset * f.ScaleX * scaleX, y, g.W * f.ScaleX * scaleX, g.H * f.ScaleY * scale), top, bottom,
                 new(g.X / (float)texture.Width, (g.Y + f.AscenderOffset) / texture.Height, g.W / (float)texture.Width,
                 g.H / (float)texture.Height));
-            x += g.Advance * f.ScaleX * scale;
+            x += g.Advance * f.ScaleX * scaleX;
             previous = rune.Value;
         }
     }
 
     /// <summary>原版游玩区与底栏的分界。Proxy 只采样上方游玩区；底栏始终固定在屏幕上。</summary>
     const float GameplayFooterY = 165;
-    /// <summary>
-    /// 在任意位置按任意倍率画一枚难度徽章，供信息卡片复用。相对位置与帧序同 HUD：
-    /// 指示框在原点，LEVEL 字样偏移 (3,3)、数字偏移 (26,2)，各自在 +1 像素处先压一层三成黑作为阴影。
-    /// 资源包缺失或等级没有对应帧时返回 false 且一笔不画，由调用方决定退回文字，不去猜一个不存在的帧。
-    /// </summary>
-    /// <param name="session">提供谱面、时间轴及已加载资源的会话。</param>
-    /// <param name="level">等级显示文本。</param>
-    /// <param name="x">逻辑横坐标。</param>
-    /// <param name="y">逻辑纵坐标。</param>
-    /// <param name="scale">绘制尺寸的倍率。</param>
-    /// <returns>成功用游戏素材绘制徽章时为 true。</returns>
-    public bool DrawDifficultyBadge(Session session, string level, float x, float y, float scale)
-    {
-        Use(session.GameUi);
-        if (current?.Data == null || !current.Data.Sprites.ContainsKey("sp_newdifficultyindicator"))
-        {
-            return false;
-        }
-        // 帧号先定下来再落笔。自造等级（有谱包把 SHATTER 的难度写成 17+++）没有对应帧，
-        // 底板已经画下去才发现数字画不出来的话，调用方退回来的文字会压在 LEVEL 字样上糊成一团。
-        int number = DifficultyNumberFrame(level);
-        if (!current.Data.Sprites.TryGetValue("sp_newdifficultynumbers", out var numbers)
-            || number < 0 || number >= numbers.Frames.Count)
-        {
-            return false;
-        }
-        int frame = session.Song.DifficultyFrame;
-        var white = Color.White;
-        var shadow = Color.Hex(0).Alpha(.3);
-        Sprite("sp_newdifficultyindicator", frame, x, y, white, scale);
-        Sprite("sp_newdifficultylevel", frame, x + 4 * scale, y + 4 * scale, shadow, scale);
-        Sprite("sp_newdifficultylevel", frame, x + 3 * scale, y + 3 * scale, white, scale);
-        Sprite("sp_newdifficultynumbers", number, x + 27 * scale, y + 3 * scale, shadow, scale);
-        Sprite("sp_newdifficultynumbers", number, x + 26 * scale, y + 2 * scale, white, scale);
-        return true;
-    }
-
-    /// <summary>
-    /// 等级文字到数字精灵帧号。0-18 是普通等级，"9+" 到 "17+" 接在其后，因此带加号的映射为 plus+10；
-    /// 认不出的写法返回 -1。
-    /// </summary>
-    /// <param name="level">等级文字。</param>
-    /// <returns>对应的原版数字帧，不支持时返回 -1。</returns>
-    public static int DifficultyNumberFrame(string? level)
-    {
-        if (string.IsNullOrEmpty(level))
-        {
-            return -1;
-        }
-        if (level.EndsWith('+') && int.TryParse(level[..^1], out int plus) && plus is >= 9 and <= 17)
-        {
-            return plus + 10;
-        }
-        return int.TryParse(level, out int number) && number is >= 0 and <= 18 ? number : -1;
-    }
-
     /// <summary>
     /// 统计面板的标签精灵。第 0 帧是含 GIMMICK 的六项排布，第 1 帧是五项；
     /// <paramref name="scale"/> 是一个源像素对应的目标像素数。资源缺失时返回 false，由调用方退回文字。
@@ -419,21 +364,7 @@ public sealed partial class GameUiRenderer : IDisposable
             Text(font, "/", 3 + Width(font, info.Name + " "), 168, white, white);
             Text(font, info.Artist, 3 + Width(font, info.Name + " / "), 168, Color.Hex(0xB200FF).Alpha(alpha), Color.Hex(0x1F1FFF).Alpha(alpha));
         }
-        Sprite("sp_newdifficultyindicator", info.DifficultyFrame, 274, 167, white);
-        Sprite("sp_newdifficultylevel", info.DifficultyFrame, 278, 171, Color.Hex(0).Alpha(.3 * alpha));
-        Sprite("sp_newdifficultylevel", info.DifficultyFrame, 277, 170, white);
-        // 原版数字精灵的帧序：0-18 是普通等级，"9+" 到 "17+" 接在后面，映射见 DifficultyNumberFrame。
-        // 超出帧数范围的等级退回用文字画，不去猜一个不存在的帧。
-        int level = DifficultyNumberFrame(info.Level);
-        if (level >= 0 && level < current.Data.Sprites["sp_newdifficultynumbers"].Frames.Count)
-        {
-            Sprite("sp_newdifficultynumbers", level, 301, 170, Color.Hex(0).Alpha(.3 * alpha));
-            Sprite("sp_newdifficultynumbers", level, 300, 169, white);
-        }
-        else
-        {
-            Text(font, info.Level, 300, 168, white, white);
-        }
+        DrawBadge(info.DifficultyFrame, info.Level, 274, 167, 1, alpha, font, time);
     }
 
     /// <summary>

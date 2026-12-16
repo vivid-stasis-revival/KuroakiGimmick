@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json.Nodes;
 using KuroakiGimmick.Core.Editing;
+using KuroakiGimmick.Graphics;
 using StbImageWriteSharp;
 
 namespace KuroakiGimmick.Core;
@@ -8,8 +9,45 @@ namespace KuroakiGimmick.Core;
 /// <summary>用磁盘歌曲和真实编辑器装载路径验证 SGV 收集范围、难度回退及包内资源边界。</summary>
 internal static class ProjectCollectionChecks
 {
+    static void CheckDifficultyBadge()
+    {
+        Check(GameUiRenderer.DifficultyNumberFrame("17+") == 27 && GameUiRenderer.DifficultyNumberFrame("18") == 18
+            && GameUiRenderer.DifficultyNumberFrame("19") == -1, "Original level sprite boundaries");
+        Check(GameUiRenderer.ComposedLevelWidth("18+") == 14 && GameUiRenderer.ComposedLevelWidth("25+") == 15
+            && GameUiRenderer.ComposedLevelWidth("42") == 11 && GameUiRenderer.ComposedLevelWidth("0+") == 9
+            && GameUiRenderer.ComposedLevelWidth("3.98 Star") == 0, "Extended level glyph widths");
+        var frames = Enumerable.Range(0, 120).Select(i => GameUiRenderer.AnimatedDifficultyFrame(i / 60d)).ToArray();
+        Check(frames.All(f => f is >= 0 and <= 25) && frames.Distinct().Count() > 1
+            && frames[60] == GameUiRenderer.AnimatedDifficultyFrame(1), "17+++ range and seek");
+
+        var folder = Directory.CreateTempSubdirectory("kg-badge-");
+        try
+        {
+            string root = folder.FullName, side = Path.Combine(root, SongInfo.ShatterFile);
+            File.WriteAllText(Path.Combine(root, "info.json"), """{"name":"test","difficulty_display_3":"17+"}""");
+            File.WriteAllText(Path.Combine(root, "FINALE.vsc"), "0,0,0\n");
+            File.WriteAllText(Path.Combine(root, "LEGACY.vsc"), "0,0,0\n");
+            File.WriteAllText(side, """{"difficulty_name":"LEGACY","difficulty_number":"25+"}""");
+            var p = SongFiles.Open(side);
+            Check(Path.GetFileName(p.Chart) == "LEGACY.vsc" && SongMetadata.Load(p, new Chart()).Level == "25+",
+                "Open custom sidecar instead of default chart");
+            Check(SongFiles.Difficulties(root, SongInfo.Read(root)) is
+                [{ Name: "FINALE", Level: "17+" }, { Name: "LEGACY", Level: "25+", Chart: not null }],
+                "No duplicate SHATTER placeholder");
+            p.RoomPreset = "none";
+            p.Profile = "core";
+            var saved = ProjectSnapshot.Capture(new EditorDocument(new Session(p))).Write(Path.Combine(root, "snapshot"));
+            Check(SongMetadata.Load(saved, new Chart()).Level == "25+", "Preserve alias sidecar in snapshot");
+            p.SongLevel = "42";
+            Check(SongMetadata.Load(p, new Chart()).Level == "42", "Explicit song level override");
+        }
+        finally { folder.Delete(true); }
+        Console.WriteLine("PASS custom difficulty metadata, snapshot and HUD levels");
+    }
+
     internal static void Run()
     {
+        CheckDifficultyBadge();
         string root = Directory.CreateTempSubdirectory("kg-sgv-collection-").FullName;
         try
         {

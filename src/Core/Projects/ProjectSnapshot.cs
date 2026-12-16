@@ -116,12 +116,13 @@ internal sealed partial class ProjectSnapshot
             foreach (string relative in performanceAudio)
                 files.Copy(Path.Combine(songRoot, relative), relative);
             // 取与游戏相同的 ENCORE / SHATTER 字段覆盖结果，仅收集本难度实际适用的音频、试听与曲绘。
-            var view = SongInfo.Read(songRoot)?.Effective(stem);
+            var songInfo = SongInfo.Read(songRoot);
+            var view = songInfo?.Effective(stem);
             var active = new[] { view?.AudioId, view?.PreviewId, view?.Jacket }.Where(n => !string.IsNullOrWhiteSpace(n))
                 .ToHashSet(StringComparer.Ordinal);
             foreach (string name in new[] { "info.json", "song.json", SongInfo.ShatterFile })
             {
-                if (name == SongInfo.ShatterFile && SongInfo.Normalize(stem) != "SHATTER") continue;
+                if (name == SongInfo.ShatterFile && songInfo?.UsesShatter(stem) != true) continue;
                 if (SongFiles.Existing(songRoot, name) is not { } path) continue;
                 var info = ObjectFile(path, 4);
                 foreach (var item in MetaReferences(info))

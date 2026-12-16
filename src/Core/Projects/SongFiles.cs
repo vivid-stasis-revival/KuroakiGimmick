@@ -37,7 +37,7 @@ public static class SongFiles
 
     /// <summary>
     /// 把谱面/VSM/VSP 路径、歌曲信息文件或歌曲目录展开成工程；目录形式按固定难度候选顺序挑选，不依赖文件系统枚举顺序。
-    /// 直接给出 info.json / song.json 等同于打开它所在的歌曲目录；shatterinfo.json 则直接落到 SHATTER 谱面——
+    /// 直接给出 info.json / song.json 等同于打开它所在的歌曲目录；shatterinfo.json 则直接落到 SHATTER 或其别名谱面——
     /// 它只描述这一个难度，按目录优先级打开会落到同目录的常规难度上去。
     /// </summary>
     /// <param name="path">工程、谱面或歌曲目录的路径。</param>
@@ -50,8 +50,9 @@ public static class SongFiles
         if (File.Exists(path) && SongInfo.IsInfoFile(path))
         {
             string folder = Path.GetDirectoryName(path)!;
-            path = (Path.GetFileName(path).Equals(SongInfo.ShatterFile, StringComparison.OrdinalIgnoreCase)
-                ? Existing(folder, "SHATTER.vsb", "SHATTER.vsc", "SHATTER.vsm") : null) ?? folder;
+            bool side = Path.GetFileName(path).Equals(SongInfo.ShatterFile, StringComparison.OrdinalIgnoreCase);
+            path = side ? Existing(folder, "SHATTER.vsb", "SHATTER.vsc", "SHATTER.vsm")
+                ?? ShatterAliasChart(folder, SongInfo.Read(folder), includeGimmick: true) ?? folder : folder;
         }
         if (Directory.Exists(path))
         {
@@ -142,6 +143,15 @@ public static class SongFiles
     /// <param name="Backstage">是否为 BACKSTAGE 难度。</param>
     public sealed record SongDifficulty(string Name, string Display, string? Level, string? Designer, string? Chart, bool Backstage);
 
+    // difficulty_name 来自谱包，只允许匹配本目录内的文件名，不能把它作为路径打开。
+    static string? ShatterAliasChart(string directory, SongInfo? info, bool includeGimmick = false)
+    {
+        if (info?.Shatter?.DifficultyName?.Trim() is not { Length: > 0 } alias
+            || alias.IndexOfAny(['/', '\\', ':', '\0']) >= 0 || !info.UsesShatter(alias)) return null;
+        return Existing(directory, alias + ".vsb", alias + ".vsc")
+            ?? (includeGimmick ? Existing(directory, alias + ".vsm") : null);
+    }
+
     /// <summary>
     /// 枚举目录下的难度，顺序固定为 OPENING→SHATTER，不依赖文件系统枚举顺序。
     /// info.json 缺失时仍按文件名列出，只是没有等级与谱师文字。
@@ -152,9 +162,16 @@ public static class SongFiles
     public static SongDifficulty[] Difficulties(string directory, SongInfo? info)
     {
         var result = new List<SongDifficulty>();
-        foreach (string name in SongInfo.Order)
+        foreach (string key in SongInfo.Order)
         {
+            string name = key;
             string? chart = Existing(directory, name + ".vsb", name + ".vsc");
+            if (key == "SHATTER" && chart == null && ShatterAliasChart(directory, info) is { } alias)
+            {
+                name = SongInfo.Normalize(Difficulty(alias));
+                if (result.Any(d => d.Name == name)) continue;
+                chart = alias;
+            }
             var view = info?.Effective(name);
             // 没有谱面又没有信息槽的难度完全不存在，不作为占位显示。
             if (chart == null && (view == null || (view.Level == null && view.Constant == null)))
