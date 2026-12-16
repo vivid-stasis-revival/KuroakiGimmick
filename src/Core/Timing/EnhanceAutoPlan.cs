@@ -14,7 +14,8 @@ internal sealed partial class EnhanceAutoPlan
     // 22ms 是光柱的常规点按时长，不是连打限制。必要时缩短，只保留按下、松开各 1ms。
     const double Tap = .022, Step = .001, MineWindow = .035, TailGrace = .150, Epsilon = 1e-9;
     readonly List<Press>[] keys = [[], [], [], []];
-    readonly Dictionary<int, (double Start, double End)> shifted = [];
+    internal readonly record struct NoteWindow(double Start, double End, double DimAt = double.PositiveInfinity);
+    readonly Dictionary<int, NoteWindow> shifted = [];
     internal int PressCount => keys.Sum(k => k.Count);
 
     internal Press Key(int lane, double time)
@@ -31,8 +32,8 @@ internal sealed partial class EnhanceAutoPlan
         return mask;
     }
 
-    internal (double Start, double End) Visibility(int order, Note n) =>
-        shifted.TryGetValue(order, out var p) ? p : (n.Time, n.JudgementEnd);
+    internal NoteWindow Visibility(int order, Note n) =>
+        shifted.TryGetValue(order, out var p) ? p : new(n.Time, n.JudgementEnd);
 
     // cc.timings=[35,70,110,150,200]。Step 先结算超时、再处理按下，所以迟到边界不含 200ms。
     // 普通 Bumper(1) 与 Hold 头(2) 只判命中；Timing Bumper(8) 和 Chip 一样按偏差分档。
@@ -117,7 +118,8 @@ internal sealed partial class EnhanceAutoPlan
 
         var ready = Enumerable.Repeat(double.NegativeInfinity, 7).ToArray();
         var occupied = new Target?[4];
-        var lastTick = new double[4];
+        // occupied 只管尚未给出尾判的 Hold；断掉的 Hold 仍可用同一物理键接后续节拍。
+        var sustainUntil = Enumerable.Repeat(double.NegativeInfinity, 4).ToArray();
         var events = new List<Result>(checked((int)perfect.NoteCount));
         for (int i = 0; i < targets.Length;)
         {
@@ -139,6 +141,8 @@ internal sealed partial class EnhanceAutoPlan
                 double at = Math.Min(contact, n.Time + MineWindow);
                 Add(t, at, double.IsFinite(contact) ? 4 : 0, -1, ScoreState.HitKind.Mine);
                 ready[t.Channel] = Math.Max(ready[t.Channel], at + Step);
+                for (int k = n.Lane; k <= n.Lane + (t.Wide ? 1 : 0); k++)
+                    ResumeAfterMine(k, n.Time);
                 i++;
                 continue;
             }
@@ -162,6 +166,9 @@ internal sealed partial class EnhanceAutoPlan
             i += count;
         }
         for (int k = 0; k < 4; k++) FinishHold(k);
+        // 等所有按键的截断和续按都确定后，再按 obj_pressed_holds.Step 的 pressed 判定 piece。
+        foreach (var target in targets)
+            if (target.Note.Type == 2) AddTicks(target);
         if (events.Count != perfect.NoteCount)
             throw new InvalidDataException("EnhanceAuto judgement count differs from the chart.");
         totals = BuildResults(events);
@@ -184,10 +191,10 @@ internal sealed partial class EnhanceAutoPlan
                 double release = last.Start + Step;
                 if (occupied[k] is { } hold)
                 {
-                    double full = Math.Max(release, hold.Note.End - TailGrace);
-                    // 先用尾判的 150ms 宽限。否则只在最后一个 tick 之后尝试提前松键换 GOOD。
+                    double full = Math.Max(release, Math.Min(last.End, hold.Note.End - TailGrace));
+                    // 能保尾判时先用 150ms 宽限；否则松手给一次 GOOD，重新按下可继续接 tick。
                     dropTail = full + Step > latestAt + Epsilon;
-                    release = dropTail ? Math.Max(release, lastTick[k] + Step) : full;
+                    if (!dropTail) release = full;
                 }
                 earliest = Math.Max(earliest, release + Step);
             }
@@ -216,12 +223,9 @@ internal sealed partial class EnhanceAutoPlan
             // 判定时尾锚已经过去：只需一次按下沿，不倒着占键。
             bool sustain = n.Type == 2 && n.End > at;
             double end = sustain ? n.End : at + Tap;
-            if (m < hazards.Count)
-            {
-                double before = hazards[m] - MineWindow;
-                if (!sustain || before >= n.End - TailGrace - Epsilon || before > Ticks(n).Last + Epsilon)
-                    end = Math.Min(end, before);
-            }
+            // 尾判宽限内没有后续 tick，不额外延长借键的点按。
+            if (at <= sustainUntil[k] - TailGrace + Epsilon) end = Math.Max(end, sustainUntil[k]);
+            if (m < hazards.Count) end = Math.Min(end, hazards[m] - MineWindow);
             int tier = Grade(n.Type, at - n.Time);
             if (tier == 4 || end <= at) return null;
             int next = SortedSearch.LowerBound(upcoming[k], n.Time, static x => x);
@@ -302,7 +306,6 @@ internal sealed partial class EnhanceAutoPlan
                 if (n.Type == 2)
                 {
                     Add(t, t.Expiry, 4, -1, kind, tail: true);
-                    AddTicks(t, -1, t.Expiry);
                 }
                 return;
             }
@@ -324,37 +327,59 @@ internal sealed partial class EnhanceAutoPlan
                     return;
                 }
                 occupied[c.Key] = t;
-                lastTick[c.Key] = AddTicks(t, c.Key, c.At);
+                sustainUntil[c.Key] = Math.Max(sustainUntil[c.Key], n.End);
             }
         }
 
         void FinishHold(int k)
         {
             if (occupied[k] is not { } t) return;
-            var press = keys[k][^1];
-            int tier = press.End < t.Note.End - TailGrace - Epsilon ? 3 : 0;
-            Add(t, press.End, tier, k, ScoreState.HitKind.Note, tail: true);
+            double release = Math.Min(keys[k][^1].End, t.Note.End);
+            int tier = release < t.Note.End - TailGrace - Epsilon ? 3 : 0;
+            Add(t, release, tier, k, ScoreState.HitKind.Note, tail: true);
             occupied[k] = null;
         }
 
-        (int Count, double Period, double Last) Ticks(Note n)
+        void ResumeAfterMine(int k, double mine)
         {
-            double period = 60000 / bpm.BpmAtBeat(bpm.Beat(n.Time));
-            int count = (int)Math.Min(100_000, Math.Floor(Math.Max(0, (n.End - n.Time) * 1000 - 150) / period));
-            return (count, period, n.Time + count * period / 1000);
+            // 雷区结束后再按住；多颗雷重叠时等最后一颗。续按不产生新头判或尾判。
+            double start = mine + MineWindow + Step;
+            if (mine - MineWindow > sustainUntil[k] - TailGrace || sustainUntil[k] <= start || keys[k][^1].Start >= start) return;
+            var hazards = mines[k];
+            int next = SortedSearch.UpperBound(hazards, mine, static x => x);
+            double end = sustainUntil[k];
+            if (next < hazards.Count) end = Math.Min(end, hazards[next] - MineWindow);
+            if (end < start + Step) return;
+            FinishHold(k);
+            keys[k].Add(new(start, end));
         }
 
-        double AddTicks(Target t, int key, double head)
+        void AddTicks(Target t)
         {
             var n = t.Note;
-            var (count, period, last) = Ticks(n);
+            double period = 60000 / bpm.BpmAtBeat(bpm.Beat(n.Time));
+            int count = (int)Math.Min(100_000, Math.Floor(((n.End - n.Time) * 1000 - 150) / period));
+            if (count <= 0) return;
+            var window = Visibility(t.Order, n);
+            var lane = t.ValidLane ? keys[n.Lane] : null;
             for (int part = 1; part <= count; part++)
             {
                 double tick = n.Time + part * period / 1000;
-                double at = key < 0 ? tick + .200 : Math.Max(head, tick);
-                Add(t, at, key < 0 ? 4 : 0, key, ScoreState.HitKind.HoldTick, tickTime: tick);
+                double due = Math.Max(window.Start, tick);
+                // 物理键未按下时，piece 仍等待最多 200ms；超时只漏这一拍。
+                double at = due;
+                if (due >= window.DimAt && lane != null)
+                {
+                    int next = SortedSearch.UpperBound(lane, due, static p => p.Start);
+                    if (next == 0 || !lane[next - 1].Down(due))
+                        at = next < lane.Count ? lane[next].Start : double.PositiveInfinity;
+                }
+                if (lane == null) at = double.PositiveInfinity;
+                bool hit = at <= tick + .200 + Epsilon;
+                if (!hit) at = tick + .200;
+                Add(t, at, hit ? 0 : 4, hit ? n.Lane : -1, ScoreState.HitKind.HoldTick, tickTime: tick);
+                if (at > window.End) shifted[t.Order] = window with { End = at };
             }
-            return Math.Max(head, last);
         }
 
         void Add(Target t, double at, int tier, int key, ScoreState.HitKind kind, bool tail = false, double? tickTime = null)
@@ -365,10 +390,14 @@ internal sealed partial class EnhanceAutoPlan
             if (kind == ScoreState.HitKind.HoldTick) return;
             if (tail)
             {
-                var start = Visibility(t.Order, n).Start;
-                if (at != n.JudgementEnd || start != n.Time) shifted[t.Order] = (start, at);
+                // hold.held 在首次松开后永久为 false；仍绘制到尾锚且不再绘制头帽。
+                var window = Visibility(t.Order, n);
+                if (n.IsReversedHold && at != n.JudgementEnd)
+                    shifted[t.Order] = new(window.Start, at);
+                else if (at != n.JudgementEnd || key < 0)
+                    shifted[t.Order] = window with { End = Math.Max(at, n.JudgementEnd), DimAt = at };
             }
-            else if (at != n.Time) shifted[t.Order] = (at, n.Type == 2 ? n.JudgementEnd : at);
+            else if (at != n.Time) shifted[t.Order] = new(at, n.Type == 2 ? n.JudgementEnd : at);
         }
     }
 }

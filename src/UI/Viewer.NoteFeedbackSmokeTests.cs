@@ -63,6 +63,42 @@ public sealed partial class Viewer
                 }
             }
             Console.WriteLine("PASS GPU reverse hold: enters from the early end, stays until the head, both preview modes");
+            File.WriteAllText(file, "0,3,0,b:120\n500,2,0,3000\n1000,6,0\n");
+            var interrupted = Load(file);
+            interrupted.Project.EnhanceAuto = true;
+            var intact = Load(file);
+            // 在条身上取样，避开雷、尾帽和判定粒子。回拖过断按点时也要恢复原亮度。
+            foreach (double at in new[] { .99, 1.12, .82, 1.12 })
+            {
+                const int blue = (320 * 75 + 126) * 4 + 2;
+                int background = Read(blank, at)[blue];
+                int full = Read(intact, at)[blue] - background;
+                int actual = Read(interrupted, at)[blue] - background;
+                double expected = at < .965 ? full : full * .5;
+                if (full < 50 || Math.Abs(actual - expected) > 3)
+                    throw new Exception($"Released hold at {at}s: expected {expected}, got {actual}, full {full}");
+            }
+            Console.WriteLine("PASS GPU held, released and re-grabbed Hold alpha with reverse seek");
+            // A chip one pixel below a dim tail must stay bright. A VSP layer between
+            // obj_pressed_holds and obj_note_rendering covers only the tail and body.
+            File.WriteAllText(file, "0,3,0,b:120\n500,2,0,2000\n1000,6,0\n1976.667,0,0\n");
+            byte[] TailProbe(int priority)
+            {
+                var probe = new Session(new ViewerProject { Chart = file, RoomPreset = "none", Profile = "core",
+                    GameUiEnabled = false, RenderWidth = 320, ScrollSpeed = 3, EnhanceAuto = true },
+                    editedVsm: "!obj:obj_custom_gimmick\n0,0,linear,0,0,particle_alpha,-1\n" +
+                        "0,0,linear,0,1,imgalp_probe,-1\n0,0,linear,0,160,imgx_probe,-1\n0,0,linear,0,60,imgy_probe,-1\n",
+                    editedVsp: $"#Layer\nprobe,{priority}\n#Image\nprobe:\nstatic,probe,sp_holdnote_overlay.png,0,320,180\n",
+                    imageResourceRoot: Path.Combine(Paths.Assets, "GameCommon"));
+                return Read(probe, 1.893333);
+            }
+            var behind = TailProbe(-175);
+            var between = TailProbe(-125);
+            int Blue(byte[] frame, int row) => frame[(320 * row + 116) * 4 + 2];
+            if (Blue(behind, 118) < 120 || Blue(between, 118) > 60 || Blue(between, 119) < 245 ||
+                Blue(behind, 130) < 120 || Blue(between, 130) > 60)
+                throw new Exception($"Hold / Chip layer order: {Blue(behind, 118)}, {Blue(between, 118)}, {Blue(between, 119)}, {Blue(behind, 130)}, {Blue(between, 130)}");
+            Console.WriteLine("PASS GPU pressed Hold cap and body behind images and incoming chips");
         }
         finally { temp.Delete(true); }
     }

@@ -61,8 +61,18 @@ public sealed partial class SceneRenderer
         canvas.Begin(field, RenderWidth, RenderHeight, 320, 180, new(0, 0, 0, 0));
         double ui = M("bgalph"), noteAlpha = M("notealp");
         double alignment = 3 - 7 * Math.Clamp(session.Project.NoteAlignment, 0, 1);
+        bool motionReady = false;
         PlayfieldLayerBands.Draw(DrawLayer, (low, high) =>
         {
+            // cc.Create: obj_pressed_holds (150) sits behind the hold overlay (0)
+            // and obj_note_rendering (-350), even after release and re-grab.
+            const double pressedPriority = -150;
+            if (drawNotes && low <= pressedPriority && pressedPriority < high)
+            {
+                DrawImages(session, t, low, pressedPriority, field);
+                DrawNoteGeometry(pressedHolds: true);
+                low = pressedPriority;
+            }
             // o_pressindicator (-360) sits between notes (-350) and feedback (-375).
             // Split only this VSP interval; the beam follows the field into proxies and FX.
             const double beamPriority = 360;
@@ -141,7 +151,7 @@ public sealed partial class SceneRenderer
                     checker.Draw(session, t, 2, field, RenderWidth, RenderHeight);
                     break;
                 case PlayfieldLayerBands.Layer.Notes:
-                    if(drawNotes) DrawNoteGeometry();
+                    if (drawNotes) DrawNoteGeometry(pressedHolds: false);
                     break;
                 case PlayfieldLayerBands.Layer.HitFeedback:
                     if (drawNotes)
@@ -158,10 +168,10 @@ public sealed partial class SceneRenderer
             }
         }
 
-        void DrawNoteGeometry()
+        void DrawNoteGeometry(bool pressedHolds)
         {
             canvas.Clip(new(0, 0, 320, TrackBottom));
-            if (M("driven") != 0)
+            if (!pressedHolds && M("driven") != 0)
             {
                 canvas.Fill(new(114, (float)(144 - M("driven") * map.Bpm.BpmAtBeat(beat) / 60 * M("scrollspeed") * M("velocity") * 22), 93, 1),
                     Color.White);
@@ -193,44 +203,45 @@ public sealed partial class SceneRenderer
             var yOffsetByLane = noteYOffsetCache;
             var boostTimeByLane = noteBoostTimeCache;
             var boostDistanceByLane = noteBoostDistanceCache;
-            for (int lane = 0; lane < scrollByLane.Length; lane++)
+            if (!motionReady)
             {
-                scrollByLane[lane] = NoteMovement.ScrollMultiplier(scrollSpeed, M("scrollind" + lane), velocity);
-                // 这些逐轨参数由 base/custom 两个公共 note renderer 都读取。对象类型只决定 boost 的插值语义，
-                // 不能把已经注册在全局时间轴上的 lane mod 再在渲染末端关掉（#32）。
-                alphaByLane[lane] = noteAlpha * M("notealpind" + lane);
-                xOffsetByLane[lane] = xOffset + M("xoffsetind" + lane);
-                yOffsetByLane[lane] = yOffset + M("yoffsetind" + lane);
-                boostTimeByLane[lane] = boostTime + M("boost_timeind" + lane);
-                boostDistanceByLane[lane] = boostDistance == 0 ? 0 : boostDistance + M("boost_distanceind" + lane);
+                for (int lane = 0; lane < scrollByLane.Length; lane++)
+                {
+                    scrollByLane[lane] = NoteMovement.ScrollMultiplier(scrollSpeed, M("scrollind" + lane), velocity);
+                    // 这些逐轨参数由 base/custom 两个公共 note renderer 都读取。对象类型只决定 boost 的插值语义，
+                    // 不能把已经注册在全局时间轴上的 lane mod 再在渲染末端关掉（#32）。
+                    alphaByLane[lane] = noteAlpha * M("notealpind" + lane);
+                    xOffsetByLane[lane] = xOffset + M("xoffsetind" + lane);
+                    yOffsetByLane[lane] = yOffset + M("yoffsetind" + lane);
+                    boostTimeByLane[lane] = boostTime + M("boost_timeind" + lane);
+                    boostDistanceByLane[lane] = boostDistance == 0 ? 0 : boostDistance + M("boost_distanceind" + lane);
+                }
+                motionReady = true;
             }
 
             double futureDistance = double.NegativeInfinity;
-            for (int lane = 0; lane < scrollByLane.Length; lane++)
+            for (int lane = 0; !pressedHolds && lane < scrollByLane.Length; lane++)
             {
                 futureDistance = Math.Max(futureDistance, NoteMovement.FutureDistance(alignment,
                     yOffsetByLane[lane], driven, bpmAtBeat / 60, scrollByLane[lane], wave,
                     boostTimeByLane[lane], boostDistanceByLane[lane], custom));
             }
             double latestStart = Math.Min(Math.BitIncrement(drawUntil / 1000), scrollTime + futureDistance / 1000);
-            // 只裁剪音符，图片与歌词仍可自由覆盖整个场景。
-            // 音符的横向运动不受影响；下边界跟随 field，在被复制/旋转成 proxy 时
-            // 一起变换，而不是裁在屏幕空间上。
-            canvas.Clip(new(0, 0, 320, TrackBottom));
             // 原生批处理只替代音符运动数值计算，绘制顺序、裁剪、混合层和 SDL_GPU 输出仍沿用原路径。
             int visibleCount = 0;
-            void DrawOne(Note n, double y, double endY, double motionX, bool pressed)
+            void DrawOne(Note n, double y, double endY, double motionX, HoldPhase phase)
             {
                 int lane = n.Type is 1 or 7 or 8 ? 4 + n.Lane : n.Lane;
                 double laneAlpha = lane >= 0 && lane < alphaByLane.Length
                     ? alphaByLane[lane]
                     : noteAlpha * M("notealpind" + lane);
-                if (Math.Max(y, endY) < -25 || Math.Min(y, endY) > 205) return;
+                if (Math.Max(y, endY) < -25 || (!pressedHolds && Math.Min(y, endY) > 205)) return;
                 visibleCount++;
                 float x = (float)(NoteSkin.LaneX(n.Type, n.Lane) + motionX);
                 if (n.Type == 2)
                 {
-                    noteSkin.Hold(n.Lane, x, (float)y, (float)endY, laneAlpha, pressed, noteSkinIndex);
+                    if (phase == HoldPhase.Released) laneAlpha *= .5;
+                    noteSkin.Hold(n.Lane, x, (float)y, (float)endY, laneAlpha, phase != HoldPhase.Incoming, noteSkinIndex);
                 }
                 else
                 {
@@ -288,7 +299,7 @@ public sealed partial class SceneRenderer
                 {
                     var n = rustNoteCandidates[i];
                     var o = rustMotionOutputs[i];
-                    DrawOne(n, o.Y, o.EndY, o.XOffset, holdPressed[i]);
+                    DrawOne(n, o.Y, o.EndY, o.XOffset, holdPhases[i]);
                     rustNoteCandidates[i] = null!; // 切换会话时释放对旧会话的引用。
                 }
             }
@@ -297,7 +308,10 @@ public sealed partial class SceneRenderer
             // 位置始终按原始谱面算；提前打掉的音符消失，迟判的保留到实际触发或超时。
             var plan = session.EnhanceAuto;
             double from = plan == null ? visualTime : visualTime - .200;
-            var candidates = session.NoteIndex.PreviewSpans(from, latestStart, previewLayers, interactivePreview).GetEnumerator();
+            // 只查可能已进入按住队列的长条；头最多提前 150 ms。未来音符仍走带反向锚点的完整查询。
+            var candidates = (pressedHolds
+                ? session.NoteIndex.PreviewVisible(from, Math.BitIncrement(visualTime + (plan == null ? 0 : .150)), previewLayers, interactivePreview)
+                : session.NoteIndex.PreviewSpans(from, latestStart, previewLayers, interactivePreview)).GetEnumerator();
             bool available = true;
             while (available)
             {
@@ -307,15 +321,18 @@ public sealed partial class SceneRenderer
                     {
                         var entry = candidates.Current;
                         var n = entry.Value.Note;
+                        if (pressedHolds && n.Type != 2) continue;
                         if (n.Time * 1000 > drawUntil)
                         {
                             available = false;
                             break;
                         }
                         // 负长条的 End 只决定画面上另一端的位置，不能在按键前就把整根剔除。
-                        var (start, end) = plan?.Visibility(entry.Order, n) ?? (n.Time, n.JudgementEnd);
-                        if (end < visualTime || (n.IsReversedHold && end == visualTime)) continue;
-                        holdPressed[chunk] = start <= visualTime;
+                        var window = plan?.Visibility(entry.Order, n) ?? new EnhanceAutoPlan.NoteWindow(n.Time, n.JudgementEnd);
+                        if (window.End < visualTime || (window.End == visualTime && (n.IsReversedHold || plan != null && n.Type == 2))) continue;
+                        if (pressedHolds != (n.Type == 2 && window.Start <= visualTime)) continue;
+                        holdPhases[chunk] = !pressedHolds ? HoldPhase.Incoming :
+                            visualTime >= window.DimAt ? HoldPhase.Released : HoldPhase.Held;
                         rustNoteCandidates[chunk] = n;
                         rustCandidateIndices[chunk] = (uint)candidates.CurrentIndex;
                         int lane = n.Type is 1 or 7 or 8 ? n.Lane + 4 : n.Lane;

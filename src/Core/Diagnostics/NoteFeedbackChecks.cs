@@ -62,7 +62,7 @@ internal static class NoteFeedbackChecks
         At(0, 2, 0, .8); // key 0 held, bumper L must take 1
         At(.1, 1, 0);
         At(.2, 1, 0); At(.2, 1, 1); At(.2, 1, 2);
-        At(.3, 0, 0); // occupied: no second down
+        At(.3, 0, 0); // break hold, hit chip, keep key down for .5 tick
         At(.4, 1, 1); At(.4, 6, 1); // avoid the mine
         At(.6, 1, 2); At(.61, 0, 2); // leave key 2 available
         At(1, 0, 2); At(1, 0, 2); // distinct downs inside the AC window
@@ -71,13 +71,14 @@ internal static class NoteFeedbackChecks
         var planned = new EnhanceAutoPlan(new NoteIndex(conflict.Notes, bpm), bpm, ideal);
         Check(planned.Mask(.101) == 3 && planned.Mask(.201) == 15, "hold and simultaneous bumper assignment");
         Check(planned.Mask(.401) == 5 && planned.Mask(.601) == 9 && planned.Mask(.615) == 13, "avoid mine and look ahead");
-        Check(planned.MissCount == 1 && planned.Final.Count == ideal.NoteCount &&
-            planned.Last(.501)?.Tier == 4 && planned.Combo(.501) == 0 && planned.Combo(1.21) >= 3 && planned.Accuracy(1.21) < 100,
-            "unplayable note is missed and breaks combo without dropping it from the denominator");
+        Check(planned.MissCount == 0 && planned.Final.Count == ideal.NoteCount && planned.Final.Good == 1 &&
+            planned.Last(.2995) is { Tier: 3, Nominal: .8 } && planned.Last(.501) is { Tier: 0, Hit.Kind: ScoreState.HitKind.HoldTick } &&
+            planned.Combo(.501) > 0 && planned.Accuracy(1.21) < 100 && planned.At(.81) == planned.At(.79),
+            "one GOOD on release, chip and recovered tick, no repeated tail at the end");
         Check(planned.Mask(.101) == 3 && planned.Mask(1.005) == 4, "reverse seek and repeated presses");
         Array.Clear(pcm);
         new NoteHitMixer(new(ideal, planned), null, 0, sound).Mix(pcm, 0, 1000, 1);
-        Check(pcm[300] == 0 && pcm[400] == .4f, "miss is silent and next accepted press plays");
+        Check(pcm[299] == .4f && pcm[300] == .4f && pcm[500] == .4f && pcm[800] == 0, "release, re-press and tick sounds without a second tail");
         CheckTimingWindows(bpm, sound);
         var reverse = new Chart();
         reverse.Notes.Add(new(2, 2, 1, .5, Note.EmptyExtra));
@@ -151,28 +152,28 @@ internal static class NoteFeedbackChecks
         Pair(1.5, .930, 1);
         Pair(3, .890, 2);
         Pair(4.5, .820, 3);  // late GOOD beyond 150 ms
-        Pair(6, .300, 0);    // cannot get past the hold's pending ticks
+        Pair(6, .300, 0);    // release and re-press before both pending ticks
         Add(7.5, 0, 3);
         Add(8, 0, 0); Add(8, 6, 0); // must go early, not late
         var perfect = new ScoreState(chart, bpm);
         EnhanceAutoPlan Make() => new(new NoteIndex(chart.Notes, bpm), bpm, perfect);
         var plan = Make();
-        Expect(plan.Final is { ACritical: 22, Critical: 2, Great: 1, Good: 2, Miss: 1 } &&
-            plan.Final.Count == perfect.NoteCount, "all five grades including hold ticks, tails and mine");
+        Expect(plan.Final is { ACritical: 22, Critical: 2, Great: 1, Good: 3, Miss: 0 } &&
+            plan.Final.Count == perfect.NoteCount, "grades including recovered hold ticks, tails and mine");
         Expect(plan.Last(1.015) is { Tier: 1, Key: 0 } && plan.Last(2.515)?.Tier == 2 &&
-            plan.Last(4.015)?.Tier == 3 && plan.Last(5.515)?.Tier == 3 && plan.Last(6.51)?.Tier == 4 &&
+            plan.Last(4.015)?.Tier == 3 && plan.Last(5.515)?.Tier == 3 && plan.Last(6.2995)?.Tier == 3 && plan.Last(6.51)?.Tier == 0 &&
             plan.Last(7.99) is { Tier: 1, Hit.Lead: > 35 }, "late and early timing recovery");
-        Expect(plan.Combo(4.01) == plan.Combo(4.02) && plan.Combo(4.02) > 0 && plan.Combo(6.51) == 0,
-            "GOOD holds combo while FAILED resets it");
-        Expect(plan.Final.Ex == 71 && Math.Abs(plan.Accuracy(9) - 2575d / 28) < 1e-7 &&
-            Math.Abs(plan.CurrentScore(9) - 25.97 * perfect.NoteValue) < .001 &&
+        Expect(plan.Combo(4.01) == plan.Combo(4.02) && plan.Combo(4.02) > 0 && plan.Combo(6.51) == plan.Combo(6.29) + 2,
+            "GOOD holds combo and both chip and recovered tick count");
+        Expect(plan.Final.Ex == 71 && Math.Abs(plan.Accuracy(9) - 2625d / 28) < 1e-7 &&
+            Math.Abs(plan.CurrentScore(9) - 26.47 * perfect.NoteValue) < .001 &&
             Math.Abs(plan.MinusScore(9) - plan.CurrentScore(9)) < .001 &&
             Math.Abs(plan.Rolling(9, false) - plan.CurrentScore(9)) < .001 && plan.Rolling(9, true) == 71,
             "6222 score, EX, minus, accuracy and rolling numbers");
         var samples = new float[8200];
         new NoteHitMixer(new(perfect, plan), null, 0, sound).Mix(samples, 0, 1000, 1);
         Expect(samples[960] == 0 && samples[1011] == .4f && samples[2511] == .4f && samples[4011] == .4f &&
-            samples[5511] == .4f && samples[6300] == 0 && samples[7964] == .4f && samples[8000] == 0,
+            samples[5511] == .4f && samples[6300] == .4f && samples[7964] == .4f && samples[8000] == 0,
             "audio follows actual press, not nominal time");
         Expect(plan.Mask(.96) == 1 && plan.Mask(1.0105) == 0 && plan.Mask(1.012) == 1 &&
             plan.Visibility(1, chart.Notes[1]).End > 1 && plan.Visibility(11, chart.Notes[11]).End < 8,
@@ -185,6 +186,25 @@ internal static class NoteFeedbackChecks
         var chord = new EnhanceAutoPlan(new NoteIndex(chart.Notes, bpm), bpm, new ScoreState(chart, bpm));
         Expect(chord.MissCount == 0 && chord.PressCount == 3 && chord.Mask(.21) == 7,
             "shared physical edge on adjacent bumpers");
+        chart.Notes.Clear();
+        Add(0, 2, 0, 1.8);
+        Add(.5, 6, 0);
+        var interrupted = new EnhanceAutoPlan(new NoteIndex(chart.Notes, bpm), bpm, new ScoreState(chart, bpm));
+        var window = interrupted.Visibility(0, chart.Notes[0]);
+        Expect(Math.Abs(window.DimAt - .465) < 1e-9 && window.End == 1.8 &&
+            interrupted.Mask(.49) == 0 && interrupted.Mask(.54) == 1 &&
+            interrupted.Last(.54) is { Tier: 0, Nominal: .5, Hit.Kind: ScoreState.HitKind.HoldTick } &&
+            interrupted.Last(.54)?.Time > .535 && interrupted.Final is { Good: 1, Miss: 0, Count: 6 },
+            "mine interrupts hold: dim and replay pending tick only on re-press");
+        for (int i = 1; i <= 4; i++) Add(.5 + i * .06, 6, 0);
+        var blocked = new EnhanceAutoPlan(new NoteIndex(chart.Notes, bpm), bpm, new ScoreState(chart, bpm));
+        Expect(blocked.Last(.701) is { Tier: 4, Nominal: .5 } && blocked.Combo(.701) == 0 &&
+            blocked.Last(1.01) is { Tier: 0, Nominal: 1 } && blocked.Final is { Good: 1, Miss: 1 },
+            "200ms timeout loses one piece, later ticks remain playable");
+        Array.Clear(samples);
+        new NoteHitMixer(new(new ScoreState(chart, bpm), blocked), null, 0, sound).Mix(samples, 0, 1000, 1);
+        Expect(samples[500] == 0 && samples[700] == 0 && samples[1000] == .4f, "missed tick stays silent");
+
         // Unraveling Stasis ENCORE: K3 is in tail grace but K4 is free.
         foreach (int type in new[] { 1, 8 })
         {

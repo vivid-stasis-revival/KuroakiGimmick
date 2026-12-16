@@ -87,7 +87,8 @@ public sealed partial class SceneRenderer : IDisposable
     readonly double[] noteBoostTimeCache = new double[8];
     readonly double[] noteBoostDistanceCache = new double[8];
     const int MotionChunkSize = 4096;
-    readonly bool[] holdPressed = new bool[MotionChunkSize];
+    enum HoldPhase : byte { Incoming, Held, Released }
+    readonly HoldPhase[] holdPhases = new HoldPhase[MotionChunkSize];
     readonly Note[] rustNoteCandidates = new Note[MotionChunkSize];
     readonly uint[] rustCandidateIndices = new uint[MotionChunkSize];
     readonly KenomaGMK.Native.MotionInput[] rustLaneInputs = new KenomaGMK.Native.MotionInput[8];
