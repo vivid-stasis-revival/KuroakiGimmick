@@ -66,5 +66,34 @@ public sealed partial class Viewer
         Click(new(BeatX(6), CueY()));
         Check(textAt == 4, "Timeline lost the active content interval when its start was offscreen.");
         Console.WriteLine("PASS #48 UI: inline newlines, pasted content, whitespace, undo/redo, content switches, empty cues and clipped intervals");
+
+        // 已经分离的工程：从一条无主属性的右键菜单修复整组，不能只移动时间轴行。
+        editor.Change("Orphan caption fixture", () =>
+        {
+            editor.Vsm.Add(new(Guid.NewGuid(), 2, 2, "linear", "90", "110", "textY_old_id", -1));
+            editor.Vsm.Add(new(Guid.NewGuid(), 4, 2, "linear", "1", "2", "textscale_old_id", -1));
+            editor.Vsm.Add(new(Guid.NewGuid(), 6, 2, "linear", "1", "0", "textalp_old_id", -1));
+        });
+        string before = editor.Vsm.Text;
+        Frame();
+        menuTrack = editTracks.Single(t => t.Property == "textY_old_id");
+        var bind = BuildClipMenu().Single(item => item.Label == L.Get("BIND TEXT ANIMATIONS…"));
+        CloseClipMenu();
+        bind.Run();
+        Check(modalActive && modalValue == id, "Missing text binding confirmation");
+        AcceptValue();
+        Frame();
+        Check(!modalActive && !editor.Vsm.Text.Contains("_old_id") &&
+            new[] { "textY", "textscale", "textalp" }.All(kind => editTracks.Any(t =>
+                t.Property == kind + "_" + id && TrackRoot(t) == "T:" + id)), "Text animations did not join the target group");
+        Check(textSampler!.Get("textY", id, 3) == 100 && textSampler.Get("textscale", id, 5) == 1.5 &&
+            textSampler.Get("textalp", id, 7) == .5, "Bound animations did not affect the caption");
+        editor.Undo();
+        Check(editor.Vsm.Text == before, "Rebinding was not one undo");
+        editor.Undo();
+        expandedTextTracks.Remove(id);
+        layoutRevision = -1;
+        Frame();
+        Console.WriteLine("PASS text UI: bind orphan animations, grouped tracks, sampling and undo");
     }
 }

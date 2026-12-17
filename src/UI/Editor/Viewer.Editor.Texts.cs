@@ -117,11 +117,35 @@ public sealed partial class Viewer
     {
         if (editor == null) return;
         double beat = InsertionBeat;
-        OpenValue(L.Get("New text (paste multiline text; {n} also starts a new line)"), "Text", value =>
+        var (next, hasMotion) = editor.NextTextId();
+        string title = hasMotion ? L.Format($"New text for existing animation: {next}") :
+            L.Get("New text (paste multiline text; {n} also starts a new line)");
+        OpenValue(title, "Text", value =>
         {
             string id = editor.AddText(value.Replace("{n}", "\n"), beat, true);
             SelectText(id);
         }, preserveWhitespace: true);
+    }
+
+    void BindTextMotion(string source)
+    {
+        if (editor == null || Busy) return;
+        var ids = editor.TextSources.Keys.Where(id => id.Length > 0).ToArray();
+        string suggested = ids.Length == 1 ? ids[0] : ids.Contains(selectedTextId) ? selectedTextId! : "";
+        OpenValue(L.Format($"Bind all {source} animations to text ID: ") + string.Join(", ", ids.Take(5)), suggested, target =>
+        {
+            try
+            {
+                editor.BindTextMotion(source, target);
+            }
+            catch (InvalidOperationException ex)
+            {
+                throw new InvalidOperationException(L.Get(ex.Message), ex);
+            }
+            expandedTextTracks.Add(target);
+            SelectText(target, canvas: false, atBeat: menuBeat);
+            message = L.Get("Text updated / undo available");
+        });
     }
     /// <summary>
     /// 左侧文本源列表。文本功能要求谱面对象是 obj_custom_gimmick 且 ENABLE_TEXT 打开，

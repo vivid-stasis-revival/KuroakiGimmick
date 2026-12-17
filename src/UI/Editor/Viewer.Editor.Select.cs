@@ -417,6 +417,9 @@ public sealed partial class Viewer
         }
         if (menuTrack is { } rowTrack)
         {
+            if (!rowTrack.Window && rowTrack.Target == -1 && editor.TryUnboundText(rowTrack.Property, out var source)
+                && editor.TextSources.Keys.Any(id => id.Length > 0))
+                items.Add((L.Get("BIND TEXT ANIMATIONS…"), !Busy, () => BindTextMotion(source)));
             if (CanDuplicateTimelineRow(rowTrack))
                 items.Add((L.Get("DUPLICATE ROW"), !Busy, () => DuplicateTimelineRow(rowTrack)));
             if (!rowTrack.Window && rowTrack.Target >= 0 && rowTrack.ImageId == null && rowTrack.TextId == null)

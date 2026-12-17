@@ -13,6 +13,7 @@ internal static class ProjectLifecycleChecks
         ProjectBackups.TestStorage.Value = Path.Combine(root, "user");
         try
         {
+            CheckTextTracks(root);
             CheckLightweight(root);
             string song = Directory.CreateDirectory(Path.Combine(root, "song")).FullName;
             string chart = Path.Combine(song, "FINALE.vsc"), vsm = Path.Combine(song, "FINALE.vsm");
@@ -273,6 +274,55 @@ internal static class ProjectLifecycleChecks
     {
         using var stream = File.OpenRead(file);
         return Convert.ToHexString(SHA256.HashData(stream));
+    }
+
+    static void CheckTextTracks(string temp)
+    {
+        string file = Path.Combine(Directory.CreateDirectory(Path.Combine(temp, "text")).FullName, "FINALE.vsm");
+        File.WriteAllText(file, """
+            !obj:obj_custom_gimmick
+            0,4,linear,90,130,textY_text1,-1
+            4,2,linear,1,2,textscale_text1,-1
+            6,2,linear,1,0,textalp_text1,-1
+            """);
+        var project = new ViewerProject { Gimmick = file, Bpm = 60, RoomPreset = "none", GameUiEnabled = false, Profile = "core" };
+        var doc = new EditorDocument(new Session(project));
+        string original = doc.Vsm.Text;
+        string id = doc.AddText("Caption", 0, true);
+        Check(id == "text1", $"Existing text1 channels were left unbound: created {id}");
+        Check(doc.Vsm.Clips.Count(c => c.Name == "textY_text1") == 1, "Initial pose masked an existing animation");
+        doc.Undo();
+        Check(doc.Vsm.Text == original && doc.TextSources.Count == 0, "Caption creation did not undo atomically");
+        doc.Redo();
+        Check(doc.AddText("Another", 0, true) == "text2", "An existing caption was reused");
+        string package = Path.Combine(temp, "captions.sgv");
+        doc.SavePackage(package);
+        Verify(Session.Load(package), id);
+
+        // 旧工程里只有 text2 的字幕文件，但动画仍引用 text1。绑定必须改写 VSM，而非仅移动 UI 行。
+        File.WriteAllText(Path.Combine(temp, "text", "FINALE_text_text2.txt"), "0,Caption\n");
+        var old = new EditorDocument(new Session(project.Copy()));
+        var clips = old.Vsm.Clips.ToArray();
+        old.BindTextMotion("text1", "text2");
+        Check(old.Vsm.Clips.SequenceEqual(clips.Select(c => c with { Name = c.Name.Replace("_text1", "_text2") })),
+            "Rebinding changed clip identity, order or animation values");
+        old.Undo();
+        Check(old.Vsm.Text == original, "Rebinding did not undo all properties at once");
+        old.Redo();
+        string repaired = Path.Combine(temp, "repaired.sgv");
+        old.SavePackage(repaired);
+        Verify(Session.Load(repaired), "text2");
+        Console.WriteLine("PASS caption binding: existing Y/scale/opacity, repair, undo/redo and save/reopen");
+
+        static void Verify(Session session, string id)
+        {
+            var track = session.Texts.Tracks.Single(t => t.Id == id);
+            KenomaGMK.Runtime.Timeline.CustomGimmickEmitter.TextBlock? At(double beat) =>
+                KenomaGMK.Runtime.Timeline.CustomGimmickEmitter.EvaluateText(track.Id, track.At(beat),
+                    name => session.Timeline.Get(name, session.Timeline.Bpm.Time(beat)), 10, null);
+            Check(track.At(2) == "Caption" && At(2)?.Layout.Matrix.M32 == 110 && At(5)?.Layout.Matrix.M11 == 1.5f &&
+                At(7)?.Alpha == .5f && At(8) == null, "Caption transform or visibility lost after save/reopen");
+        }
     }
 
     static void Check(bool ok, string message)

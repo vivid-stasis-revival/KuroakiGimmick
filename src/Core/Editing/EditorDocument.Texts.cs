@@ -27,10 +27,25 @@ public sealed partial class EditorDocument
     {
         if (!double.IsFinite(beat) || Math.Abs(beat) > 1e8) throw new FormatException("Text beat must be finite and within +/-100000000.");
     }
-    /// <summary>
-    /// 新建一个文本对象：分配未被占用的 textN 名字，写入首条 cue 与一整套初始属性，必要时顺带切到 obj_custom_gimmick 并打开 ENABLE_TEXT。
-    /// 判重时连 name + "b" 一并排除，因为带 b 后缀的 ID 在源格式里指向同一对象的第二行。
-    /// </summary>
+    // 字幕源才占用 ID。先写入的全局 textY_text1 等是对 text1 的引用，不应把新字幕挤到 text2。
+    // 保留大小写冲突、proxy 和 X/Y 附加坐标的 b 后缀保护。
+    internal (string Id, bool HasMotion) NextTextId()
+    {
+        var reserved = texts.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var referenced = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var clip in Vsm.Clips)
+        {
+            if (!CustomText.TryMod(clip.Name, out _, out var id)) continue;
+            if (clip.Proxy == -1 && id.StartsWith("text", StringComparison.Ordinal) && int.TryParse(id.AsSpan(4), NumberStyles.None, CultureInfo.InvariantCulture, out _))
+                referenced.Add(id);
+            else reserved.Add(id);
+        }
+        string name = "text1";
+        for (int i = 2; reserved.Contains(name) || reserved.Contains(name + "b"); i++) name = "text" + i;
+        return (name, referenced.Contains(name));
+    }
+
+    /// <summary>新建文本对象：写入首条 cue 和缺少的初始属性，必要时启用 obj_custom_gimmick 和 ENABLE_TEXT。</summary>
     /// <param name="content">首条提示的文本。</param>
     /// <param name="beat">谱面位置，单位为拍。</param>
     /// <param name="enableCustom">是否允许启用自定义对象。</param>
@@ -46,9 +61,10 @@ public sealed partial class EditorDocument
             throw new InvalidOperationException("Confirm Custom object and ENABLE_TEXT before adding text.");
         // 空字符串 ID 代表旧版无名文本。游戏里旧版文件优先级更高，此时新建具名文本只会被它盖掉，所以直接拒绝。
         if (texts.ContainsKey("")) throw new InvalidOperationException("This chart uses legacy text. Edit its existing text object; legacy files take precedence over named text in the game.");
-        var reserved = texts.Keys.Concat(Vsm.Clips.Select(c => CustomText.TryMod(c.Name, out _, out var id) ? id : "")).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        string name = "text1";
-        for (int i = 2; reserved.Contains(name) || reserved.Contains(name + "b"); i++) name = "text" + i;
+        var (name, hasMotion) = NextTextId();
+        // 只补尚未生效的通道。不能在同拍或动画中途追加默认值，否则会截断原有补间。
+        var active = hasMotion ? Vsm.Clips.Where(c => c.Proxy == -1 && c.Beat <= beat + 1e-9)
+            .Select(c => c.Name).ToHashSet(StringComparer.Ordinal) : null;
         Change("Add text " + name, () =>
         {
             if (chart.ObjectName != "obj_custom_gimmick") Vsm.SetHeader("obj", "obj_custom_gimmick");
@@ -66,10 +82,44 @@ public sealed partial class EditorDocument
                 ["textalignv"] = 1,
                 ["textsep"] = -1
             })
-                Vsm.Add(new(Guid.NewGuid(), beat, 0, "linear", VsmDocument.N(pair.Value), VsmDocument.N(pair.Value), TextValueSampler.Name(pair.Key, name), -1));
+            {
+                string channel = TextValueSampler.Name(pair.Key, name);
+                if (active?.Contains(channel) == true) continue;
+                Vsm.Add(new(Guid.NewGuid(), beat, 0, "linear", VsmDocument.N(pair.Value), VsmDocument.N(pair.Value), channel, -1));
+            }
         });
         return name;
     }
+
+    // 只迁移缺少字幕源的具名全局属性。textY_titleb 可能仍是 title 的有效偏移，不能抢走。
+    internal bool TryUnboundText(string name, out string id) =>
+        CustomText.TryMod(name, out var kind, out id) && id.Length > 0 && !texts.ContainsKey(id) &&
+        !(kind is "textX" or "textY" && id.EndsWith('b') && texts.ContainsKey(id[..^1]));
+
+    internal void BindTextMotion(string source, string target)
+    {
+        if (target.Length == 0 || !texts.ContainsKey(target))
+            throw new InvalidOperationException("Choose an existing named text ID.");
+        var moves = new List<VsmDocument.Clip>();
+        var occupied = new HashSet<(string Name, double Beat)>();
+        foreach (var clip in Vsm.Clips)
+        {
+            if (clip.Proxy != -1 || !CustomText.TryMod(clip.Name, out var kind, out var id)) continue;
+            if (id == target) occupied.Add((clip.Name, clip.Beat));
+            if (id != source || !TryUnboundText(clip.Name, out _)) continue;
+            if (kind is "textX" or "textY" && (texts.ContainsKey(target + "b") || target.EndsWith('b') && texts.ContainsKey(target[..^1])))
+                throw new InvalidOperationException("Ambiguous trailing-b text IDs: use the raw event editor.");
+            moves.Add(clip with { Name = TextValueSampler.Name(kind, target) });
+        }
+        if (moves.Count == 0) throw new InvalidOperationException("No unbound text events.");
+        if (moves.Any(c => occupied.Contains((c.Name, c.Beat))))
+            throw new InvalidOperationException("The target already has a key for this property at the same beat.");
+        Change("Bind text motion " + source + " -> " + target, () =>
+        {
+            foreach (var clip in moves) Vsm.Replace(clip);
+        });
+    }
+
     /// <summary>
     /// 在文本源里就地增删改一行 cue：无关行、注释与原有换行符逐字保留，行尾也沿用文件里第一种出现的换行。
     /// 同一拍出现多条 cue 时拒绝处理，不会悄悄合并——那两行各自有意义，该由用户决定留哪条。content 传 null 表示删除该行。
