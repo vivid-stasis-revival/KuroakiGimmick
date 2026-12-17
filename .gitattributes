@@ -1,0 +1,5 @@
+# Archive CRCs and shader cache keys depend on exact source bytes, including CRLF.
+Assets/**/*.frag -text -whitespace
+Assets/**/*.vert -text -whitespace
+scripts/dump-kuroaki-assets.sh text eol=lf
+scripts/kuroaki-assets/* text eol=lf

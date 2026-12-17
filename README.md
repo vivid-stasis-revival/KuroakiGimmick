@@ -158,7 +158,7 @@ Nightly 用于提供最近的功能、兼容性改进和 Bug 修复。
 | Windows | Direct3D 12 / SDL3 GPU |
 | macOS | Metal / SDL3 GPU |
 | Linux | Vulkan / SDL3 GPU |
-| 游戏素材 | 用户自行准备本地 `Assets/`；仓库内 `Assets/App/` 仅包含应用自身资源 |
+| 游戏素材 | 用户自行准备本地 `Assets/`；仓库只提供应用资源、示例打击音和项目适配的 Shader 源码 |
 | 音频 | Symphonia 及兼容的 NVorbis 音频路径 |
 | 视频导出 | 桌面 CI Release 自带 FFmpeg（H.264/AAC）；源码构建可通过 `PATH` 或 `KUROAKI_FFMPEG` 指定 |
 
@@ -182,6 +182,28 @@ NativeAOT 发行包包含可执行程序、SDL3、Shader 相关原生依赖与�
 如果把其中一个可执行文件单独复制出去，然后发现程序启动不了，那不一定是程序决定罢工了。
 
 它可能只是找不到自己的依赖。
+
+### 从本地游戏导出 Shader 和资源包
+
+[`scripts/dump-kuroaki-assets.sh`](scripts/dump-kuroaki-assets.sh) 使用 UndertaleModCli 的只读 CSX 脚本，不写回游戏文件，也不读取旧 ZIP。需要 Bash、Python 3 和 UndertaleModCli（可用 `UTMTCLI` 指定可执行文件）。
+
+```bash
+game="$HOME/Documents/VIVIDSTASIS.app/Contents/Resources/game.ios"
+
+# 新克隆的仓库配合本地游戏即可导出 81 个运行时 Shader
+./scripts/dump-kuroaki-assets.sh --shaders-only "$game" ./dist/shaders
+
+# 以下两种模式还需要本地配套资源、FFmpeg、Pillow 和游戏目录下的 MOVIE/C2B_US_MIDSONG.mp4
+./scripts/dump-kuroaki-assets.sh "$game" ./dist/reference
+./scripts/dump-kuroaki-assets.sh --current "$game" ./dist/current
+```
+
+- `--shaders-only` 将仓库内的 9 个自写或适配文件与游戏中提取的 72 个文件合并到输出目录的 `Assets/` 下，不需要预编译包。
+- 默认模式按 11 月 28 日的文件清单和 CRC 校验生成 `Kuroaki_Assets.zip`（394 项）和 `Kuroaki_Assets_full.zip`（1,696 项）。还原旧版 tips 需要包含 `c72dce0` 的 Git 历史。
+- `--current` 使用当前项目文件，保留相同的路径清单，报告内容差异而不拒绝打包。
+- 完整打包需要 [files.tsv](scripts/kuroaki-assets/files.tsv) 中标为 `project` 的本地文件，包括清单、文档、字体和预编译的 `.ksp`。可用 `KG_PROJECT` 指向含 `Assets/` 的项目根目录。缺少文件时脚本会在加载游戏前列出缺项。
+
+省略输出目录时写入 `dist/kuroaki-assets/`。脚本不覆盖已有 ZIP 或 Shader 输出目录。请勿提交本地导出物。
 
 ### 移动端与 Switch 资源安装
 
@@ -800,6 +822,8 @@ KuroakiGimmick/
 ├── examples/
 │   └── generic-gimmick/       配置驱动对象示例
 ├── Assets/App/                应用自身素材
+├── Assets/Shaders/            项目适配的通用 Shader
+├── Assets/Gimmicks/           部分对象专用 Shader，其余演出资源本地准备
 ├── Resources/Fonts/           UI 字体
 ├── ThirdParty/                第三方声明与相关资源
 ├── docs/                      开发及平台文档

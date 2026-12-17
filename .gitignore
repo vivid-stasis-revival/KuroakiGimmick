@@ -3,6 +3,28 @@
 /Assets/*
 !/Assets/App/
 !/Assets/tips.json
+# Only the editor's adapted shader sources; raw dumps and compiled packs stay local.
+!/Assets/Shaders/
+/Assets/Shaders/*
+!/Assets/Shaders/colour-balance.frag
+!/Assets/Shaders/custom.frag
+!/Assets/Shaders/edge.frag
+!/Assets/Shaders/proxy.frag
+!/Assets/Shaders/water.frag
+!/Assets/Gimmicks/
+/Assets/Gimmicks/**
+!/Assets/Gimmicks/obj_extendnova_gimmick/
+!/Assets/Gimmicks/obj_extendnova_gimmick/shader_supernova_main.frag
+!/Assets/Gimmicks/obj_starcrashers_gimmick/
+!/Assets/Gimmicks/obj_starcrashers_gimmick/shaders/
+!/Assets/Gimmicks/obj_starcrashers_gimmick/shaders/source-copy.frag
+!/Assets/Gimmicks/obj_self_gimmick/
+!/Assets/Gimmicks/obj_self_gimmick/shaders/
+!/Assets/Gimmicks/obj_self_gimmick/shaders/sh_OLDTVFilter_Composite.frag
+!/Assets/Gimmicks/obj_stopmotion_gimmick/
+!/Assets/Gimmicks/obj_stopmotion_gimmick/shaders/
+!/Assets/Gimmicks/obj_stopmotion_gimmick/shaders/sh_OLDTVFilter_Composite.frag
+
 # Only the original synthesized example is public; never stage user sound packs.
 !/Assets/HitSound/
 /Assets/HitSound/*
