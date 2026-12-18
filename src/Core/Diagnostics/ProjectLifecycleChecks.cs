@@ -278,7 +278,10 @@ internal static class ProjectLifecycleChecks
 
     static void CheckTextTracks(string temp)
     {
-        string file = Path.Combine(Directory.CreateDirectory(Path.Combine(temp, "text")).FullName, "FINALE.vsm");
+        string song = Directory.CreateDirectory(Path.Combine(temp, "text")).FullName;
+        string file = Path.Combine(song, "FINALE.vsm");
+        // Custom 默认使用 Plaudite 曲绘，纯字幕测试不能依赖本机的 Assets/Catalog。
+        File.WriteAllText(Path.Combine(song, "FINALE_cgmk_config.json"), """{"JACKET_MANAGE_MODE":"normal"}""");
         File.WriteAllText(file, """
             !obj:obj_custom_gimmick
             0,4,linear,90,130,textY_text1,-1
@@ -300,7 +303,7 @@ internal static class ProjectLifecycleChecks
         Verify(Session.Load(package), id);
 
         // 旧工程里只有 text2 的字幕文件，但动画仍引用 text1。绑定必须改写 VSM，而非仅移动 UI 行。
-        File.WriteAllText(Path.Combine(temp, "text", "FINALE_text_text2.txt"), "0,Caption\n");
+        File.WriteAllText(Path.Combine(song, "FINALE_text_text2.txt"), "0,Caption\n");
         var old = new EditorDocument(new Session(project.Copy()));
         var clips = old.Vsm.Clips.ToArray();
         old.BindTextMotion("text1", "text2");
