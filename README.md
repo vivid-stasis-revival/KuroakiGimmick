@@ -205,6 +205,18 @@ game="$HOME/Documents/VIVIDSTASIS.app/Contents/Resources/game.ios"
 
 省略输出目录时写入 `dist/kuroaki-assets/`。脚本不覆盖已有 ZIP 或 Shader 输出目录。请勿提交本地导出物。
 
+### 从本地游戏生成 KenomaGMK 独立素材包
+
+生成器由 [KenomaGMK 子模块](ThirdParty/KenomaGMK/tools/kenoma-assets/README.md) 维护。初始化子模块后，可在 KG 根目录运行：
+
+```bash
+./scripts/dump-pack-kenoma-assets.sh /path/to/game.ios
+```
+
+默认输出到 KG 的 `dist/kenoma-assets/`，不需要旧 ZIP 或本地私有 `Assets/`。需要 Python 3.9+、Pillow、UndertaleModCli、FFmpeg 及本机游戏目录中的 `MOVIE/C2B_US_MIDSONG.mp4` 和 `Charts/stopmotion/COMMANDS.txt`。若数据文件单独存放，追加 `--resources /path/to/Resources`。
+
+已有完整本地素材、只想打包当前编辑结果时，用 `python3 scripts/pack_kenoma_assets.py --output dist/KenomaGMK-local.zip`。
+
 ### 移动端与 Switch 资源安装
 
 移动端与 Switch 使用独立安装的游戏资源包。

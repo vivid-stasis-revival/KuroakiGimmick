@@ -3,3 +3,4 @@ Assets/**/*.frag -text -whitespace
 Assets/**/*.vert -text -whitespace
 scripts/dump-kuroaki-assets.sh text eol=lf
 scripts/kuroaki-assets/* text eol=lf
+scripts/dump-pack-kenoma-*.sh text eol=lf
