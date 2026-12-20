@@ -93,6 +93,9 @@ public sealed partial class Session
     public Checkerboard Checker { get; }
     /// <summary>当前演出对象的配置与资源。</summary>
     public NativeGimmickProfile NativeGimmick { get; }
+    // Preview values belong to this resolved mode, never to the saved project.
+    internal NativeStoryContext? EffectiveStoryContext => Project.NativeStoryContext ?? NativeGimmick.PreviewStoryContext;
+    public bool CanSwitchPlayMode { get; }
     /// <summary>工程没有谱面、VSM 和图片时视为空会话；Viewer 仍可开，只是没有任何可演出的内容。</summary>
     public bool IsEmpty => Project.Chart == null && Project.Gimmick == null && Project.Images == null;
     /// <summary>启动时或关闭工程后使用的占位会话。它是一个完整可用的 Session，不是 null 占位，渲染与 UI 无需另写分支。</summary>
@@ -152,6 +155,15 @@ public sealed partial class Session
         {
             throw new FileNotFoundException("Chart file is missing.", p.Chart);
         }
+        bool storyEntry = NativePlayMode.IsStoryChart(p.Chart) || p.NativePlauditeTrueEnding ||
+            p.NativeInBetweenspace || p.NativeDisablePause || p.NativeObscureInfo ||
+            p.NativeRoom is { } room && room != "scene_gameplay";
+        p.PlayMode = p.PlayMode != null ? NativePlayMode.Normalize(p.PlayMode)
+            : storyEntry ? NativePlayMode.Story : NativePlayMode.Rhythm;
+        // Only switch embedded chart pairs. Never substitute a different source under an authored VSM.
+        bool hasChartPair = false;
+        if (p.Chart != null && p.Gimmick == null && editedVsm == null)
+            p.Chart = NativePlayMode.ResolveChart(p.Chart, p.PlayMode, out hasChartPair);
         if (!double.IsFinite(p.ScrollSpeed) || p.ScrollSpeed is <= 0 or > 50)
         {
             throw new InvalidDataException("Scroll speed must be 0..50.");
@@ -192,6 +204,21 @@ public sealed partial class Session
         // 编辑器传入的是尚未落盘的 VSM 文本，直接替换 mod 表；两条路径产出同一份 Chart，预览与保存后结果一致。
         if (editedVsm != null)
             HostCharts.ReplaceModsText(Chart, editedVsm, p.Gimmick ?? "editor.vsm");
+        else if (p.Gimmick != null && p.CompanionChart != null && p.CompanionChart == p.Chart &&
+                 (Chart.Mods.Count != 0 || Chart.PerFrame.Count != 0))
+        {
+            // Don't let a partly parsed companion destroy a complete embedded timeline.
+            // Detach it on failure so preview, editor and export read the same source.
+            var candidate = Chart.CopyForSession();
+            HostCharts.ReplaceMods(candidate, p.Gimmick);
+            if (candidate.Diagnostics.Skip(Chart.Diagnostics.Count).FirstOrDefault(d => d.Error) is { } issue)
+            {
+                Chart.Diagnostics.Add(new(p.Gimmick, issue.Line,
+                    $"Using embedded VSB events; automatically discovered VSM is invalid ({issue.Message}). Open the VSM directly to edit it."));
+                p.Gimmick = null;
+            }
+            else Chart = candidate;
+        }
         else if (p.Gimmick != null)
             HostCharts.ReplaceMods(Chart, p.Gimmick);
         Profile("VSC/VSB + VSM parse");
@@ -200,6 +227,7 @@ public sealed partial class Session
         p.CgmkConfigOverride = (System.Text.Json.Nodes.JsonObject)WindowMotion.Root.DeepClone();
         // 只载入资源元数据、图片尺寸和 shader 文本并按组件记录错误，此处不创建任何 GPU 纹理。
         NativeGimmick = HostAssets.LoadNativeGimmick(p, Chart);
+        CanSwitchPlayMode = hasChartPair || NativeGimmick.HasPlayModeVariant;
         Images = CustomImages.Load(p, Chart, editedVsp, imageResourceRoot);
         bool? textEnabled = WindowMotion.Root["ENABLE_TEXT"] is System.Text.Json.Nodes.JsonValue textSwitch && textSwitch.TryGetValue<bool>(out var enabled) ? enabled : null;
         Texts = CustomText.Load(p, Chart, editedTexts, textEnabled);

@@ -99,7 +99,7 @@ public sealed partial class Viewer
             if (activePanel == "sources")
             {
                 viewerSourceScroll = Math.Clamp(viewerSourceScroll - e.WheelY * 36, 0,
-                    Math.Max(0, 700 - activePanelRect.H + (activeWorkspaceWindow.Main ? 0 : 30)));
+                    Math.Max(0, ViewerSourcesHeight - activePanelRect.H + (activeWorkspaceWindow.Main ? 0 : 30)));
                 return;
             }
             // 报告面板上方的滚轮翻页；其余位置每格滚动 seek 0.25 秒。

@@ -64,6 +64,9 @@ public sealed partial class Session
             ["build"] = Paths.BuildRevision,
             ["title"] = Title,
             ["objectName"] = Chart.ObjectName,
+            ["playMode"] = Project.PlayMode,
+            ["canSwitchPlayMode"] = CanSwitchPlayMode,
+            ["chartFile"] = Path.GetFileName(Project.Chart),
             ["assetsRoot"] = Paths.Assets,
             ["proxies"] = Chart.Proxies,
             ["proxyCountDeclared"] = Chart.ProxyCountDeclared,
@@ -141,6 +144,7 @@ public sealed partial class Session
             ["noteSkin"] = NoteSkinProfile.Report(Paths.Assets),
             ["nativeGimmick"] = new JsonObject
             {
+                ["modsSuppressed"] = NativeGimmick.ModsSuppressed,
                 ["manifest"] = NativeGimmick.Manifest,
                 ["definitionSource"] = NativeGimmick.DefinitionSource,
                 ["definitionMigrations"] = AppJson.Node(NativeGimmick.DefinitionMigrations.ToArray()),

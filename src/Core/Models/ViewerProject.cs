@@ -32,8 +32,15 @@ public sealed class ViewerProject
     public List<string> EditorTrackOrder { get; set; } = [];
     /// <summary>当前 VSC 或 VSB 谱面路径。</summary>
     public string? Chart { get; set; }
+    // Only the initial automatic VSB companion is eligible for fallback. Any
+    // explicit attachment (even the same path), project load or edit wins.
+    internal string? CompanionChart { get; set; }
     /// <summary>当前 VSM 演出文件路径。</summary>
-    public string? Gimmick { get; set; }
+    public string? Gimmick
+    {
+        get;
+        set { field = value; CompanionChart = null; }
+    }
     /// <summary>原始 CGMK 歌曲目录，VSM 切换为编辑副本后仍用于定位脚本。</summary>
     public string? MpfSourceRoot { get; set; }
     /// <summary>查找原始 CGMK 脚本时使用的难度键。</summary>
@@ -92,6 +99,8 @@ public sealed class ViewerProject
     public int? NativeSongId { get; set; }
     /// <summary>原版演出预览的房间上下文。</summary>
     public string? NativeRoom { get; set; }
+    /// <summary>KenomaGMK 启动模式：rhythm / story。旧工程和直接打开的谱面在首次装载时确定。</summary>
+    public string? PlayMode { get; set; }
     /// <summary>工程显式提供的曲目信息隐藏标志，预览时无需读取游戏存档。</summary>
     public bool NativeObscureInfo { get; set; }
     /// <summary>提供给原版演出的禁用暂停标志。</summary>

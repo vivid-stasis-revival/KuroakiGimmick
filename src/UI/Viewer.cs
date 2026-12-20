@@ -334,15 +334,16 @@ public sealed partial class Viewer : IDisposable
     }
 
     /// <summary>BPM/房间改变仍需重建会话；即时流速和呈现偏移不走此路径。</summary>
-    void Rebuild(double? bpm = null, double? offset = null, string? room = null)
+    void Rebuild(double? bpm = null, double? offset = null, string? room = null, string? playMode = null)
     {
-        if (GuardUnsaved(() => Rebuild(bpm, offset, room))) return;
+        if (GuardUnsaved(() => Rebuild(bpm, offset, room, playMode))) return;
         if (Busy)
         {
             return;
         }
         resumePosition = transport.Position;
         var p = Current.Project.Copy();
+        if (playMode != null) p.PlayMode = playMode;
         if (bpm.HasValue)
         {
             p.Bpm = bpm.Value;

@@ -71,6 +71,7 @@ public static class SongFiles
         var resources = KenomaGMK.Core.SongResources.FromFile(path);
         p.Chart = resources.Chart;
         p.Gimmick = resources.Gimmick;
+        if (ext == ".vsb" && p.Gimmick != null) p.CompanionChart = p.Chart;
         p.Images = resources.Images;
         p.Notes = true;
         // 即使 VSM 还没有对应的音符，轨道本身也应当可以查看。

@@ -384,6 +384,12 @@ public sealed class CustomEffects : IDisposable
         return input;
     }
 
+    // RenderRoom may leave its result in any of the ping-pong targets. Draw End
+    // must write to that very image without resizing it to the presentation grid.
+    internal Target RoomTarget(Texture image, Target scene) =>
+        image == scene.Texture ? scene : image == fxA.Texture ? fxA : image == fxB.Texture ? fxB :
+        image == distorted.Texture ? distorted : throw new InvalidOperationException("Unknown room output.");
+
     internal Target Intermediate(Texture size)=>attachments.ForPass(Attachment.PreQuantize,new(size.Width,size.Height));
 
     internal void Quantize(Target target,Texture input,Session session,double time,RoomPlan plan)

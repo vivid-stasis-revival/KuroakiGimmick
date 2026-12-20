@@ -185,6 +185,7 @@ internal static class Program
             Set("jacket", v => p.Jacket = Path.GetFullPath(v));
             Set("fx-profile", v => p.FxProfile = Path.GetFullPath(v));
             Set("room", v => p.RoomPreset = GameFxProfile.NormalizePreset(v));
+            Set("play-mode", v => p.PlayMode = NativePlayMode.Normalize(v));
             Set("bpm", v => p.Bpm = double.Parse(v, CultureInfo.InvariantCulture));
             Set("offset", v => p.OffsetMs = double.Parse(v, CultureInfo.InvariantCulture));
             Set("profile", v => p.Profile = v);
@@ -538,6 +539,7 @@ internal static class Program
             "jacket",
             "fx-profile",
             "room",
+            "play-mode",
             "game-ui",
             "ui-font",
             "song-name",
@@ -636,6 +638,7 @@ internal static class Program
                   --note-alignment top|bottom (same option as VS; default top)
                   --render-width 320|640|1280|1920|2560|3840 --visual-delay MS --audio-delay MS
     Optional: --room auto|gameplay|plaudite|angelstar|scarletdeath|extendnova|sekaisen|starcrashers|none
+              --play-mode rhythm|story
               --window-motion ENCORE_cgmk_config.json
               --gimmick-definition gimmick-object.json
               --fx-profile room.fx.json --jacket jacket.jpg --audio song.ogg --bpm 174 --offset 0 --profile auto|core|<manifest-alias>

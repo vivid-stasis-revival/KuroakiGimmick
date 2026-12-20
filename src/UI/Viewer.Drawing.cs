@@ -192,9 +192,11 @@ public sealed partial class Viewer
         FinishUiFrame(w, h, pw, ph);
     }
 
+    float PlayModeRowHeight => Current.CanSwitchPlayMode ? 42 : 0;
+    float ViewerSourcesHeight => 700 + PlayModeRowHeight;
     void DrawViewerSources(Rect area, int h, double time)
     {
-        viewerSourceScroll = Math.Clamp(viewerSourceScroll, 0, Math.Max(0, 700 - area.H));
+        viewerSourceScroll = Math.Clamp(viewerSourceScroll, 0, Math.Max(0, ViewerSourcesHeight - area.H));
         float lx = area.X, lw = area.W, dy = area.Y - 91 - viewerSourceScroll;
         Canvas.Clip(area);
         Label(L.Get("01 / SOURCES"), lx, dy + 102);
@@ -230,13 +232,21 @@ public sealed partial class Viewer
             int at = Array.IndexOf(GameFxProfile.Presets, GameFxProfile.NormalizePreset(Current.Project.RoomPreset));
             Rebuild(room: GameFxProfile.Presets[(at + 1) % GameFxProfile.Presets.Length]);
         }
-        if (Button(L.Get("RELOAD FILES  R"), new(lx, dy + 674, lw, 33), enabled: !Busy && !Current.IsEmpty))
+        if (Current.CanSwitchPlayMode)
+        {
+            bool story = Current.Project.PlayMode == NativePlayMode.Story;
+            if (Button(story ? L.Get("MODE: STORY") : L.Get("MODE: RHYTHM"), new(lx, dy + 668, lw, 32),
+                active: story, enabled: !Busy && packageSave == null, key: "viewer-play-mode"))
+                Rebuild(playMode: story ? NativePlayMode.Rhythm : NativePlayMode.Story);
+        }
+        if (Button(L.Get("RELOAD FILES  R"), new(lx, dy + 674 + PlayModeRowHeight, lw, 33), enabled: !Busy && !Current.IsEmpty))
         {
             Reload();
         }
-        Text(L.Get("WINDOW MOTION"), lx, Math.Max(area.Y + 644, area.Y + area.H - 55) - viewerSourceScroll, 10, soft, true);
-        if (Button(desktopPreview ? L.Get("SCENE") : L.Get("DESKTOP"), new(lx, Math.Max(area.Y + 662, area.Y + area.H - 33) - viewerSourceScroll, 94, 26), key: "viewer-desktop")) desktopPreview = !desktopPreview;
-        if (Button(nativeWindows != null ? L.Get("LIVE: ON") : L.Get("LIVE: OFF"), new(lx + 100, Math.Max(area.Y + 662, area.Y + area.H - 33) - viewerSourceScroll, 92, 26), key: "viewer-live")) ToggleNativeWindows();
+        float bottom = area.Y + Math.Max(ViewerSourcesHeight, area.H) - viewerSourceScroll;
+        Text(L.Get("WINDOW MOTION"), lx, bottom - 55, 10, soft, true);
+        if (Button(desktopPreview ? L.Get("SCENE") : L.Get("DESKTOP"), new(lx, bottom - 33, 94, 26), key: "viewer-desktop")) desktopPreview = !desktopPreview;
+        if (Button(nativeWindows != null ? L.Get("LIVE: ON") : L.Get("LIVE: OFF"), new(lx + 100, bottom - 33, 92, 26), key: "viewer-live")) ToggleNativeWindows();
         Canvas.Clip(null);
     }
 

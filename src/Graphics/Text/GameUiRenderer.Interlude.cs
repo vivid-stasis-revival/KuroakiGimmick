@@ -15,6 +15,6 @@ public sealed partial class GameUiRenderer
         Use(session.GameUi);
         if (current?.Data == null) return;
         string font = Font(session);
-        DrawStoryBox(NativeStoryState.Sample(state.Sequence, state.Age, _ => true, text => Width(font, text), session.Project.NativeStoryContext), font);
+        DrawStoryBox(NativeStoryState.Sample(state.Sequence, state.Age, _ => true, text => Width(font, text), session.EffectiveStoryContext), font);
     }
 }

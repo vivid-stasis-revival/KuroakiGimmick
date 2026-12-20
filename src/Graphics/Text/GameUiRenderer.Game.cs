@@ -97,10 +97,11 @@ public sealed partial class GameUiRenderer
     /// <param name="session">提供谱面、时间轴及已加载资源的会话。</param>
     /// <param name="time">采样时刻，单位为秒。</param>
     /// <returns>按当前 HUD 模式生成的顶部计数文本。</returns>
-    public static string ComboText(Session session, double time)
+    public static string ComboText(Session session, double time) =>
+        NativeHudCounter.At(session.Timeline, time)?.Text ?? StandardComboText(session, time);
+
+    static string StandardComboText(Session session, double time)
     {
-        double countdown = session.Timeline.Get("df_countdown", time);
-        if (countdown > 0) return countdown.ToString("0.00", CultureInfo.InvariantCulture).PadLeft(5);
         var score = session.Score;
         var plan = session.EnhanceAuto;
         return session.Project.GameUiCombo switch
@@ -126,21 +127,21 @@ public sealed partial class GameUiRenderer
     /// 说明这串数字视觉上是落在 160 上的；这里直接按墨迹范围居中到 160，不去复刻 GameMaker 文字引擎的起笔偏移。
     /// y 的补间原版跟的是真实帧时间，这里换成曲目时间，否则拖动时间轴后数字会卡在补间半路。
     /// </summary>
-    void DrawCombo(Session session, double time, string font)
+    void DrawCombo(Session session, double time, string font, NativeHudCounter? counter)
     {
         if (session.Project.GameUiCombo <= 0 || session.Timeline.Get("hide_combo", time) != 0)
         {
             return;
         }
-        string text = ComboText(session, time);
+        string text = counter?.Text ?? StandardComboText(session, time);
         if (text.Length == 0 || Measure(ComboFont, text) is not { } m)
         {
             return;
         }
         double y = ComboY + ComboBounce(session, time);
         SpriteText(ComboFont, text, 160 - (m.Left + m.Right) / 2, (float)y + ComboBaseline, Color.White);
-        if (session.Timeline.Get("df_countdown", time) > 0)
-            Text(font, "COUNTDOWN", 160, (float)y + 19, Color.White, Color.White, true);
+        if (counter is { } active)
+            Text(font, active.Label, 160, (float)y + 19, Color.White, Color.White, true);
     }
 
     /// <summary>
@@ -148,10 +149,10 @@ public sealed partial class GameUiRenderer
     /// 这里合并成一个四档设置，因为预览面板放不下两个独立开关。
     /// 精灵档位在首次判定前是空白帧（image_index = arg0 + 1，第 0 帧是空的），所以没有判定时直接不画。
     /// </summary>
-    void DrawJudgement(Session session, double time, string font)
+    void DrawJudgement(Session session, double time, string font, NativeHudCounter? counter)
     {
         int mode = session.Project.GameUiJudgement;
-        if (mode <= 0 || session.Timeline.Get("hide_combo", time) != 0 || session.LastJudgement(time) == null)
+        if (mode <= 0 || counter?.HideJudgement == true || session.Timeline.Get("hide_combo", time) != 0 || session.LastJudgement(time) == null)
         {
             return;
         }
@@ -159,7 +160,7 @@ public sealed partial class GameUiRenderer
         double age = SinceHit(session, time), ease = Easings.Eval("outQuint", age / JudgementTween);
         var white = Color.White;
         // 标题随数字弹动；判定同步避让，防止命中瞬间标题压到放大的现代判定上。
-        float countdownOffset = session.Timeline.Get("df_countdown", time) > 0 ? 11 + ComboBounce(session, time) : 0;
+        float countdownOffset = counter.HasValue ? 11 + ComboBounce(session, time) : 0;
         switch (mode)
         {
             case 1:

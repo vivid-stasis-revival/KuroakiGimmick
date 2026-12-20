@@ -368,7 +368,7 @@ public sealed partial class GameUiRenderer : IDisposable
     }
 
     /// <summary>
-    /// 真正的 GUI HUD：顶部 combo 与判定显示固定在屏幕上，不进入 proxy，也不受 uialpha 影响。
+    /// 顶部 combo 与判定。由帧计划决定在 Draw End、桌面窗口还是 GUI 阶段绘制。
     /// hide_combo 是谱面侧的整组读数开关，同时隐藏 combo、判定信息及其新生成的 combo 粒子。
     /// </summary>
     /// <param name="session">提供谱面、时间轴及已加载资源的会话。</param>
@@ -382,8 +382,9 @@ public sealed partial class GameUiRenderer : IDisposable
         }
         var p = session.Project;
         string font = current.Data.Fonts.ContainsKey(p.GameUiFont) ? p.GameUiFont : "fnt_monacovs";
-        DrawCombo(session, time, font);
-        DrawJudgement(session, time, font);
+        var counter = NativeHudCounter.At(session.Timeline, time);
+        DrawCombo(session, time, font, counter);
+        DrawJudgement(session, time, font, counter);
     }
 
     /// <summary>兼容旧调用点：按新的三阶段顺序绘制完整 HUD。</summary>
@@ -422,7 +423,8 @@ public sealed partial class GameUiRenderer : IDisposable
         string font = Font(session);
         var state = NativeStoryState.Sample(sequence, time,
             trigger => sequence.AutomaticTriggers.TryGetValue(trigger, out double start) && time >= start
-                || session.Chart.Mods.Any(e => e.Name == trigger && session.Timeline.Bpm.Time(e.Beat) <= time), s => Width(font, s), session.Project.NativeStoryContext);
+                || session.Chart.Mods.Any(e => e.Name == trigger && session.Timeline.Bpm.Time(e.Beat) <= time), s => Width(font, s),
+            session.EffectiveStoryContext);
         DrawStoryBox(state, font);
     }
 

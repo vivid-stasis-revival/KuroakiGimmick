@@ -53,6 +53,7 @@ public static class HostAssets
             Profile = project.Profile,
             AssetsRoot = assetsRoot ?? Paths.Assets,
             SongContext = ResolveSongContext(project, songRoot),
+            PlayMode = project.PlayMode,
             NativeRoom = project.NativeRoom,
             StoryPlayerName = project.NativeStoryContext?.PlayerName,
             ReadImageSize = ReadImageSize,

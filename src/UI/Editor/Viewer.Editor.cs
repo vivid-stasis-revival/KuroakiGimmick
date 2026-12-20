@@ -480,15 +480,8 @@ public sealed partial class Viewer
     {
         // 拖拽预览也直接使用 VSM 的 canonical 数值，避免松手前后出现 0.49999999999999 → 0.5 的跳变。
         if ((Sdl.SDL_GetModState() & 0x0300) != 0) return VsmDocument.Canonical(beat);
-        if (noteMagnet && magnet)
-        {
-            var map = Current.Timeline.Bpm;
-            double? nearest = Current.NoteIndex.NearestBeat(beat, map);
-            if (nearest is double candidate && Math.Abs(candidate - beat) * pixelsPerBeat <= 10)
-                return VsmDocument.Canonical(candidate);
-        }
-        double step = SnapSteps[snapIndex];
-        return VsmDocument.Canonical(step <= 0 ? beat : Math.Round(beat / step) * step);
+        return TimelineSnap.Resolve(beat, SnapSteps[snapIndex], pixelsPerBeat, Current.Timeline.Bpm,
+            noteMagnet && magnet ? Current.NoteIndex : null);
     }
     /// <summary>
     /// 新增一条 mod 片段。From 取该时刻的当前生效值，保证接上去连续；To 给一个能立刻看出效果的目标值。

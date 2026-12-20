@@ -152,7 +152,13 @@ public sealed partial class Viewer
         }
         transport.SetPlaying(false);
         string chart = target.Chart;
-        loading = Task.Run(() => Session.Load(chart));
+        string? mode = Current.Project.PlayMode;
+        loading = Task.Run(() =>
+        {
+            var p = SongFiles.Open(chart);
+            p.PlayMode = mode;
+            return new Session(p);
+        });
         message = L.Format($"Loading {target.Display}...");
     }
 

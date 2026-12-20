@@ -24,6 +24,7 @@ public sealed partial class Session
         ProjectPath = source.ProjectPath;
         Chart = chart;
         NativeGimmick = profile.ForkForRender(chart);
+        CanSwitchPlayMode = source.CanSwitchPlayMode;
         // LIFETIME: 导出会话共享已加载的素材与 PCM 快照，GPU 纹理由各导出线程自行管理。
         WindowMotion = source.WindowMotion;
         Images = source.Images;

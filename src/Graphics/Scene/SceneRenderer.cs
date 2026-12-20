@@ -221,7 +221,7 @@ public sealed partial class SceneRenderer : IDisposable
         var timeline = session.Timeline;
         double M(string n, int p = -1) => timeline.Get(n, time, p);
         // Base Draw_64 和 Custom Draw_74 采样玩法 application surface，其中仅包含部分 HUD。
-        // PAUSE / Escape / score belong to the sampled source; combo、判定与底部信息在 proxy 之后按各自层级补画。
+        // PAUSE / Escape / score 位于采样源。Combo 与判定按对象的 Draw End / GUI 分支分派。
         var proxyPlacement=session.FrameProxy;
         bool nativeApplicationProxy=proxyPlacement==ProxyBoundary.AfterRoom;
         bool applicationProxy=proxyPlacement is ProxyBoundary.BeforeRoom or ProxyBoundary.AfterRoom;
@@ -259,7 +259,12 @@ public sealed partial class SceneRenderer : IDisposable
             compositeAfterGui:definition?.CompositeAfterGui==true,
             compositeSource:definition?.CompositeSource,
             inspectApplication:inspectionProxy!=null,
-            finalGui:compositeActive && definition?.CompositeAfterGui==true);
+            finalGui:compositeActive && definition?.CompositeAfterGui==true) with
+        {
+            // Desktop already draws feedback inside the window, before its shader.
+            HudBeforePost = !presentation.Desktop &&
+                RoomEffectEvaluator.FeedbackBeforePost(definition, name => M(name))
+        };
         var traceDirectory=CaptureNextFramePasses;
         CaptureNextFramePasses=null;
         int traceIndex=0;
@@ -355,6 +360,9 @@ public sealed partial class SceneRenderer : IDisposable
                     break;
                 case FramePipeline.FramePass.WorldGeometry: DrawWorldGeometry(); break;
                 case FramePipeline.FramePass.WorldForeground: DrawWorldForeground(); break;
+                case FramePipeline.FramePass.DrawEndFeedback:
+                    canvas.Begin(customEffects.RoomTarget(input, scene), input.Width, input.Height, 320, 180);
+                    DrawFeedbackHud(); canvas.Flush(); break;
                 case FramePipeline.FramePass.AfterEffects:
                     canvas.Begin(output, output.Texture.Width, output.Texture.Height, 320, 180);
                     nativeGimmick.DrawStage(session, time, GimmickStages.AfterEffects, notes); canvas.Flush(); break;
@@ -508,6 +516,13 @@ public sealed partial class SceneRenderer : IDisposable
 
         void DrawWorldForeground()
         {
+            if (NativeChartCaptions.At(session.NativeGimmick.ChartCaption, time) is { } caption)
+            {
+                canvas.Begin(scene, RenderWidth, RenderHeight, 320, 180);
+                gameUi.DrawBehaviorLabel(session, caption.Header);
+                if (caption.Body.Text.Length > 0) gameUi.DrawBehaviorLabel(session, caption.Body);
+                canvas.Flush();
+            }
             nativeGimmick.DrawSequenceSceneBackground(session, time);
             nativeGimmick.DrawStage(session, time, GimmickStages.BeforePost, notes);
             nativeGimmick.DrawComponents(GimmickComponentStage.BeforePost, session, time, scene, gameUi);
@@ -516,12 +531,17 @@ public sealed partial class SceneRenderer : IDisposable
         void DrawGuiContent()
         {
             canvas.Begin(output, output.Texture.Width, output.Texture.Height, 320, 180);
-            // Times 的反馈已在桌面窗口内绘制；其余对象保留固定 GUI 层。
+            // Draw End、桌面窗口和独立 FinalGui 已经各有自己的反馈位置。
             nativeGimmick.DrawComponents(GimmickComponentStage.EarlyGui, session, time, output, gameUi);
-            if (!frame.FinalGui && !presentation.Desktop) DrawFeedbackHud();
+            bool guiFeedback = !frame.HudBeforePost && !frame.FinalGui && !presentation.Desktop;
+            // When Step switches feedback from Draw End to Draw GUI, its
+            // depth (-380) is in front of the object's own fade (0).
+            bool switched = definition is { HudBeforePost: true, HudAfterPostWhenPositive: not null };
+            if (guiFeedback && !switched) DrawFeedbackHud();
             if (session.NativeGimmick.Data != null)
             {
                 nativeGimmick.DrawGui(session, time, notes, text => gameUi.DrawNativeText(session, time, text));
+                if (guiFeedback && switched) DrawFeedbackHud();
                 nativeGimmick.DrawComponents(GimmickComponentStage.Gui, session, time, output, gameUi);
                 nativeSequence.Gui(session, time);
                 nativeGimmick.DrawSequenceSceneGui(session, time);

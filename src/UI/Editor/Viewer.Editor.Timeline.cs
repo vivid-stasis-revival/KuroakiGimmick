@@ -286,9 +286,13 @@ public sealed partial class Viewer
         {
             selectedNoteTime = picked.Time;
             transport.SetPlaying(false);
-            transport.Seek(picked.Time);
+            // 高亮仍按原音符时间匹配；播放头、标记和随后新增的事件共用同一个吸附点。
+            var map = Current.Timeline.Bpm;
+            double target = noteMagnet && SnapSteps[snapIndex] > 0 && (Sdl.SDL_GetModState() & 0x0300) == 0
+                ? TimelineSnap.NoteTarget(pickedBeat, map) : pickedBeat;
+            transport.Seek(target == pickedBeat ? picked.Time : map.Time(target));
             click = false;
-            message = L.Format($"NOTE lane {picked.Lane} / beat {pickedBeat:0.######}. Add a gimmick here; the note is unchanged.");
+            message = L.Format($"NOTE lane {picked.Lane} / beat {target:0.######}. Add a gimmick here; the note is unchanged.");
         }
         Canvas.Clip(null);
         Text(L.Get("MARKERS / E"), r.X + 12, markerY + 5, 11, muted, true, 72);
