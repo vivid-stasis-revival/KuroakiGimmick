@@ -4,6 +4,8 @@ CI packages contain the application, public application branding, fonts and noti
 
 Desktop packs should include `Assets/KenomaShaders` so the Startup shader prewarm can use the baked stages. Without it, the application falls back to compiling `Assets/Shaders` GLSL on first use; behavior is functionally similar but the startup timing guarantee does not apply.
 
+CGM Legacy200 artwork is optional. From a source checkout with submodules initialized, run `python3 scripts/import_legacy200.py /path/to/CGM-2612181224.zip --assets /path/to/Assets`. Keep the resulting `Assets/Legacy200` folder in your resource pack. The extension alone is not a complete resource pack. Only skin switching requires `ENABLE_SKIN_CHANGE`.
+
 Desktop CI Release archives (Windows x64, macOS ARM64, Linux x64) include a checksum-verified GPL-licensed FFmpeg CLI beside the executable, including `libx264` for MP4 output. No separate FFmpeg install is required for these archives. Private game assets remain external. Local builds may still use `KUROAKI_FFMPEG` or the system `PATH`.
 
 - Windows / macOS / Linux: place your complete `Assets` directory beside the executable. Linux uses Vulkan; driver/device validation is still required.

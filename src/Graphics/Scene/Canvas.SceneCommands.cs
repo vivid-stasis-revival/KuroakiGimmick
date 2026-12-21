@@ -40,12 +40,12 @@ public sealed partial class Canvas
 
     // Composite a resolved whole surface onto its logical quad. Pixel dimensions may differ
     // (e.g. a high-resolution application mapped to 320x180, or the cached 324x196 title).
-    internal void SceneSurface(Texture texture, Vector4 rect, Matrix3x2 transform, float alpha)
+    internal void SceneSurface(Texture texture, Vector4 rect, Matrix3x2 transform, float alpha, Shader? shader = null)
     {
         Polygon(texture, Vector2.Transform(new(rect.X, rect.Y), transform),
             Vector2.Transform(new(rect.X + rect.Z, rect.Y), transform),
             Vector2.Transform(new(rect.X, rect.Y + rect.W), transform),
-            Vector2.Transform(new(rect.X + rect.Z, rect.Y + rect.W), transform), Color.White.Alpha(alpha));
+            Vector2.Transform(new(rect.X + rect.Z, rect.Y + rect.W), transform), Color.White.Alpha(alpha), shader: shader);
     }
 
     internal void SceneLine(NativeLineCommand line)

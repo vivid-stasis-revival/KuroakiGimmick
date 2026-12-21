@@ -144,12 +144,13 @@ internal static class MpfRuntimeChecks
             var skins = Load("::Main::", c =>
             {
                 c.Mods.Add(new(0, 0, "linear", .5, .5, "chorus_greenleft_overlay", -1, 0));
-                c.Mods.Add(new(1, 0, "linear", 0, 0, "changeskin", -1, 1));
+                c.Mods.Add(new(1, 0, "linear", 0, 4, "changeskin", -1, 1));
                 c.Mods.Add(new(2, 0, "linear", .6, .6, "chorus_greenleft_overlay", -1, 2));
             }, files: dir => File.WriteAllText(Path.Combine(dir, "..", "cgmk_config.json"), "{\"ENABLE_SKIN_CHANGE\":true}"));
             var skinState = new PartialSkinBlendState(skins.Time);
-            Check(skinState.Sample(.5).Active && !skinState.Sample(1.5).Active && skinState.Sample(2.5).Active,
-                "changeskin clears lane overlay until its quantized alpha changes");
+            Check(skinState.Sample(.5).Active && skinState.Sample(1.5) is { Time: 1, Active: true, Alpha: .5 }
+                && skins.Time.CustomSkinAt(1.5) == 4 && skinState.Sample(2.5).Active,
+                "changeskin rebuilds the lane overlay even at unchanged quantized alpha");
 
             var direct = Load("::Main::\nset_mod_val(\"cover1\", 0.9);", c =>
                 c.Mods.Add(new(0, 4, "linear", 0, 1, "cover1", -1, 0)));

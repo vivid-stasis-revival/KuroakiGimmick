@@ -29,6 +29,7 @@ public sealed partial class NoteSkin : IDisposable
     /// <returns>匹配的皮肤索引，未知名称返回 0。</returns>
     public int Index(string name)
     {
+        if (name == "legacy200") return Legacy200Assets.Available ? LegacyIndex : 0;
         for (int index = 0; index < profile.SkinNames.Count; index++)
             if (profile.SkinNames[index] == name) return index;
         return 0;
@@ -54,6 +55,7 @@ public sealed partial class NoteSkin : IDisposable
         // 全部加载成功之后才整体换掉字段，最后再释放旧纹理。顺序反过来会在加载失败时
         // 留下一个既没有旧皮肤也没有新皮肤的对象。
         DisposeGreenleftSources();
+        DisposeLegacyFrames();
         var old = textures;
         canvas.Flush();
         textures = loaded;
@@ -199,7 +201,9 @@ public sealed partial class NoteSkin : IDisposable
     public void Hold(int lane, float x, float startY, float endY, double alpha, bool pressed = false, int skin = 0)
     {
         var hold = new KenomaGMK.Graphics.Notes.HoldGeometry(startY, endY, pressed);
-        if (hold.ClipBody(-8, 188, out float visibleTop, out float height, out float relY, out float relH) &&
+        if (skin == LegacyIndex && !(greenleftActive && greenleftDirect && lane is 0 or 1))
+            DrawLegacyBody(hold, x, lane, alpha);
+        else if (hold.ClipBody(-8, 188, out float visibleTop, out float height, out float relY, out float relH) &&
             CachedHold(holdBodies, lane, skin) is { } body)
         {
             var uv = RelativeUv(body, 0, relY, 1, relH);
@@ -216,6 +220,7 @@ public sealed partial class NoteSkin : IDisposable
         if (greenleftActive && (type is 0 or 6 && lane is 0 or 1 || type is 1 or 7 or 8 && lane == 0))
             return type is 6 or 7 ? null : greenleftFrames[type == 0 ? 0 : type == 1 ? 2 : 3];
         if (type is not (0 or 1 or 6 or 7 or 8)) return null;
+        if (skin == LegacyIndex) return LegacyFrame(type, lane);
         if (lane >= 0 && lane < (type is 1 or 7 or 8 ? 3 : 4)) return noteFrames[Skin(skin) * 36 + type * 4 + lane];
         // 保留特殊 chip 轨道的既有调用行为，bumper 仍使用原参数校验。
         var f = type switch
@@ -230,6 +235,7 @@ public sealed partial class NoteSkin : IDisposable
     }
     SkinFrame? CachedHold(SkinFrame?[] frames, int lane, int skin) => greenleftActive && lane is 0 or 1
         ? greenleftFrames[ReferenceEquals(frames, holdBodies) ? 1 : 0]
+        : skin == LegacyIndex ? LegacyFrame(0, lane)
         : frames[Skin(skin) * 4 + Math.Clamp(lane, 0, 3)];
     void Draw(SkinFrame? draw, float x, float y, double alpha, float rotation)
     {
@@ -273,6 +279,7 @@ public sealed partial class NoteSkin : IDisposable
     public void Dispose()
     {
         DisposeGreenleftSources();
+        DisposeLegacyFrames();
         foreach (var texture in textures.Values.Distinct())
         {
             texture.Dispose();

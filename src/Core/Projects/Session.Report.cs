@@ -37,15 +37,22 @@ public sealed partial class Session
             },
             ["total"] = card.Stats.Total
         };
-        var pastAudioTail = new JsonArray(Chart.Mods.Where(e => !e.Name.StartsWith('!') && SongAudio != null && Timeline.Bpm.Time(e.Beat) +
-            Math.Max(0, e.Duration) * 60 / Timeline.Bpm.BpmAtBeat(e.Beat) > SongAudio.Duration + 1e-6)
-            .Select(e => (JsonNode?)new JsonObject
+        var pastAudioTail = new JsonArray();
+        if (SongAudio != null)
+        {
+            foreach (var e in Chart.Mods)
             {
-                ["Name"] = e.Name,
-                ["SourceLine"] = e.SourceLine,
-                ["Beat"] = e.Beat,
-                ["end"] = Timeline.Bpm.Time(e.Beat) + Math.Max(0, e.Duration) * 60 / Timeline.Bpm.BpmAtBeat(e.Beat)
-            }).ToArray());
+                if (e.Name.StartsWith('!')) continue;
+                var (start, bpm) = Timeline.ModTimingAtBeat(e.Beat);
+                double end = start + Math.Max(0, e.Duration) * 60 / bpm;
+                if (end > SongAudio.Duration + 1e-6)
+                    pastAudioTail.Add(new JsonObject
+                    {
+                        ["Name"] = e.Name, ["SourceLine"] = e.SourceLine,
+                        ["Beat"] = e.Beat, ["end"] = end
+                    });
+            }
+        }
         var fxLayers = new JsonArray(Fx.Layers.Select(l => (JsonNode?)new JsonObject
         {
             ["Name"] = l.Name,
@@ -242,6 +249,19 @@ public sealed partial class Session
             ["bpm"] = AppJson.Node(Timeline.Bpm.Segments.ToArray()),
             ["diagnostics"] = AppJson.Node(Chart.Diagnostics.ToArray())
         };
+        if (Timeline.IsCustomGimmick && time is { } atTime)
+        {
+            double song = SceneTime(atTime);
+            int skin = Timeline.CustomSkinAt(song);
+            root["legacy200"] = new JsonObject
+            {
+                ["assetsAvailable"] = Graphics.Legacy200Assets.Available,
+                ["uimode"] = Timeline.LegacyUiAt(song) ? 1 : 0,
+                ["skin"] = skin,
+                ["skinName"] = CustomScope.SkinName(skin),
+                ["bgparticles200"] = Timeline.LegacyParticlesAt(song) ? 1 : 0
+            };
+        }
         return root.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
     }
 }

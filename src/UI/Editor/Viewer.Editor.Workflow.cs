@@ -193,6 +193,18 @@ public sealed partial class Viewer
     void SetExtraGimmickDefaults()
     {
         addSeedsMask = editor != null && ObjectMod(addName) == null && GimmickAuthoring.FirstMask(editor.Vsm, addName);
+        if (ObjectMod(addName) == null && CustomScope.IsPresentationCallback(addName))
+        {
+            double time = Current.Timeline.Bpm.Time(addBeat);
+            addDuration = 0;
+            addEase = "linear";
+            addFrom = "_";
+            addTo = addName == "changeskin"
+                ? VsmDocument.N((Current.Timeline.CustomSkinAt(time) + 1) % (CustomScope.Legacy200Skin + 1))
+                : Current.Timeline.Get(addName, time) >= .5 ? "0" : "1";
+            addProxy = -1;
+            return;
+        }
         if (addSeedsMask)
         {
             addDuration = 0;

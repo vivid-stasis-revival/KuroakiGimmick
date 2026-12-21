@@ -134,14 +134,15 @@ public sealed partial class GameUiRenderer
             return;
         }
         string text = counter?.Text ?? StandardComboText(session, time);
-        if (text.Length == 0 || Measure(ComboFont, text) is not { } m)
-        {
-            return;
-        }
-        double y = ComboY + ComboBounce(session, time);
-        SpriteText(ComboFont, text, 160 - (m.Left + m.Right) / 2, (float)y + ComboBaseline, Color.White);
+        if (text.Length == 0) return;
+        float y = ComboY + ComboBounce(session, time);
+        if (LegacyHud(session, time))
+            LegacyDigits(LegacyCombo, text, 160, y - 3, 0, 1);
+        else if (Measure(ComboFont, text) is { } m)
+            SpriteText(ComboFont, text, 160 - (m.Left + m.Right) / 2, y + ComboBaseline, Color.White);
+        else return;
         if (counter is { } active)
-            Text(font, active.Label, 160, (float)y + 19, Color.White, Color.White, true);
+            Text(font, active.Label, 160, y + 19, Color.White, Color.White, true);
     }
 
     /// <summary>
@@ -159,13 +160,13 @@ public sealed partial class GameUiRenderer
         int tier = session.EnhanceAuto?.Last(time)?.Tier ?? ScoreState.Tier;
         double age = SinceHit(session, time), ease = Easings.Eval("outQuint", age / JudgementTween);
         var white = Color.White;
-        // 标题随数字弹动；判定同步避让，防止命中瞬间标题压到放大的现代判定上。
-        float countdownOffset = counter.HasValue ? 11 + ComboBounce(session, time) : 0;
+        float countdownOffset = counter?.JudgementOffset ?? 0;
         switch (mode)
         {
             case 1:
-                // 现代样式：整块精灵以原点为中心从 1.125 倍收回 1 倍。
-                Sprite("sp_judgements_2", tier + 1, JudgementX, JudgementY + countdownOffset, white, (float)(JudgementPopScale + (1 - JudgementPopScale) * ease));
+                // 旧 UI 只替换现代判定图，保留已经开始的缩放补间。
+                Sprite(LegacyHud(session, time) ? "sp_judgements" : "sp_judgements_2",
+                    tier + 1, JudgementX, JudgementY + countdownOffset, white, (float)(JudgementPopScale + (1 - JudgementPopScale) * ease));
                 break;
             case 2:
                 // 经典样式：不缩放，改成从 27 抬回 24。

@@ -179,6 +179,26 @@ internal static class Cgmk1142Checks
             editor.ApplySource(editor.Vsm.Text + "1,0,linear,_,2,changeskin,-1\n", editor.Images.Text);
             Check(WindowMotionConfig.Flag(editor.Windows.Root, "ENABLE_SKIN_CHANGE"), "source authoring enables required switch");
 
+            var legacy = new EditorDocument(initial);
+            foreach (string name in new[] { "uimode", "bgparticles200", "changeskin" })
+            {
+                var entry = GimmickAuthoring.Entry(name);
+                Check(entry?.Scope == "custom" && GimmickAuthoring.SuggestedProxy(entry, 0, 1) == -1,
+                    "Legacy200 custom global entry " + name);
+                var change = GimmickAuthoring.Create(name, 0, 2, "linear", "_", name == "changeskin" ? "4" : "1", -1, 0);
+                legacy.Change("Add " + name, () => GimmickAuthoring.AddAuthored(legacy, change, "obj_custom_gimmick"));
+                Check(WindowMotionConfig.Flag(legacy.Windows.Root, "ENABLE_SKIN_CHANGE") == (name == "changeskin"),
+                    "Only changeskin enables skin changes");
+            }
+            var legacyExport = ChartExportInput.Capture(legacy, initial);
+            var restored = new Session(project.Copy(), editedVsm: legacyExport.VsmText,
+                editedWindows: WindowMotionConfig.Parse(legacyExport.ConfigText));
+            Check(restored.Timeline.LegacyUiAt(0) && restored.Timeline.LegacyParticlesAt(0)
+                && restored.Timeline.CustomSkinAt(0) == 4, "Legacy200 export keeps three independent callbacks");
+            legacy.Undo();
+            Check(!WindowMotionConfig.Flag(legacy.Windows.Root, "ENABLE_SKIN_CHANGE") && legacy.Vsm.Clips.Count() == 2,
+                "Undo skin preserves independent UI and particle events");
+
             var standalone = WindowMotionConfig.Parse("{\"format\":\"ExtCustomGimmick.WindowMovement\",\"events\":[],\"ENABLE_SKIN_CHANGE\":true}");
             var windowPreview = new Session(project.Copy(), editedVsm: export.VsmText, editedWindows: standalone);
             Check(windowPreview.SkinChangeEnabled && SongFiles.ConfigString(windowPreview.Project, "JACKET_MANAGE_MODE", "") == "normal",

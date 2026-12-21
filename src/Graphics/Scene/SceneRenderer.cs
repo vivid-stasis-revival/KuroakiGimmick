@@ -38,12 +38,14 @@ public sealed partial class SceneRenderer : IDisposable
     readonly KenomaGMK.SDL3.FrameTargets<Target> attachments;
     Target scene => attachments[FramePipeline.Attachment.World];
     Target field => attachments[FramePipeline.Attachment.Field];
-    /// <summary>后处理输出；fish 和 hdistort 可在呈现分辨率求值，逻辑空间仍固定 320×180。</summary>
+    /// <summary>窗口或导出画布。GUI Begin、GUI、GUI End 共享此目标，不改变玩法表面。</summary>
     public Target Final { get; }
+    internal FramePipeline.Extent ApplicationSize => attachments.Application;
+    internal FramePipeline.Extent? GuiArtworkSize { get; private set; }
     int RenderWidth => attachments.Application.Width;
     int RenderHeight => attachments.Application.Height;
-    /// <summary>最终呈现像素宽度；源画面仍遵循工程的渲染分辨率。</summary>
-    public int PresentationWidth { get; set; } = 1920;
+    /// <summary>窗口或导出器提供的呈现像素宽度；未绑定时保留源画布尺寸。</summary>
+    public int PresentationWidth { get; set; } = FramePipeline.LogicalExtent.Width;
     bool interactivePreview;
     int previewLayers = ViewerSettings.DefaultStackLayers;
     /// <summary>交互预览可限制堆叠音符的细节，导出默认保留全部层。</summary>
@@ -125,7 +127,7 @@ public sealed partial class SceneRenderer : IDisposable
         Final = new(g, 320, 180);
         customEffects = new(canvas,attachments);
         customGimmicks = new(canvas,attachments);
-        nativeGimmick = new(canvas,attachments,fieldComposite);
+        nativeGimmick = new(canvas,attachments,fieldComposite,customEffects.SharedNoisePage);
         nativeSequence = new(canvas, nativeGimmick, customEffects, attachments);
     }
 
@@ -134,7 +136,7 @@ public sealed partial class SceneRenderer : IDisposable
     /// 全帧顺序由共享 RenderPipeline.CompileFrame 决定；宿主在世界内容阶段提交分深度的谱面绘制。
     /// BeforeRails、BeforePlayfield、FixedJudgment 及 DrawImages(min,max) 仍保留原有内容边界；
     /// Base / Custom 组装完整 application surface 后统一变换 Proxy；特殊原生对象保留分段变换。
-    /// 分辨率变化时先 Flush 再整批缩放全部目标，不允许只缩放其中一个。
+    /// 玩法表面和最终 GUI 目标独立定尺寸，改变目标前先 Flush。
     /// </summary>
     /// <param name="session">提供谱面、时间轴及已加载资源的会话。</param>
     /// <param name="time">采样时刻，单位为秒。</param>
@@ -157,53 +159,28 @@ public sealed partial class SceneRenderer : IDisposable
 
     NativeInterludeState? nativeInterludeState;
 
-    static bool UsesPresentationPostDistortion(Session session, double time)
-    {
-        if (session.NativeGimmick.Data is not { } definition ||
-            definition.PostModes.Count == 0 && definition.PostPasses.Count == 0)
-        {
-            if (session.NativeGimmick.Data?.UseCommonPostProcessing == false) return false;
-            double M(string n) => session.Timeline.Get(n, time);
-            return M("hdistort") != 0 || M("vdistort") != 0 || M("fish") != 0
-                || M("barrel") + M("barrel2") != 0 || M("abx") != 0 || M("aby") != 0
-                || M("barrelabx") != 0 || M("barrelaby") != 0
-                || M("uhnoise") != 0 || M("glitchamp") != 0;
-        }
-
-        if (definition.PostModes.Count != 0)
-        {
-            double selected = session.Timeline.Get(definition.PostModeMod, time);
-            if(!FrameBinding.SelectMode(definition,selected,out var mode))return false;
-            if(mode!=null && Active(mode))return true;
-        }
-        return definition.PostPasses.Any(Active);
-
-        bool Active(GimmickShaderMode mode)
-        {
-            foreach (var name in new[] { "uHDistortAmp", "uVDistortAmp", "uFishAmp", "fish", "uBarrelAmp", "uHnoise", "glitchAmp", "aberrationx", "aberrationy", "abX", "abY" })
-            {
-                if (!mode.Uniforms.TryGetValue(name, out var values) || values.Length == 0) continue;
-                double amp = values[0].Value(session.Timeline, time);
-                if (double.IsFinite(amp) && amp != 0) return true;
-            }
-            return false;
-        }
-    }
-
     void RenderPresentationFrame(Session session, double time, bool notes, bool effects, Target output)
     {
         nativeInterludeState = session.Interludes?.At(time);
-        RenderFrame(session, session.Interludes?.SongAt(time) ?? time, notes, effects, output);
+        RenderFrame(session, session.Interludes?.SongAt(time) ?? time, notes, effects, output,
+            session.Interludes?.MaximizeApplicationAt(time) == true);
     }
 
-    void RenderFrame(Session session, double time, bool notes, bool effects, Target finalTarget)
+    void RenderFrame(Session session, double time, bool notes, bool effects, Target finalTarget, bool maximizeApplication = false)
     {
         ExportCancellation.ThrowIfCancellationRequested();
         using var performanceScope = PerformanceStats.Measure(PerformanceStats.Stage.Scene);
         // 首个绘制前批量采样全部原生轨道。别名、回调、逐帧绑定和渐变继续使用 C# 规则。
-        session.Timeline.PrepareFrame(time);
+        var timeline = session.Timeline;
+        timeline.PrepareFrame(time);
         noteSkin.PrepareGreenleft(session, time);
-        var grid=FramePipeline.SourceGrid(session.Timeline.CustomResolutionAt(time,ViewerSettings.ValidWidth(session.Project.RenderWidth)));
+        var definition = session.NativeGimmick.Data;
+        var proxyPlacement = session.FrameProxy;
+        var source = FramePipeline.SourceGrid(timeline.CustomResolutionAt(time, ViewerSettings.ValidWidth(session.Project.RenderWidth)));
+        var drawable = FramePipeline.SourceGrid((Math.Clamp(PresentationWidth, 320, 7680) + 15) / 16 * 16);
+        if (maximizeApplication) source = FramePipeline.DrawableExtent(source, drawable);
+        var (grid, activeComposite) = FrameBinding.ResolveSurfaces(source, drawable, definition, timeline.Callbacks,
+            time, proxyPlacement, effects);
         int width=grid.Width, height=grid.Height;
         if (RenderWidth != width)
         {
@@ -213,36 +190,15 @@ public sealed partial class SceneRenderer : IDisposable
             nativeGimmick.Resize(width, height);
         }
         if (inspectionProxy == null) BeginWindowCapture(session);
-        // Draw GUI Begin shades the destination pixels of the application-surface quad.
-        // In particular, hdistort hashes each destination row's interpolated Y;
-        // shading at source resolution and enlarging afterward repeats the hash.
-        int presentationWidth = (Math.Clamp(PresentationWidth,320,7680) + 15) / 16 * 16;
         PrepareImages(session);
-        var timeline = session.Timeline;
         double M(string n, int p = -1) => timeline.Get(n, time, p);
         // Base Draw_64 和 Custom Draw_74 采样玩法 application surface，其中仅包含部分 HUD。
         // PAUSE / Escape / score 位于采样源。Combo 与判定按对象的 Draw End / GUI 分支分派。
-        var proxyPlacement=session.FrameProxy;
         bool nativeApplicationProxy=proxyPlacement==ProxyBoundary.AfterRoom;
         bool applicationProxy=proxyPlacement is ProxyBoundary.BeforeRoom or ProxyBoundary.AfterRoom;
-        var definition=session.NativeGimmick.Data;
         bool common=effects&&(definition?.UseCommonPostProcessing??true);
         bool nativePost=definition is {} d&&(d.PostModes.Count!=0||d.PostPasses.Count!=0);
         bool defaultMain=common&&(definition==null||session.Chart.ObjectName is "obj_base_gimmick" or "obj_custom_gimmick");
-        bool compositeActive=effects && definition?.SceneComposite!=null &&
-            !(definition.SceneComposite=="desktop" && UsesNativeApplication(session));
-        var presentation = FramePipeline.PlanPresentation(grid, FramePipeline.SourceGrid(presentationWidth),
-            effects && UsesPresentationPostDistortion(session, time),
-            compositeActive ? definition!.SceneComposite : null,
-            inspectionProxy == null && (nativeInterludeState is { Resumed: false } || nativeGimmick.HasStoryGui(session, time)));
-        if (finalTarget.Texture.Width != presentation.Output.Width || finalTarget.Texture.Height != presentation.Output.Height)
-        {
-            canvas.Flush();
-            finalTarget.Resize(presentation.Output.Width, presentation.Output.Height);
-        }
-        // Do not enlarge the application before a half-size Times window samples it.
-        var output = presentation.SeparateWorld
-            ? attachments.ForPass(FramePipeline.Attachment.PreGuiWorld, presentation.World) : finalTarget;
         var roomPlan=common?customEffects.PlanRoom(session,time):default;
         string? maskProbe=session.NativeGimmick.HasBehavior("masked-starfield")?Environment.GetEnvironmentVariable("KUROAKI_SC_MASK_VIEW"):null;
         var frame=FramePipeline.BuildComposition(
@@ -254,17 +210,25 @@ public sealed partial class SceneRenderer : IDisposable
             postAfterProxy:definition?.PostAfterApplicationProxy==true,
             quantize:roomPlan.Terminal,
             unfilteredProxy:definition?.ApplicationProxyUsesUnfilteredSource==true,
-            afterEffects:definition!=null,
-            composite:compositeActive,
+            afterEffects:session.NativeGimmick.HasStage(GimmickStages.AfterEffects),
+            composite:activeComposite!=null,
             compositeAfterGui:definition?.CompositeAfterGui==true,
             compositeSource:definition?.CompositeSource,
-            inspectApplication:inspectionProxy!=null,
-            finalGui:compositeActive && definition?.CompositeAfterGui==true) with
+            inspectApplication:inspectionProxy!=null || maskProbe is "before-mask" or "mask" or "after-mask",
+            finalGui:activeComposite!=null && definition?.CompositeAfterGui==true) with
         {
             // Desktop already draws feedback inside the window, before its shader.
-            HudBeforePost = !presentation.Desktop &&
+            HudBeforePost = activeComposite != "desktop" &&
                 RoomEffectEvaluator.FeedbackBeforePost(definition, name => M(name))
         };
+        var presentation = FramePipeline.PlanPresentation(grid, drawable, frame, activeComposite);
+        if (finalTarget.Texture.Width != presentation.Output.Width || finalTarget.Texture.Height != presentation.Output.Height)
+        {
+            canvas.Flush();
+            finalTarget.Resize(presentation.Output.Width, presentation.Output.Height);
+        }
+        var output = presentation.SeparateWorld
+            ? attachments.ForPass(FramePipeline.Attachment.PreGuiWorld, presentation.World) : finalTarget;
         var traceDirectory=CaptureNextFramePasses;
         CaptureNextFramePasses=null;
         int traceIndex=0;
@@ -277,6 +241,7 @@ public sealed partial class SceneRenderer : IDisposable
             new StbImageWriteSharp.ImageWriter().WritePng(rgba,image.Width,image.Height,
                 StbImageWriteSharp.ColorComponents.RedGreenBlueAlpha,stream);
         }
+        if (finalTarget == Final) GuiArtworkSize = null;
         FramePipeline.ExecuteFrame(frame, scene.Texture, new FramePipeline.FrameOperations<Texture>
         {
             Geometry = DrawLayer,
@@ -302,6 +267,7 @@ public sealed partial class SceneRenderer : IDisposable
             },
             ObjectShader = (input, grid) =>
             {
+                if (presentation.PostToOutput) output = finalTarget;
                 var target = grid == FramePipeline.WriteGrid.OutputScratch ? customEffects.Intermediate(output.Texture) : output;
                 if (nativePost) nativeGimmick.RenderPost(target, input, session, time);
                 else customEffects.RunMain(target, input, session, time);
@@ -348,20 +314,21 @@ public sealed partial class SceneRenderer : IDisposable
             {
                 case FramePipeline.FramePass.Background:
                     DrawWorldBackground();
-                    if (maskProbe == "before-mask") { canvas.Pass(output, scene.Texture, canvas.Basic); return false; }
+                    if (maskProbe == "before-mask") { canvas.Pass(finalTarget, scene.Texture, canvas.Basic); return false; }
                     break;
                 case FramePipeline.FramePass.Mask:
                     nativeGimmick.DrawMask(scene, session, time);
                     if (maskProbe is "mask" or "after-mask")
                     {
-                        canvas.Pass(output, maskProbe == "mask" ? nativeGimmick.StarcrashersMaskProbeTexture : scene.Texture, canvas.Basic);
+                        canvas.Pass(finalTarget, maskProbe == "mask" ? nativeGimmick.StarcrashersMaskProbeTexture : scene.Texture, canvas.Basic);
                         return false;
                     }
                     break;
                 case FramePipeline.FramePass.WorldGeometry: DrawWorldGeometry(); break;
                 case FramePipeline.FramePass.WorldForeground: DrawWorldForeground(); break;
                 case FramePipeline.FramePass.DrawEndFeedback:
-                    canvas.Begin(customEffects.RoomTarget(input, scene), input.Width, input.Height, 320, 180);
+                    canvas.Begin(input == output.Texture ? output : customEffects.RoomTarget(input, scene),
+                        input.Width, input.Height, 320, 180);
                     DrawFeedbackHud(); canvas.Flush(); break;
                 case FramePipeline.FramePass.AfterEffects:
                     canvas.Begin(output, output.Texture.Width, output.Texture.Height, 320, 180);
@@ -530,6 +497,7 @@ public sealed partial class SceneRenderer : IDisposable
 
         void DrawGuiContent()
         {
+            nativeGimmick.BeginGuiArtwork();
             canvas.Begin(output, output.Texture.Width, output.Texture.Height, 320, 180);
             // Draw End、桌面窗口和独立 FinalGui 已经各有自己的反馈位置。
             nativeGimmick.DrawComponents(GimmickComponentStage.EarlyGui, session, time, output, gameUi);
@@ -564,6 +532,9 @@ public sealed partial class SceneRenderer : IDisposable
             }
             nativeGimmick.DrawComponents(GimmickComponentStage.Cover, session, time, output, gameUi);
             canvas.Flush();
+            // A GUI-End filter sampling the application replaces the preceding GUI draw.
+            if (finalTarget == Final && !(frame.Composite && frame.CompositeAfterGui && frame.CompositeApplication))
+                GuiArtworkSize = nativeGimmick.GuiArtworkSize;
         }
     }
 
@@ -602,9 +573,9 @@ public sealed partial class SceneRenderer : IDisposable
     {
         DisposeNativeFeedback();
         jacketTexture?.Dispose();
-        customEffects.Dispose();
-        customGimmicks.Dispose();
         nativeGimmick.Dispose();
+        customGimmicks.Dispose();
+        customEffects.Dispose();
         checker.Dispose();
         gameUi.Dispose();
         sceneFont.Dispose();
@@ -612,6 +583,7 @@ public sealed partial class SceneRenderer : IDisposable
         if (judgmentAtlas != null) foreach (var texture in judgmentAtlas.Values.Distinct()) texture.Dispose();
         laneTexture.Dispose();
         laneBeam.Dispose();
+        foreach (var texture in legacySprites.Values) texture.Dispose();
         holdOverlay.Dispose();
         foreach (var texture in dustTextures.Concat(noteParticles))
         {

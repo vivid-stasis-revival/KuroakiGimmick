@@ -8,7 +8,7 @@ namespace KuroakiGimmick.Graphics;
 
 public sealed partial class NativeGimmickRenderer
 {
-    Target? desktopFiltered, desktopTitle;
+    Target? desktopTitle;
     Session? desktopTitleOwner;
     readonly List<NativeSurfaceCommand> desktopSurfaces = [];
     /// <summary>使用对象的桌面配置将窗口内容合成到输出目标。</summary>
@@ -22,14 +22,6 @@ public sealed partial class NativeGimmickRenderer
     {
         Prepare(session);
         if (current?.Data?.Desktop is not { } spec) return false;
-        desktopFiltered ??= new(canvas.Gpu, input.Width, input.Height);
-        if (desktopFiltered.Texture.Width != input.Width || desktopFiltered.Texture.Height != input.Height)
-        {
-            canvas.Flush();
-            desktopFiltered.Resize(input.Width, input.Height);
-        }
-        if (spec.WindowShader == null || !ApplyShader(desktopFiltered, input, session, time, spec.WindowShader))
-            canvas.Pass(desktopFiltered, input, canvas.Basic);
         behaviorSprites.Clear();
         behaviorRects.Clear();
         behaviorText.Clear();
@@ -60,16 +52,16 @@ public sealed partial class NativeGimmickRenderer
         }, surface =>
         {
             if (surface.Source != "application") throw new InvalidDataException("Unknown desktop surface: " + surface.Source);
-            canvas.SceneSurface(desktopFiltered.Texture, surface.SourceRect, surface.Transform, surface.Alpha);
+            if (spec.WindowShader == null || !ApplyShader(output, input, session, time, spec.WindowShader, surface: surface))
+                canvas.SceneSurface(input, surface.SourceRect, surface.Transform, surface.Alpha);
         });
         canvas.Flush();
         return true;
     }
     void DisposeDesktopTargets()
     {
-        desktopFiltered?.Dispose();
         desktopTitle?.Dispose();
-        desktopFiltered = desktopTitle = null;
+        desktopTitle = null;
         desktopTitleOwner = null;
     }
 }

@@ -23,6 +23,8 @@ public sealed class CustomEffects : IDisposable
     readonly KenomaGMK.SDL3.FrameTargets<Target> attachments;
     readonly bool ownsAttachments;
     readonly Texture noise, waterNoise, blurNoise;
+    // Borrowed only for repeat + nearest. Never expose the synthetic fallback as an atlas.
+    internal (string Path, Texture Image)? SharedNoisePage { get; }
     Target distorted => attachments[Attachment.UnderwaterInput];
     Target fxA => attachments[Attachment.PassA];
     Target fxB => attachments[Attachment.PassB];
@@ -58,15 +60,21 @@ public sealed class CustomEffects : IDisposable
             PosterizeFragmentSource);
         nativeTwirl = Load("native-twirl.frag");
         nativeZoom = Load("native-zoom.frag");
-        // sp_noise2 缺失时退回到确定性的伪随机噪声：alpha 通道恒为 255，其余分量取自 Timeline.Hash，
-        // 保证同一帧在不同机器上得到同样的像素，不使用运行时随机数。
-        byte[] pixels = new byte[256 * 256 * 4];
-        for (int i = 0; i < pixels.Length; i++)
+        string noisePath = Path.Combine(Paths.Assets, CustomMaterial.NoisePage);
+        if (File.Exists(noisePath))
         {
-            pixels[i] = i % 4 == 3 ? (byte)255 : (byte)(Timeline.Hash((uint)i + 371) * 255);
+            noisePath = ResourcePaths.ContainedFile(Paths.Assets, CustomMaterial.NoisePage);
+            noise = Texture.Load(gpu, noisePath, repeat: true);
+            SharedNoisePage = (noisePath, noise);
         }
-        string noisePath = Path.Combine(Paths.Assets, "GameFX", "sp_noise2.png");
-        noise = File.Exists(noisePath) ? Texture.Load(gpu, noisePath, repeat: true) : new(gpu, 256, 256, pixels, repeat: true);
+        else
+        {
+            // 无原始图集时，自制谱保持确定性的伪随机噪声。
+            byte[] pixels = new byte[256 * 256 * 4];
+            for (int i = 0; i < pixels.Length; i++)
+                pixels[i] = i % 4 == 3 ? (byte)255 : (byte)(Timeline.Hash((uint)i + 371) * 255);
+            noise = new(gpu, 256, 256, pixels, repeat: true);
+        }
         waterNoise = Texture.Load(gpu, Path.Combine(Paths.Assets, "GameFX", "_filter_underwater_noise_sprite.png"), repeat: true, linear: true);
         blurNoise = Texture.Load(gpu, Path.Combine(Paths.Assets, "GameFX", "_filter_large_blur_noise.png"), repeat: true);
 

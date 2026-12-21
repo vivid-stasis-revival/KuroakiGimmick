@@ -45,7 +45,7 @@ public sealed partial class SceneRenderer
     /// 绘制顺序照抄原版的创建顺序（指示框→音符颗粒→钻尘），同深度下后建的盖在先建的上面。
     /// 调用点必须排在音符之后：原版音符深度 -350，特效 -375，特效盖在音符上。
     /// </summary>
-    void DrawJudgmentEffects(Session session, double t)
+    void DrawJudgmentEffects(Session session, double t, bool legacy, bool particlesOnly = false)
     {
         var map = session.Timeline;
         bool holdTicks = session.Project.GameUiEnabled && session.Project.GameUiHoldEffects;
@@ -69,20 +69,26 @@ public sealed partial class SceneRenderer
             float cy = (float)JudgmentLineY(map, h.Time);
             // 种子只由这次判定自身的时间与轨道导出，因此在编辑器里增删别的音符不会打乱已有音符的颗粒分布。
             uint seed = unchecked((uint)(long)Math.Round(h.Time * 1000) * 131u + (uint)lane * 17u);
+            if (!particlesOnly && h.Kind != ScoreState.HitKind.HoldTick)
+            {
+                double indicatorAge = map.HasUiTransitions && Legacy200Assets.Available
+                    ? map.HitIndicatorAge(h.Time, t) : age;
+                DrawHitIndicator(cx, cy, indicatorAge, wide, tier, legacy);
+            }
+            if (legacy && !particlesOnly) return;
             if (h.Kind == ScoreState.HitKind.HoldTick)
             {
                 // 原版 obj_pressed_holds 对每个 piece 只传 arg7：没有指示框，也没有音符颗粒，只有两簇钻尘。
-                DrawHitDust(cx - 11, cy, age, seed + 128, -.4f, -1.3f, DustLife, judgementColors[tier]);
-                DrawHitDust(cx + 11, cy, age, seed + 192, .4f, -1.3f, DustLife, judgementColors[tier]);
+                DrawHitDust(cx - 11, cy, age, seed + 128, -.4f, -1.3f, DustLife, judgementColors[tier], legacy: legacy);
+                DrawHitDust(cx + 11, cy, age, seed + 192, .4f, -1.3f, DustLife, judgementColors[tier], legacy: legacy);
                 return;
             }
-            DrawHitIndicator(cx, cy, age, wide, tier);
             if (wide)
             {
                 // 宽键横跨三个常规轨道，颗粒也铺三簇。
                 for (int cluster = -1; cluster <= 1; cluster++)
                 {
-                    DrawHitNoteParticles(cx + cluster * 22, cy, age, seed + (uint)(cluster + 1) * 64, tier);
+                    DrawHitNoteParticles(cx + cluster * 22, cy, age, seed + (uint)(cluster + 1) * 64, tier, legacy);
                 }
                 // 钻尘按轨道朝外侧甩：xspd 量级 5 是常规组的十几倍，yspd 只有 0.4，所以宽键的尘几乎是横着飞的。
                 (float dx, float vx, float vy)[] bursts = lane switch
@@ -94,22 +100,22 @@ public sealed partial class SceneRenderer
                 for (int b = 0; b < bursts.Length; b++)
                 {
                     DrawHitDust(cx + bursts[b].dx, cy, age, seed + (uint)(b + 8) * 64, bursts[b].vx, bursts[b].vy, WideDustLife,
-                        judgementColors[tier]);
+                        judgementColors[tier], legacy: legacy);
                 }
             }
             else
             {
                 // ±11 就是 sp_note_chip_normal（22×7、原点居中）的左右两端。
-                DrawHitNoteParticles(cx - 11, cy, age, seed, tier);
-                DrawHitNoteParticles(cx + 11, cy, age, seed + 64, tier);
-                DrawHitDust(cx - 11, cy, age, seed + 128, -.4f, -1.3f, DustLife, judgementColors[tier]);
-                DrawHitDust(cx + 11, cy, age, seed + 192, .4f, -1.3f, DustLife, judgementColors[tier]);
+                DrawHitNoteParticles(cx - 11, cy, age, seed, tier, legacy);
+                DrawHitNoteParticles(cx + 11, cy, age, seed + 64, tier, legacy);
+                DrawHitDust(cx - 11, cy, age, seed + 128, -.4f, -1.3f, DustLife, judgementColors[tier], legacy: legacy);
+                DrawHitDust(cx + 11, cy, age, seed + 192, .4f, -1.3f, DustLife, judgementColors[tier], legacy: legacy);
             }
         }
         judgmentTemplates.Clear();
         foreach (var (h, tier) in session.Played.HitsBetween(t - IndicatorLife, t, holdTicks, preview: interactivePreview, layers: previewLayers))
         {
-            if (!judgmentSingleTexture || judgmentWhite == null)
+            if (legacy || !judgmentSingleTexture || judgmentWhite == null)
             {
                 DrawHit(h, tier);
                 continue;
@@ -190,7 +196,7 @@ public sealed partial class SceneRenderer
     /// 指数曲线自己永远到不了终点，是补间跑满后被直接 snap 过去的，Easings.Eval 在端点精确返回 0/1，语义一致。
     /// round 与右边界的 -1 照抄原版：常规键的矩形是左闭右开、比宽键窄一像素，去掉就会左右不对称。
     /// </summary>
-    void DrawHitIndicator(float cx, float cy, double age, bool wide, int tier)
+    void DrawHitIndicator(float cx, float cy, double age, bool wide, int tier, bool legacy)
     {
         if (age >= IndicatorLife)
         {
@@ -198,10 +204,10 @@ public sealed partial class SceneRenderer
         }
         double grow = Easings.Eval("outExpo", age / IndicatorGrow);
         double alpha = age < IndicatorFadeDelay ? 1 : 1 - Easings.Eval("outExpo", (age - IndicatorFadeDelay) / IndicatorGrow);
-        float dx = (float)((wide ? 27 : 15) * grow), dy = (float)(7 * grow);
-        float x1 = MathF.Round(cx - dx), x2 = MathF.Round(wide ? cx + dx : cx - 1 + dx);
+        float dx = (float)((wide ? (legacy ? 30 : 27) : 15) * grow), dy = (float)(7 * grow);
+        float x1 = MathF.Round(cx - dx), x2 = MathF.Round(wide || legacy ? cx + dx : cx - 1 + dx);
         float y1 = MathF.Round(cy - dy), y2 = MathF.Round(cy + dy);
-        var color = judgementColors[tier].Alpha(alpha);
+        var color = (legacy && tier == 2 ? Color.Hex(0xff00ff) : judgementColors[tier]).Alpha(alpha);
         JudgmentFill(new(x1, y1, x2 - x1 + 1, 1), color);
         JudgmentFill(new(x1, y2, x2 - x1 + 1, 1), color);
         // 矩形刚张开的那一帧上下边重合，左右两条竖边高度为负。原版靠精灵翻转糊过去，
@@ -218,22 +224,24 @@ public sealed partial class SceneRenderer
     /// 透明度每秒掉 240/lifetime，缩放恒等于 2×透明度，所以颗粒一边淡出一边缩小成一点。
     /// 帧号直接取判定档位：sp_noteparticle 的五帧依次是淡黄、亮黄、绿、青、红，与档位一一对应。
     /// </summary>
-    void DrawHitNoteParticles(float cx, float cy, double age, uint seed, int tier)
+    void DrawHitNoteParticles(float cx, float cy, double age, uint seed, int tier, bool legacy)
     {
-        double alpha = 1 - age * 240 / NoteParticleLife;
+        double frames = age * (legacy ? 120 : 240);
+        double alpha = 1 - frames / NoteParticleLife;
         if (alpha <= 0)
         {
             return;
         }
         // 精灵 4×4、原点居中，缩放 2α 之后半边长就是 4α。
-        float half = (float)(4 * alpha), travel = (float)(240 * age);
+        float half = (float)(4 * alpha), travel = (float)frames;
+        var particle = legacy ? LegacySprite("sp_lg_noteparticle", tier) : noteParticles[tier];
         for (int i = 0; i < NoteParticleCount; i++)
         {
             // 原版是 (random(2) - 1) * 幅度，即以 0 为中心的双向散布。
             float vx = (Timeline.Hash(seed + (uint)i * 2) * 2 - 1) * .75f;
             float vy = (Timeline.Hash(seed + (uint)i * 2 + 1) * 2 - 1) * .4f;
             float x = cx + vx * travel, y = cy + vy * travel;
-            JudgmentQuad(noteParticles[tier], new(x - half, y - half, half * 2, half * 2), Color.White.Alpha(alpha), angle: 45);
+            JudgmentQuad(particle, new(x - half, y - half, half * 2, half * 2), Color.White.Alpha(alpha), angle: 45);
         }
     }
 
@@ -245,15 +253,23 @@ public sealed partial class SceneRenderer
     /// count 是每簇颗粒数，start 是起始透明度：命中用 (4, 0.8)，连击数两侧用 (2, 0.5)。
     /// </summary>
     void DrawHitDust(float cx, float cy, double age, uint seed, float xspd, float yspd, double life, Color tint, int count = DustCount,
-        double start = DustAlpha)
+        double start = DustAlpha, bool legacy = false)
     {
-        double fade = 240 / life, alpha = start - age * fade;
+        if (legacy)
+        {
+            start = .6;
+            count = 2;
+            life = 75;
+            tint = Color.White;
+        }
+        double rate = legacy ? 120 : 240;
+        double fade = rate / life, alpha = start - age * fade;
         if (alpha <= 0)
         {
             return;
         }
         // ∫₀^age (start - fade·s) ds，乘上每秒 240 逻辑像素的基准速度。
-        float travel = (float)(240 * (start * age - fade * age * age / 2));
+        float travel = (float)(rate * (start * age - fade * age * age / 2));
         var color = tint.Alpha(alpha);
         for (int i = 0; i < count; i++)
         {
@@ -261,7 +277,8 @@ public sealed partial class SceneRenderer
             float vy = Timeline.Hash(seed + (uint)i * 2 + 1) * .5f * yspd;
             // irandom(image_number) 取的是 0..4 的闭区间，而精灵只有四帧，4 会被 GameMaker 绕回 0，
             // 所以第 0 帧的出现概率是其余帧的两倍。照搬这个偏斜。
-            var texture = dustTextures[(int)(Timeline.Hash(seed + (uint)i * 2 + 128) * 5) % dustTextures.Length];
+            int frame = (int)(Timeline.Hash(seed + (uint)i * 2 + 128) * (legacy ? 4 : 5)) % dustTextures.Length;
+            var texture = legacy ? LegacySprite("sp_lg_diamonddust", frame) : dustTextures[frame];
             JudgmentQuad(texture, new(cx + vx * travel - 4, cy + vy * travel - 4, 9, 9), color);
         }
     }

@@ -17,8 +17,7 @@ public sealed partial class Viewer
                     $"0,0,linear,0,{background},bgalph,-1\n" + (green ? "0,0,linear,1,1,chorus_greenleft_overlay,-1\n" : "");
                 var session = new Session(new ViewerProject { Chart = file, RoomPreset = "none", Profile = "core",
                     GameUiEnabled = false, RenderWidth = width, LaneBeamOpacity = opacity, EnhanceAuto = enhanceAuto }, editedVsm: mods);
-                Renderer.Render(session, .5625, showNotes, effects: false);
-                return Canvas.Read(Renderer.Final);
+                return ReadUnfilteredSource(session, .5625, showNotes);
             }
             foreach (int w in new[] { 320, 640 })
             {
@@ -46,11 +45,7 @@ public sealed partial class Viewer
                 GameUiEnabled = false, RenderWidth = 320, ScrollSpeed = 3 }, editedVsm: "!obj:obj_base_gimmick\n0,0,linear,0,0,particle_alpha,-1\n");
             var reverse = Load(file);
             var blank = Load(empty);
-            byte[] Read(Session session, double time)
-            {
-                Renderer.Render(session, time, true, effects: false);
-                return Canvas.Read(Renderer.Final);
-            }
+            byte[] Read(Session session, double time) => ReadUnfilteredSource(session, time);
             foreach (bool enhanced in new[] { false, true })
             {
                 reverse.Project.EnhanceAuto = enhanced;

@@ -280,6 +280,12 @@ public sealed partial class Session
             Console.Error.WriteLine($"[K/G Audio] engine={audioEngine} parallel={parallel} cache={audioCache} wall={Stopwatch.GetElapsedTime(audioStarted).TotalMilliseconds:F2} ms");
         Profile("Audio decode/reuse (wait)");
         Timeline = HostTimeline.Create(Chart, p, Audio?.Duration ?? Chart.Duration, Fx, NativeGimmick);
+        if (Timeline.IsCustomGimmick && Chart.Mods.Any(e =>
+                e.Name is "uimode" or "bgparticles200" ||
+                e.Name == "changeskin" && SkinChangeEnabled && (e.To == 573613 ? e.From : e.To) == CustomScope.Legacy200Skin)
+            && !Graphics.Legacy200Assets.Available)
+            Chart.Diagnostics.Add(new("legacy200", 0,
+                "Legacy200 sprites are missing. Install the CGM frames in Assets/Legacy200 and restart. Standard artwork is used instead."));
         // 3. 保存原始 PCM，再混入剧情序列，使后续会话仍可独立复用原始采样。
         SourceAudio = Audio;
         Audio = NativeSequenceAudio.Mix(SourceAudio, NativeGimmick, Chart, Timeline);

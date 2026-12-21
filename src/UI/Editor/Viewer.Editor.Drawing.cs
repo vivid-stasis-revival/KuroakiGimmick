@@ -46,7 +46,6 @@ public sealed partial class Viewer
         if (EButton(L.Get("SAVE"), new(w - 157, 25, 65, 31), primary: true, enabled: !Busy && packageSave == null)) SaveEditor();
         if (EButton("?", new(w - 84, 25, 55, 31))) help = !help;
         Divider(24, 79, w - 48);
-        EditorDockRects(w, h);
         DrawMainDockPanels(w, h, pw, ph, time, true);
         Divider(24, h - 51, w - 48);
         if (packageSave != null) DrawPackageSaveStatus(24, h - 37, Math.Max(0, w - 300));
@@ -132,8 +131,8 @@ public sealed partial class Viewer
     void DrawEditorPreview(Rect dockPreview, int w, int h, int pw, int ph, double time)
     {
         EnsureImageModel();
-        float previewX = dockPreview.X + PreviewHorizontalPadding, previewW = Math.Max(1, dockPreview.W - 2 * PreviewHorizontalPadding),
-            previewH = Math.Max(1, dockPreview.H - 66), previewTop = dockPreview.Y;
+        var frame = MainPreviewFrame(dockPreview, true);
+        float previewX = frame.X, previewW = frame.W, previewTop = dockPreview.Y;
         // 停靠面板裁剪到内容区域，整个工具栏都需放在边界内。
         float toolbarScale = Math.Min(1, previewW / 342), toolbarX = previewX + previewW - 342 * toolbarScale;
         float titleWidth = Math.Max(0, toolbarX - previewX - 12);
@@ -154,9 +153,8 @@ public sealed partial class Viewer
             imageCanvas = textCanvas = false;
         }
         if (EButton(nativeWindows != null ? L.Get("LIVE: ON") : L.Get("LIVE: OFF"), new(toolbarX + 238 * toolbarScale, previewTop + 2, 104 * toolbarScale, 25), active: nativeWindows != null, key: "editor-live")) ToggleNativeWindows();
-        var frame = new Rect(previewX, previewTop + 31, previewW, previewH);
         previewFrame = frame;
-        previewImage = Canvas.PreviewRect(frame, pw / (float)w, ph / (float)h, false);
+        previewImage = MainPreviewImage(frame, true, w, h, pw, ph);
         Canvas.Fill(frame, Color.Hex(0x030205));
         Canvas.Border(frame, line);
         using (Canvas.Unfaded())

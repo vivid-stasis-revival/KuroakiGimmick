@@ -309,6 +309,12 @@ public sealed partial class GameUiRenderer : IDisposable
         var p = session.Project;
         string font = current.Data.Fonts.ContainsKey(p.GameUiFont) ? p.GameUiFont : "fnt_monacovs";
 
+        if (LegacyHud(session, time))
+        {
+            DrawLegacyProxyHud(session, time, alpha);
+            return;
+        }
+
         // sp_gameplayoverlay2024 同时包含顶部 PAUSE 与底部固定黑栏。这里只允许游玩区进入 proxy，
         // 否则自定义 prct/prcb 把采样范围扩到底部时，歌曲信息与 footer 会被一起搬走。
         canvas.Clip(new(0, 0, 320, GameplayFooterY));
@@ -346,6 +352,12 @@ public sealed partial class GameUiRenderer : IDisposable
         double alpha = Math.Clamp(session.Timeline.Get("uialpha", time), 0, 1);
         if (alpha <= 0)
         {
+            return;
+        }
+
+        if (LegacyHud(session, time))
+        {
+            DrawLegacyFixedHud(session, time, alpha);
             return;
         }
 
@@ -405,6 +417,8 @@ public sealed partial class GameUiRenderer : IDisposable
             t.Dispose();
         }
         textures.Clear();
+        foreach (var texture in legacyTextures.Values) texture?.Dispose();
+        legacyTextures.Clear();
         glyphs.Clear();
         current = null;
     }

@@ -29,6 +29,65 @@ public sealed partial class Viewer
     }
 
     bool drawingMainDockPanel;
+    void PreparePreviewLayout(int w, int h, int pw, int ph, bool sceneCapture = false)
+    {
+        bool editing = editorMode && editor != null;
+        workspaceGeometry = WorkspaceGeometry.Create(w, h, editing, LayoutOptions);
+        if (editing) EditorDockRects(w, h);
+        else ViewerDockRects(w, h);
+        Renderer.PresentationWidth = sceneCapture ? pw : PreviewPixelWidth(editing, w, h, pw, ph);
+    }
+
+    Rect MainPreviewFrame(Rect area, bool editing) =>
+        new(area.X + PreviewHorizontalPadding, area.Y + (editing ? 31 : 83),
+            Math.Max(1, area.W - 2 * PreviewHorizontalPadding), Math.Max(1, area.H - (editing ? 66 : 85)));
+
+    Rect MainPreviewImage(Rect frame, bool editing, int w, int h, int pw, int ph)
+    {
+        var bounds = editing ? frame : new Rect(frame.X + 1, frame.Y + 1, Math.Max(1, frame.W - 2), Math.Max(1, frame.H - 2));
+        return Canvas.PreviewRect(bounds, pw / (float)w, ph / (float)h, !editing && integerScale);
+    }
+
+    static Rect DockBody(Rect bounds, bool tabs) => tabs
+        ? new(bounds.X, bounds.Y + 30, bounds.W, Math.Max(1, bounds.H - 30)) : bounds;
+
+    static Rect DetachedPreviewImage(Rect body, UiViewport viewport) =>
+        Canvas.PreviewRect(body, viewport.PixelWidth / (float)viewport.Width, viewport.PixelHeight / (float)viewport.Height, false);
+
+    // A panel belongs to exactly one dock root. Measure that root before rendering,
+    // including on the first frame after a detach, DPI change or tab switch.
+    int PreviewPixelWidth(bool editing, int w, int h, int pw, int ph)
+    {
+        const int minimum = 320;
+        if (Current.IsEmpty) return minimum;
+        foreach (var panel in dockPanelRects)
+        {
+            if (panel.Panel != "preview" || !panel.Active) continue;
+            bool tabs = dockPanelRects.Exists(p => p.Rect == panel.Rect && p.Panel != "preview");
+            var frame = MainPreviewFrame(DockBody(panel.Rect, tabs), editing);
+            var image = MainPreviewImage(frame, editing, w, h, pw, ph);
+            return Math.Max(minimum, (int)MathF.Round(image.W * pw / w));
+        }
+        if (!DockingEnabled || dockWindowIds.Count == 0) return minimum;
+        var layout = editing ? workspaceManager.Editor : workspaceManager.Viewer;
+        string? root = layout.WindowOf("preview");
+        foreach (var (id, identity) in dockWindowIds)
+        {
+            if (identity.Mode != workspaceManager.Mode || identity.Root != root ||
+                !workspaceWindows.TryGet(id, out var window) || window == null) continue;
+            var viewport = workspaceWindows.Viewport(window, LayoutOptions);
+            var panels = new List<DockPanelRect>();
+            layout.Solve(identity.Root, new(0, 0, viewport.Width, viewport.Height), panels, []);
+            foreach (var panel in panels)
+            {
+                if (panel.Panel != "preview" || !panel.Active && !window.CleanPreview) continue;
+                var image = DetachedPreviewImage(DockBody(panel.Rect, !window.CleanPreview), viewport);
+                return Math.Max(minimum, (int)MathF.Round(image.W * viewport.PixelWidth / viewport.Width));
+            }
+        }
+        return minimum;
+    }
+
     // 主窗口与独立窗口共享分组、标题及内容边界。
     void DrawMainDockPanels(int w, int h, int pw, int ph, double time, bool editorWorkspace)
     {
@@ -66,8 +125,7 @@ public sealed partial class Viewer
                 }
                 string? selected = tabs.Length == 1 ? tabs[0].Panel : DrawDockTabs(layout, tabs);
                 if (selected == null) continue;
-                Rect body = tabs.Length == 1 ? bounds :
-                    new(bounds.X, bounds.Y + 30, bounds.W, Math.Max(0, bounds.H - 30));
+                Rect body = DockBody(bounds, tabs.Length != 1);
                 if (DockingEnabled) body = PanelRegistry.MainContent(selected, body);
                 inputPanelBounds = body;
                 Canvas.LimitClip(body);
@@ -91,8 +149,7 @@ public sealed partial class Viewer
     void DrawDetachedPreview(Rect body, UiViewport viewport, double time, bool editorWorkspace)
     {
         previewFrame = body;
-        previewImage = Canvas.PreviewRect(body, viewport.PixelWidth / (float)viewport.Width,
-            viewport.PixelHeight / (float)viewport.Height, false);
+        previewImage = DetachedPreviewImage(body, viewport);
         Canvas.Fill(body, Color.Hex(0x030204));
         using var unfaded = Canvas.Unfaded();
         if (editorWorkspace && !activeWorkspaceWindow.CleanPreview && textCanvas) DrawTextCanvas(previewImage, time);
@@ -275,7 +332,7 @@ public sealed partial class Viewer
                     string? selected = current.CleanPreview ? "preview" : DrawDockTabs(layout, tabs);
                     if (selected == null) continue;
                     Rect bounds = group.Key;
-                    Rect body = current.CleanPreview ? bounds : new(bounds.X, bounds.Y + 30, bounds.W, Math.Max(1, bounds.H - 30));
+                    Rect body = DockBody(bounds, !current.CleanPreview);
                     inputPanelBounds = body;
                     Canvas.LimitClip(body);
                     try

@@ -9,7 +9,11 @@ internal static class GimmickAuthoring
     static readonly VsmReference.Entry[] extraGimmicks =
     [
         new() { Id = "cgmk.changeskin", Kind = "mod", Name = "changeskin", Scope = "custom",
-            Category = "CGMK 1.14.2", Summary = "value2 即时切换整套皮肤：0 正常、1 stopmotion、2 extendnova、3 stargazers；添加时自动启用 ENABLE_SKIN_CHANGE，可在事件面板切换，随工程保存和导出。" },
+            Category = "CGMK 1.14.2 / Legacy200", Summary = "即时切换音符皮肤：0 正常、1 stopmotion、2 extendnova、3 stargazers、4 legacy200。不切换界面或背景粒子。添加时自动启用 ENABLE_SKIN_CHANGE。" },
+        new() { Id = "cgmk.uimode", Kind = "mod", Name = "uimode", Scope = "custom",
+            Category = "CGMK / Legacy200", Summary = "0 现代界面，1 旧版界面。即时切换 HUD、轨道、按键光柱和命中反馈，不改变音符皮肤或背景粒子。" },
+        new() { Id = "cgmk.bgparticles200", Kind = "mod", Name = "bgparticles200", Scope = "custom",
+            Category = "CGMK / Legacy200", Summary = "0 使用曲绘遮罩，1 使用旧版背景粒子。保留 particle_alpha 等控制，与 uimode 和 changeskin 独立。" },
         new() { Id = "frollsy.lr_slash", Kind = "mod", Name = "lr_slash", Scope = "custom",
             Category = "LR Extra Gimmicks", Summary = "竖向斜线：value1 向下取整并限制为 1–64（_ = 1），value2 为 GameMaker 打包颜色（255 = 红色，_ = 当前色）；duration 不影响生成条数。" },
         new() { Id = "frollsy.lr_slash_color", Kind = "mod", Name = "lr_slash_color", Scope = "custom",
@@ -133,7 +137,8 @@ internal static class GimmickAuthoring
             !new Regex(template.MatchPattern, RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100)).IsMatch(name))
             throw new FormatException("The name does not match the selected template (check identifier / lane range).");
         var scope = TargetScope(name, (template ?? Entry(name))?.Scope);
-        if (scope == "global" && proxy != -1) throw new FormatException("This mod requires GLOBAL (-1).");
+        if ((scope == "global" || CustomScope.IsPresentationCallback(name)) && proxy != -1)
+            throw new FormatException("This mod requires GLOBAL (-1).");
         if (scope == "proxy" && proxy < 0) throw new FormatException("This mod requires a proxy target.");
         ease = Easings.Normalize(ease.Trim());
         if (!Easings.IsKnown(ease)) throw new FormatException("Unknown easing.");

@@ -19,7 +19,10 @@ public sealed partial class Viewer
     /// <summary>绘制当前工作区及其界面。</summary>
     /// <param name="forcedWidth">可选的强制绘制宽度。</param>
     /// <param name="forcedHeight">可选的强制绘制高度。</param>
-    public void Draw(int? forcedWidth = null, int? forcedHeight = null)
+    public void Draw(int? forcedWidth = null, int? forcedHeight = null) => Draw(forcedWidth, forcedHeight, false);
+
+    // 完整场景截图沿用请求宽度，不受预览面板布局影响。
+    internal void Draw(int? forcedWidth, int? forcedHeight, bool sceneCapture)
     {
         // 即时模式按钮可能请求切换工作区，在下一帧之前统一应用，避免遍历旧模式面板时中途切换。
         if (workspaceTogglePending)
@@ -30,7 +33,7 @@ public sealed partial class Viewer
         drawingWorkspaceFrame = true;
         try
         {
-            DrawWorkspaceFrame(forcedWidth, forcedHeight);
+            DrawWorkspaceFrame(forcedWidth, forcedHeight, sceneCapture);
         }
         finally
         {
@@ -38,7 +41,7 @@ public sealed partial class Viewer
         }
     }
 
-    void DrawWorkspaceFrame(int? forcedWidth, int? forcedHeight)
+    void DrawWorkspaceFrame(int? forcedWidth, int? forcedHeight, bool sceneCapture)
     {
         activePointer = mainPointer;
         activeWorkspaceWindow = workspaceWindows.Main;
@@ -63,9 +66,8 @@ public sealed partial class Viewer
             measuredFps = measuredFps * retention + Math.Min(240, 1 / delta) * (1 - retention);
         }
         BeginUiMotion();
-        workspaceGeometry = WorkspaceGeometry.Create(w, h, editorMode && editor != null, LayoutOptions);
         var time = transport.Position;
-        Renderer.PresentationWidth = pw;
+        PreparePreviewLayout(w, h, pw, ph, sceneCapture);
         // 本帧全部 GPU 工作从这里开始，只在窗口线程执行：先渲染场景，再把 UI 画到离屏 uiTarget。
         using (Renderer.Preview(preferences.StackLimit, preferences.StackLimitLayers))
         {
@@ -125,7 +127,6 @@ public sealed partial class Viewer
             SaveProject();
         }
         Divider(24, 79, w - 48);
-        ViewerDockRects(w, h);
         DrawMainDockPanels(w, h, pw, ph, time, false);
         Divider(24, h - 55, w - 48);
         Canvas.Fill(new(24, h - 35, 5, 5), Busy ? red : soft);
@@ -278,20 +279,16 @@ public sealed partial class Viewer
 
     void DrawViewerPreview(Rect area, int w, int h, int pw, int ph, double time)
     {
-        float cx = area.X + PreviewHorizontalPadding, cw = Math.Max(1, area.W - 2 * PreviewHorizontalPadding), dy = area.Y - 91;
+        var frame = MainPreviewFrame(area, false);
+        float cx = frame.X, cw = frame.W, dy = area.Y - 91;
         Label(L.Get("02 / PREVIEW"), cx, dy + 102);
         Text(Current.IsEmpty ? L.Get("Open a chart or song folder") : Current.Title, cx, dy + 126, 22, white, max: cw - 10);
-        Text(Current.NativeGimmick.Data?.DisplayName ?? L.Get("CORE PROFILE"), cx, dy + 158, 10, soft, true);
-        bool stackLimit = preferences.StackLimit && (Current.NoteIndex.HasDensePreview || Current.Score.HasDensePreview);
-        Text(L.Format($"{Renderer.Final.Texture.Width} x {Renderer.Final.Texture.Height} / NEAREST")
-            + (stackLimit ? $" / STACK LIMIT {preferences.StackLimitLayers}" : ""), cx + cw - (stackLimit ? 315 : 205), dy + 158, 10, muted, true);
-        float previewY = area.Y + 83, previewH = Math.Max(1, area.H - 85);
-        var frame = new Rect(cx, previewY, cw, previewH);
+        DrawPreviewResolution(cx, dy + 158, cw);
+        float previewY = frame.Y, previewH = frame.H;
         previewFrame = frame;
         Canvas.Fill(frame, Color.Hex(0x030204));
         Canvas.Border(frame, line);
-        var image = Canvas.PreviewRect(new(cx + 1, previewY + 1, Math.Max(1, cw - 2), Math.Max(1, previewH - 2)),
-            pw / (float)w, ph / (float)h, integerScale);
+        var image = MainPreviewImage(frame, false, w, h, pw, ph);
         previewImage = image;
         // 歌曲画面不随工作区淡入淡出：直接展示 Renderer.Final，不另做一套预览渲染。
         using (Canvas.Unfaded())
@@ -315,6 +312,31 @@ public sealed partial class Viewer
             Canvas.Line(x, y, x + sx * 12, y, 2, soft);
             Canvas.Line(x, y, x, y + sy * 12, 2, soft);
         }
+    }
+
+    void DrawPreviewResolution(float x, float y, float width)
+    {
+        var artwork = Renderer.GuiArtworkSize;
+        var source = artwork ?? Renderer.ApplicationSize;
+        var output = Renderer.Final.Texture;
+        bool hd = source.Width >= 1280 && source.Height >= 720;
+        string role = artwork.HasValue
+            ? (hd ? L.Get("HD CG") : L.Get("CG"))
+            : (hd ? L.Get("HD SCENE") : L.Get("SCENE"));
+        string content = $"{role}  {source.Width} x {source.Height}";
+        string preview = L.Format($"PREVIEW {output.Width} x {output.Height}");
+        string stack = preferences.StackLimit && (Current.NoteIndex.HasDensePreview || Current.Score.HasDensePreview)
+            ? $" / STACK LIMIT {preferences.StackLimitLayers}" : "";
+        float contentWidth = fonts.Measure(content, 10, true);
+        string detail = $"  /  {preview} / {L.Get("NEAREST")}{stack}";
+        if (contentWidth + fonts.Measure(detail, 10, true) > width)
+            detail = $"  /  {preview}{stack}";
+        float left = Math.Max(x, x + width - contentWidth - fonts.Measure(detail, 10, true) - 2);
+        if (left > x + 12)
+            Text(Current.NativeGimmick.Data?.DisplayName ?? L.Get("CORE PROFILE"), x, y, 10, soft, true, left - x - 12);
+        Text(content, left, y, 10, hd ? soft : white, true, width);
+        if (left + contentWidth < x + width)
+            Text(detail, left + contentWidth, y, 10, muted, true, x + width - left - contentWidth);
     }
 
     void DrawViewerTransport(Rect area, double time)

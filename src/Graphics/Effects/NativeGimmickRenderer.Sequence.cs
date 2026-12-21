@@ -56,6 +56,8 @@ public sealed partial class NativeGimmickRenderer
             var q = ImageQuad.FromPixels(pose,0,0,sprite.Width,sprite.Height);
             canvas.Polygon(texture,q.TopLeft,q.TopRight,q.BottomLeft,q.BottomRight,Color.White.Alpha(alpha),shader:program);
             canvas.Flush();
+            RecordGuiArtwork(texture, q.TopLeft.X, q.TopLeft.Y,
+                q.BottomRight.X - q.TopLeft.X, q.BottomRight.Y - q.TopLeft.Y);
         }
         catch(Exception e) when (ResourcePaths.IsResourceError(e))
         {

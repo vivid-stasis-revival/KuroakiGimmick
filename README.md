@@ -6,7 +6,7 @@
 
 在同一条时间轴上编排 gimmick、图片、字幕、场景效果和窗口运动，并在歌曲场景中检查实际表现。
 
-![Version](https://img.shields.io/badge/version-0.2.1_%2F_27.3.1-94cddd?style=flat-square)
+![Version](https://img.shields.io/badge/version-0.2.1_%2F_27.3.2-94cddd?style=flat-square)
 ![.NET](https://img.shields.io/badge/.NET-10-b5a3e8?style=flat-square)
 ![Renderer](https://img.shields.io/badge/renderer-SDL3_GPU-94cddd?style=flat-square)
 ![Engine](https://img.shields.io/badge/engine-C%23_%2B_Rust-b5a3e8?style=flat-square)
@@ -72,7 +72,7 @@ KuroakiGimmick 的重点是**演出**，而不只是把 VSM 文本换一种方�
 
 ## 下载与平台支持
 
-当前版本为 **v0.2.1 / Build 27.3.1**，构建序号为 `2731`。
+当前版本为 **v0.2.1 / Build 27.3.2**，构建序号为 `2732`。
 
 [前往 GitHub Releases](https://github.com/vivid-stasis-revival/KuroakiGimmick/releases)
 
@@ -205,17 +205,27 @@ game="$HOME/Documents/VIVIDSTASIS.app/Contents/Resources/game.ios"
 
 省略输出目录时写入 `dist/kuroaki-assets/`。脚本不覆盖已有 ZIP 或 Shader 输出目录。请勿提交本地导出物。
 
-### 从本地游戏生成 KenomaGMK 独立素材包
+### 从本地 Assets 打包 KenomaGMK 素材
 
-生成器由 [KenomaGMK 子模块](ThirdParty/KenomaGMK/tools/kenoma-assets/README.md) 维护。初始化子模块后，可在 KG 根目录运行：
+初始化 [KenomaGMK 子模块](ThirdParty/KenomaGMK) 并准备好完整的本地 `Assets/` 后，在 KG 根目录用 Python 3.9+ 运行：
 
 ```bash
-./scripts/dump-pack-kenoma-assets.sh /path/to/game.ios
+python3 scripts/pack_kenoma_assets.py --assets Assets --output dist/KenomaGMK-local.zip
 ```
 
-默认输出到 KG 的 `dist/kenoma-assets/`，不需要旧 ZIP 或本地私有 `Assets/`。需要 Python 3.9+、Pillow、UndertaleModCli、FFmpeg 及本机游戏目录中的 `MOVIE/C2B_US_MIDSONG.mp4` 和 `Charts/stopmotion/COMMANDS.txt`。若数据文件单独存放，追加 `--resources /path/to/Resources`。
+打包器只收集引擎所需的资源，不覆盖已有 ZIP。当前子模块不包含旧版从 `game.ios` 直接生成 KenomaGMK 素材包的工具。
 
-已有完整本地素材、只想打包当前编辑结果时，用 `python3 scripts/pack_kenoma_assets.py --output dist/KenomaGMK-local.zip`。
+### CGM Legacy200（可选）
+
+在 KG 根目录运行 `python3 scripts/import_legacy200.py /path/to/CGM-2612181224.zip`，再重新构建或启动。脚本只从 CGM 包读取指定的 144 个 PNG，写入 `Assets/Legacy200/`，不执行模组脚本，也不覆盖已有目录。使用外置资源时，将该目录放进实际加载的 `Assets/`；打包器发现完整扩展时会自动收录。
+
+在 `obj_custom_gimmick` 谱面中可独立切换以下三项，均在事件起点生效，可在编辑器中搜索名称：
+
+- `uimode`：0 现代界面，1 旧版 HUD、轨道与命中效果。
+- `changeskin`：0–3 保留原皮肤，4 选择旧版音符。只有这一项需要 `ENABLE_SKIN_CHANGE: true`。
+- `bgparticles200`：1 显示未经曲绘乘色的旧版粒子，0 恢复曲绘遮罩。
+
+旧版 HUD 底图和分数字体不在 CGM 扩展中。缺少原图时使用几何底框和扩展字模；可在 `Assets/Legacy200/` 另放 `sp_gameplayoverlay_0.png`、`sp_scorefont_acc_new_16.png` 至 `_25.png` 及对应的 `sp_scorefont_ex_new` 字模。
 
 ### 移动端与 Switch 资源安装
 
@@ -750,7 +760,7 @@ dotnet run -c Release --no-build -- \
 
 ## 构建与发布
 
-当前应用版本为 **v0.2.1 / Build 27.3.1**。
+当前应用版本为 **v0.2.1 / Build 27.3.2**。
 
 最终版本号以 [KuroakiGimmick.csproj](KuroakiGimmick.csproj) 为准。
 

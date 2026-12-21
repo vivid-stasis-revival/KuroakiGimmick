@@ -223,6 +223,9 @@ public sealed partial class Viewer : IDisposable
                 else
                 {
                     // 主窗口交换链出现背压时仍需更新共享场景。
+                    var dims = WindowSize();
+                    if (dims.W > 0 && dims.H > 0 && dims.Pw > 0 && dims.Ph > 0)
+                        PreparePreviewLayout(dims.W, dims.H, dims.Pw, dims.Ph);
                     using (Renderer.Preview(preferences.StackLimit, preferences.StackLimitLayers))
                         Renderer.RenderInteractivePresentation(Current, transport.PresentationPosition, notes, effects);
                     Canvas.Flush();

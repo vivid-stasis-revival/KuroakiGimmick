@@ -44,6 +44,21 @@ public sealed partial class NativeGimmickRenderer
     readonly List<NativeTextCommand> behaviorText = [];
     readonly List<NativeRectCommand> behaviorRects = [];
 
+    // Preview metadata only. A GUI image bypasses the gameplay surface. Record the
+    // submitted texture, never a declared but inactive sprite or a shader sampler.
+    internal RenderPipeline.Extent? GuiArtworkSize { get; private set; }
+    internal void BeginGuiArtwork() => GuiArtworkSize = null;
+
+    void RecordGuiArtwork(Texture texture, double x, double y, double width, double height)
+    {
+        var screen = RenderPipeline.LogicalExtent;
+        if (texture.Width <= screen.Width || texture.Height <= screen.Height ||
+            width == 0 || height == 0 || Math.Max(x, x + width) <= 0 || Math.Min(x, x + width) >= screen.Width ||
+            Math.Max(y, y + height) <= 0 || Math.Min(y, y + height) >= screen.Height) return;
+        if (GuiArtworkSize is not { } currentSize || texture.Width * texture.Height >= currentSize.Width * currentSize.Height)
+            GuiArtworkSize = new(texture.Width, texture.Height);
+    }
+
     void DrawBehaviorSprites(Session session)
     {
         if (behaviorSprites.Count == 0) return;
@@ -59,6 +74,14 @@ public sealed partial class NativeGimmickRenderer
             canvas.SceneSprite(cmd, texture, new(spec.Width, spec.Height), new(spec.OriginX, spec.OriginY));
         else if (cmd.StretchToScreen)
             canvas.SceneSprite(cmd, texture, new(texture.Width, texture.Height), default);
+        else return;
+
+        if (cmd.Stage != GimmickStages.Gui || cmd.Alpha <= 0) return;
+        if (cmd.StretchToScreen)
+            RecordGuiArtwork(texture, 0, 0, 320, 180);
+        else if (spec != null)
+            RecordGuiArtwork(texture, cmd.Position.X - spec.OriginX * cmd.Scale.X, cmd.Position.Y - spec.OriginY * cmd.Scale.Y,
+                spec.Width * cmd.Scale.X, spec.Height * cmd.Scale.Y);
     }
 
     readonly List<SceneStageCommand> orderedStage = [];

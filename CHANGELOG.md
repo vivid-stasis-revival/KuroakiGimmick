@@ -2,6 +2,14 @@
 
 版本以 `KuroakiGimmick.csproj` 为准。16.2 及更早的开发记录可通过 Git 历史查看。
 
+## v0.2.1 / 27.3.2
+
+- 支持 CGM Legacy200：界面（`uimode`）、4 号音符皮肤（`changeskin`）和背景粒子（`bgparticles200`）可独立切换，支持倒拖与导出。[可选素材安装](README.md#cgm-legacy200可选)。
+- 更新 KenomaGMK 至 `ec48fde`。修复原版演出在变速点选错 BPM 导致的动画时长偏差，以及 Extendnova、Libertia 等场景的 CG 噪声采样。
+- 修正 Story / Rhythm 切换、判定与 HUD 显示、Angelstar 棋盘效果和 STARCRASHERS 高清场景。预览分辨率随实际面板大小调整，分开标明高清 CG、场景和预览尺寸。
+- 新建字幕可绑定已有动画，支持修复失去关联的字幕轨道。
+- 从本地 Assets 打包 KenomaGMK 时包含曲目 ID 索引和音符裁剪、原点数据。游戏素材仍需单独准备。
+
 ## KuroakiGimmick 27.3.1 — 生日快乐Kuroaki。
 
 - 默认使用轻量 SGV，内置 VSM、VSP、CMPF 及图片资源，不再生成 .kuroaki 文件夹。

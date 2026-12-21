@@ -14,8 +14,7 @@ public sealed partial class Viewer
             string vsm = $"!obj:{objectName}\n!proxies:{(proxy ? 1 : 0)}\n" +
                 "0,0,linear,0,0,uialpha,-1\n0,0,linear,0,0,particle_alpha,-1\n" + mods;
             var session = new Session(new ViewerProject { RoomPreset = "none", Profile = "core", GameUiEnabled = false, RenderWidth = 320 }, editedVsm: vsm);
-            Renderer.Render(session, 1, notes: true, effects: false);
-            return Canvas.Read(Renderer.Final);
+            return ReadUnfilteredSource(session, 1);
         }
         bool Gray(byte[] pixels, int x, int y)
         {

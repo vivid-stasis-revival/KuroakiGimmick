@@ -35,7 +35,8 @@ public sealed partial class NativeGimmickRenderer
             }
         }
         int count = definition.PostPasses.Count + (mode == null ? 0 : 1);
-        Target Scratch(int slot)=>attachments.ForPass(slot==0?Slot.PostA:Slot.PostB,new(output.Texture.Width,output.Texture.Height));
+        // 6222 Draw GUI Begin 的中间 surface 跟随 application；解绑后的最后一遍才画到 GUI。
+        Target Scratch(int slot)=>attachments.ForPass(slot==0?Slot.PostA:Slot.PostB,new(input.Width,input.Height));
         KenomaGMK.Graphics.Scene.RenderPipeline.ExecuteChain(input,count,Scratch,static t=>t.Texture,
             (i,source,target)=>
             {
@@ -51,7 +52,8 @@ public sealed partial class NativeGimmickRenderer
     /// sampler 绑定从单元 1 开始（0 留给 gm_BaseTexture）。
     /// </summary>
     private bool ApplyShader(Target output, Texture input, Session session, double time, GimmickShaderMode mode, bool preserveAlpha = false,
-        KenomaGMK.Graphics.Scene.NativeShaderPass? evaluated = null)
+        KenomaGMK.Graphics.Scene.NativeShaderPass? evaluated = null,
+        KenomaGMK.Graphics.Scene.NativeSurfaceCommand? surface = null)
     {
         var pinned = new List<Texture>();
         if (current == null || !current.IsModeAvailable(mode) || failedModes.Contains(mode) || !shaders.TryGetValue(mode.Shader, out var shader))
@@ -63,7 +65,15 @@ public sealed partial class NativeGimmickRenderer
             var pass = evaluated ?? RoomEffectEvaluator.ToShaderPass(mode,scalar=>scalar.Value(session.Timeline,time));
             var inputs = ResolveImages(shader,pass,input,pinned);
             canvas.Flush();
-            canvas.Pass(output,input,shader,program=>program.BindMaterial(pass,inputs,input,time),preserveAlpha:preserveAlpha);
+            if (surface != null)
+            {
+                // Draw the transformed application quad on the active GUI target.
+                // A full-screen intermediate here would quantize the shader before rotation/zoom.
+                shader.BindMaterial(pass, inputs, input, time);
+                canvas.SceneSurface(input, surface.SourceRect, surface.Transform, surface.Alpha, shader);
+                canvas.Flush();
+            }
+            else canvas.Pass(output,input,shader,program=>program.BindMaterial(pass,inputs,input,time),preserveAlpha:preserveAlpha);
             return true;
         }
         catch (Exception exception) when (ResourcePaths.IsResourceError(exception))

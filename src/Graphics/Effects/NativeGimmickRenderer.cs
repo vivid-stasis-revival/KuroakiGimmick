@@ -19,6 +19,7 @@ public sealed partial class NativeGimmickRenderer : IDisposable
     Target mask => attachments[Slot.Mask];
     private readonly Shader roomLayerComposite;
     readonly bool ownsRoomComposite;
+    readonly (string Path, Texture Image)? sharedNoisePage;
     private NativeGimmickProfile? current;
     private GimmickDrawScheduler? scheduler;
     private readonly Dictionary<(string Path, bool Repeat, bool Linear), Texture> textures = [];
@@ -39,9 +40,11 @@ public sealed partial class NativeGimmickRenderer : IDisposable
     /// <summary>为指定画布初始化原版对象绘制资源。</summary>
     /// <param name="canvas">提交绘制命令的画布。</param>
     public NativeGimmickRenderer(Canvas canvas) : this(canvas,null,null) { }
-    internal NativeGimmickRenderer(Canvas canvas,KenomaGMK.SDL3.FrameTargets<Target>? shared, Shader? composite)
+    internal NativeGimmickRenderer(Canvas canvas,KenomaGMK.SDL3.FrameTargets<Target>? shared, Shader? composite,
+        (string Path, Texture Image)? sharedNoisePage = null)
     {
         this.canvas = canvas;
+        this.sharedNoisePage = sharedNoisePage;
         ownsAttachments=shared==null;
         attachments=shared??new((slot,w,h)=>new(canvas.Gpu,w,h,linear:KenomaGMK.Graphics.Scene.RenderPipeline.LinearSampling(slot)),t=>t.Dispose(),_=>canvas.Flush());
         roomLayerComposite = composite ?? new(canvas.Gpu,Canvas.VertexSource,SceneRenderer.CompositeFragmentSource);
@@ -109,6 +112,9 @@ public sealed partial class NativeGimmickRenderer : IDisposable
         {
             return null;
         }
+        // CustomEffects owns this texture across song changes. Do not cache or dispose it here.
+        if (repeat && !linear && sharedNoisePage is { } page && page.Path == path)
+            return page.Image;
         var key = (path, repeat, linear);
         if (textures.TryGetValue(key, out var image))
         {

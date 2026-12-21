@@ -16,6 +16,7 @@ public sealed partial class SceneRenderer
     {
         if (session.NativeGimmick.HasBehavior("jacket-particles")) return;
         var timeline = session.Timeline;
+        bool legacyDust = timeline.LegacyParticlesAt(time) && Legacy200Assets.Available;
         double alpha = timeline.Get("particle_alpha", time);
         var now = timeline.ParticleOffset(time);
         for (int i = LowerBound(timeline.Particles, time - 4, p => p.Time); i < timeline.Particles.Count && timeline.Particles[i].Time <= time; i++)
@@ -37,7 +38,8 @@ public sealed partial class SceneRenderer
             if (!AmbientDust.TryPose(p,time,offset,out var position,out var fade)) continue;
             // pt_diamonddust 是 9×9、四帧、原点 (4,4) 的精灵。
             // 保留其透明中心与逐帧菱形描边，不用实心方块近似。
-            canvas.Quad(dustTextures[p.Frame], new(position.X - 4, position.Y - 4, 9, 9), Color.Hsv(p.Hue,
+            var sprite = legacyDust ? LegacySprite("sp_lg_diamonddust", p.Frame) : dustTextures[p.Frame];
+            canvas.Quad(sprite, new(position.X - 4, position.Y - 4, 9, 9), Color.Hsv(p.Hue,
                 p.Saturation).Alpha((p.Burst ? 1 : alpha) * fade));
         }
     }

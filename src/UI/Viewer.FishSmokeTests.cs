@@ -6,6 +6,39 @@ namespace KuroakiGimmick.UI;
 
 public sealed partial class Viewer
 {
+    // 以玩法源像素为索引的测试必须显式请求同尺寸目标，不能沿用上次窗口的像素宽度。
+    byte[] ReadUnfilteredSource(Session session, double time, bool notes = true)
+    {
+        int previous = Renderer.PresentationWidth;
+        try
+        {
+            Renderer.PresentationWidth = session.Project.RenderWidth;
+            Renderer.Render(session, time, notes, effects: false);
+            if (Renderer.Final.Texture.Width != session.Project.RenderWidth)
+                throw new InvalidOperationException("Unexpected source pixel grid.");
+            return Canvas.Read(Renderer.Final);
+        }
+        finally { Renderer.PresentationWidth = previous; }
+    }
+
+    // 关闭 FX 不会关闭 Draw GUI。检查源像素是否原样最近邻放大，而不是要求最终画布缩小。
+    void CheckUnfilteredPresentation(Session session, int sourceWidth, int width)
+    {
+        Renderer.Render(session, 1, notes: false, effects: false);
+        if (Renderer.Final.Texture.Width != width || width % sourceWidth != 0)
+            throw new InvalidOperationException("Unexpected unfiltered presentation grid.");
+        var pixels = Canvas.Read(Renderer.Final);
+        var source = ReadUnfilteredSource(session, 1, notes: false);
+        int scale = width / sourceWidth;
+        for (int y = 0; y < width * 9 / 16; y++)
+            for (int x = 0; x < width; x++)
+            {
+                int from = (y / scale * sourceWidth + x / scale) * 4;
+                if (!pixels.AsSpan((y * width + x) * 4, 4).SequenceEqual(source.AsSpan(from, 4)))
+                    throw new InvalidOperationException($"Unfiltered pixel changed: {sourceWidth} → {width}, ({x}, {y}).");
+            }
+    }
+
     void SmokeFish()
     {
         int previousWidth = Renderer.PresentationWidth;
@@ -42,9 +75,7 @@ public sealed partial class Viewer
                             }
                         if (differences < 100)
                             throw new InvalidOperationException($"Fish is still pixelated: source={sourceWidth}, output={width}, proxy={proxy}.");
-                        Renderer.Render(session, 1, notes: false, effects: false);
-                        if (Renderer.Final.Texture.Width != sourceWidth)
-                            throw new InvalidOperationException("Disabling fish effects did not restore source resolution.");
+                        CheckUnfilteredPresentation(session, sourceWidth, width);
                     }
                 }
         }
@@ -83,9 +114,7 @@ public sealed partial class Viewer
                             throw new InvalidOperationException("The hdistort frame did not change at the second song time.");
                         previousPixels = pixels;
                     }
-                    Renderer.Render(session, 1, notes: false, effects: false);
-                    if (Renderer.Final.Texture.Width != sourceWidth)
-                        throw new InvalidOperationException("Disabled hdistort must not change the output resolution.");
+                    CheckUnfilteredPresentation(session, sourceWidth, width);
                 }
             }
         }

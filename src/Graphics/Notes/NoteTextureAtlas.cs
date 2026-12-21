@@ -9,7 +9,8 @@ internal static class NoteTextureAtlas
     internal sealed record Source(string File, ImageResult Image);
     internal static (Dictionary<string, Texture> Textures, Dictionary<string, Rect> Regions) Load(GpuDevice gpu, NoteSkinProfile profile)
         => Load(gpu, profile.Frames);
-    internal static (Dictionary<string, Texture> Textures, Dictionary<string, Rect> Regions) Load(GpuDevice gpu, IEnumerable<NoteSkinFrame> frames, bool white = false)
+    internal static (Dictionary<string, Texture> Textures, Dictionary<string, Rect> Regions) Load(GpuDevice gpu,
+        IEnumerable<NoteSkinFrame> frames, bool white = false, Func<NoteSkinFrame, Stream>? open = null)
     {
         var allFrames = frames.ToArray();
         const int pageSize = 4096, padding = 1;
@@ -20,7 +21,7 @@ internal static class NoteTextureAtlas
         {
             foreach (var frame in allFrames.GroupBy(f => f.File, StringComparer.Ordinal).Select(g => g.First()))
             {
-                using var input = File.OpenRead(frame.File);
+                using var input = open == null ? File.OpenRead(frame.File) : open(frame);
                 var image = ImageResult.FromStream(input, ColorComponents.RedGreenBlueAlpha);
                 if (frame.ExpectedTextureWidth is int ew && image.Width != ew || frame.ExpectedTextureHeight is int eh && image.Height != eh)
                     throw new InvalidDataException($"Note texture size does not match its dump manifest: {Path.GetFileName(frame.File)} is {image.Width}x{image.Height}.");

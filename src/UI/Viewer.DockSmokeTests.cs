@@ -21,11 +21,22 @@ public sealed partial class Viewer
         // 这些坐标按 1440×940 逻辑界面设计，隔离用户 DPI、缩放和布局设置，避免把分隔条点击送到工具栏。
         preferences.Workspace = new WorkspaceLayout { UiScale = 1, FollowDisplayScale = false };
         ResetDockWorkspaces();
+        void CheckPreviewGrid(float dpi)
+        {
+            float physical = Math.Max(320, previewImage.W * dpi);
+            if (Math.Abs(Renderer.PresentationWidth - physical) > .51f)
+                throw new InvalidOperationException("Presentation width must follow the fitted preview, not its host window.");
+            int aligned = (Renderer.PresentationWidth + 15) / 16 * 16;
+            int expected = Math.Max(Renderer.ApplicationSize.Width, aligned);
+            if (Renderer.Final.Texture.Width != expected || Renderer.Final.Texture.Height != expected / 16 * 9)
+                throw new InvalidOperationException("Preview lost the application grid or the GUI target.");
+        }
         Sdl.SDL_SetWindowSize(host.Window, 1440, 940);
         Sdl.SDL_Delay(30);
         if (editorMode) ToggleWorkspace();
         Draw(1440, 940);
         host.Gpu.Submit();
+        CheckPreviewGrid(1);
         if (new ViewerSettings().DockableWorkspaceEnabled || workspaceWindows.Windows.Count != 1 ||
             !dockPanelRects.Any(p => p.Panel == "preview" && p.Active))
             throw new InvalidOperationException("Classic workspace must be the default.");
@@ -203,6 +214,7 @@ public sealed partial class Viewer
                 var vp = workspaceWindows.Viewport(window, LayoutOptions);
                 using (BindPointer(window))
                 {
+                    CheckPreviewGrid(vp.PixelWidth / (float)vp.Width);
                     if (previewFrame.X != 0 || previewFrame.Y != 0 ||
                         Math.Abs(previewFrame.W - vp.Width) > .01 || Math.Abs(previewFrame.H - vp.Height) > .01 ||
                         previewImage.X < previewFrame.X || previewImage.Y < previewFrame.Y ||
@@ -500,6 +512,7 @@ public sealed partial class Viewer
                 var vp = workspaceWindows.Viewport(window, LayoutOptions);
                 using (BindPointer(window))
                 {
+                    CheckPreviewGrid(vp.PixelWidth / (float)vp.Width);
                     var context = new PanelContext(window.Key, id, previewFrame, vp,
                         new System.Numerics.Vector2(previewImage.X + previewImage.W / 2,
                             previewImage.Y + previewImage.H / 2), true);

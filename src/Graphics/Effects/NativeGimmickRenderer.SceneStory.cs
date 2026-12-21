@@ -27,16 +27,6 @@ public sealed partial class NativeGimmickRenderer
             time * 1000, sceneStorySprites, sceneStoryRects);
     }
 
-    internal bool HasStoryGui(Session session, double time)
-    {
-        if (session.NativeGimmick.Data?.Sequence is not { } sequence) return false;
-        if (sequence.Story.Count > 0 && NativeStoryState.ActiveWindow(sequence, time,
-            trigger => session.Timeline.SequenceTriggerTime(trigger) <= time) != null) return true;
-        if (sequence.SceneActions.Count == 0) return false;
-        SampleSceneStory(session, time);
-        return sceneStorySprites.Exists(sprite => !sprite.StretchToScreen && sprite.Alpha > 0);
-    }
-
     /// <summary>o_bg 在普通 Draw 阶段绘制，先于该对象 GUI-Begin 的后处理。</summary>
     /// <param name="session">提供谱面、时间轴及已加载资源的会话。</param>
     /// <param name="time">采样时刻，单位为秒。</param>

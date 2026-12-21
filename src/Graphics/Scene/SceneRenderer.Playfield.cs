@@ -56,6 +56,7 @@ public sealed partial class SceneRenderer
     void DrawNotes(Session session, double t, bool drawNotes)
     {
         var map = session.Timeline;
+        bool legacy = map.LegacyUiAt(t) && Legacy200Assets.Available;
         double M(string n) => map.Get(n, t);
         double beat = map.Bpm.Beat(t);
         canvas.Begin(field, RenderWidth, RenderHeight, 320, 180, new(0, 0, 0, 0));
@@ -76,7 +77,7 @@ public sealed partial class SceneRenderer
             // o_pressindicator (-360) sits between notes (-350) and feedback (-375).
             // Split only this VSP interval; the beam follows the field into proxies and FX.
             const double beamPriority = 360;
-            if (drawNotes && session.Project.LaneBeamOpacity > 0 && low <= beamPriority && beamPriority < high)
+            if (!legacy && drawNotes && session.Project.LaneBeamOpacity > 0 && low <= beamPriority && beamPriority < high)
             {
                 DrawImages(session, t, low, beamPriority, field);
                 DrawLaneBeams(session, t, ui);
@@ -84,6 +85,15 @@ public sealed partial class SceneRenderer
             }
             DrawImages(session, t, low, high, field);
         });
+        // Legacy stock beams and hit particles move to depth -1000. Indicators
+        // stay in their original depth band, underneath covers.
+        if (legacy && drawNotes)
+        {
+            DrawLaneBeams(session, t, ui, legacy: true);
+            canvas.Clip(new(0, 0, 320, TrackBottom));
+            try { DrawJudgmentEffects(session, t, legacy: true, particlesOnly: true); }
+            finally { canvas.Clip(null); }
+        }
         canvas.Flush();
 
         void DrawLayer(PlayfieldLayerBands.Layer layer)
@@ -95,7 +105,8 @@ public sealed partial class SceneRenderer
                     // 灰色的 hold/判定区有自己独立的透明度。
                     if (drawNotes)
                     {
-                        canvas.Quad(laneTexture, new(0, 0, 320, 180), Color.White.Alpha(ui));
+                        if (legacy) DrawLegacyRails(ui);
+                        else canvas.Quad(laneTexture, new(0, 0, 320, 180), Color.White.Alpha(ui));
                     }
                     break;
                 case PlayfieldLayerBands.Layer.AfterRails:
@@ -132,7 +143,9 @@ public sealed partial class SceneRenderer
                     {
                         // 原始轨道与灰色判定背景延伸到 y=180；只有音符裁到 y=165。
                         // 固定 HUD 自行覆盖底栏，uialpha=0 时仍应能看见完整灰色区域。
-                        canvas.Quad(nativeSequence.HoldOverlay(session, t) ?? holdOverlay, new(0, 0, 320, 180), Color.White.Alpha(M("holdoverlayalpha")));
+                        var receptors = nativeSequence.HoldOverlay(session, t) ??
+                            (legacy ? LegacySprite("sp_lg_asset_receptors") : holdOverlay);
+                        canvas.Quad(receptors, new(0, 0, 320, 180), Color.White.Alpha(M("holdoverlayalpha")));
                     }
                     break;
                 case PlayfieldLayerBands.Layer.BeforeNotes:
@@ -157,7 +170,7 @@ public sealed partial class SceneRenderer
                     if (drawNotes)
                     {
                         canvas.Clip(new(0, 0, 320, TrackBottom));
-                        try { DrawJudgmentEffects(session, t); }
+                        try { DrawJudgmentEffects(session, t, legacy); }
                         finally { canvas.Clip(null); }
                     }
                     break;
@@ -192,9 +205,8 @@ public sealed partial class SceneRenderer
             double xOffset = M("xoffset"), beatMotion = M("beat"), noteRotation = M("noterot");
             double bpmAtBeat = map.Bpm.BpmAtBeat(beat);
             bool custom = session.Chart.ObjectName == "obj_custom_gimmick";
-            // changeskin 是离散枚举轨；Timeline 在事件起点直接写 To，不做 from->to tween。
-            // 所有轨道同时换整套 lane_sprites；越界由 NoteSkin 折回正常皮肤。
-            int noteSkinIndex = session.SkinChangeEnabled ? (int)M("changeskin") : 0;
+            // changeskin 的离散回调独立于 UI、粒子；缺少可选贴图时沿用默认皮肤。
+            int noteSkinIndex = noteSkin.CustomIndex(map, t);
             if (NativeNoteSkinState.Name(session.NativeGimmick.Data, t, name => M(name)) is { } nativeSkin)
                 noteSkinIndex = noteSkin.Index(nativeSkin);
             var scrollByLane = noteScrollCache;

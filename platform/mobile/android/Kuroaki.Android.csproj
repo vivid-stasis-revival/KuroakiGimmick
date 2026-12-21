@@ -8,7 +8,7 @@
     <DefineConstants>$(DefineConstants);KG_ANDROID</DefineConstants>
     <ApplicationId>io.github.kuroakigimmick.mobile</ApplicationId>
     <ApplicationTitle>Kuroaki/Gimmick</ApplicationTitle>
-    <ApplicationVersion>2731</ApplicationVersion>
+    <ApplicationVersion>2732</ApplicationVersion>
     <ApplicationDisplayVersion>0.2.1</ApplicationDisplayVersion>
     <AndroidPackageFormats>apk</AndroidPackageFormats>
     <AndroidUseAssemblyStore>true</AndroidUseAssemblyStore>

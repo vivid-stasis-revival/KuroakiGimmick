@@ -383,7 +383,7 @@ internal static class Program
                     if(Directory.EnumerateFileSystemEntries(tracePath).Any())throw new IOException("Pass capture requires an empty directory.");
                     viewer.Renderer.CaptureNextFramePasses=Path.GetFullPath(tracePath);
                 }
-                viewer.Draw(1440, 940);
+                viewer.Draw(1440, 940, sceneCapture: options.ContainsKey("scene") || options.ContainsKey("pass-capture"));
                 string output = Path.GetFullPath(options.GetValueOrDefault("out", "KuroakiGimmick.ppm"));
                 // --scene 取渲染器离屏结果，否则取带 GUI 覆盖层的界面目标；两者不是同一张图。
                 ExportFiles.Write(output, overwriteExports,
