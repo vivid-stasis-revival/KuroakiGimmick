@@ -2,6 +2,11 @@
 
 版本以 `KuroakiGimmick.csproj` 为准。16.2 及更早的开发记录可通过 Git 历史查看。
 
+## v0.2.1 / 27.3.3
+
+- 安全更新：使用 .NET 10.0.16 重新构建，修复 JSON 和 ZIP 处理的拒绝服务问题（CVE-2026-136570、CVE-2026-133285）。
+- 桌面发布包更新至 FFmpeg 9.1（CVE-2026-154752）。请替换完整安装包；如通过 KUROAKI_FFMPEG 指定了外部程序，也需单独更新。
+
 ## v0.2.1 / 27.3.2
 
 - 支持 CGM Legacy200：界面（`uimode`）、4 号音符皮肤（`changeskin`）和背景粒子（`bgparticles200`）可独立切换，支持倒拖与导出。[可选素材安装](README.md#cgm-legacy200可选)。

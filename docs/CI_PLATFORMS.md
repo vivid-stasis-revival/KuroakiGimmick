@@ -15,7 +15,7 @@ The key is decoded only to runner temporary storage (mode 0600), removed in an `
 
 ## Mobile toolchains
 
-The handoff source targets .NET 10 mobile. CI pins SDK 10.0.101 / workload set 10.0.101.1, Xcode 26.2 for iOS, Android SDK 36 / NDK 29.0.14206865 and Java 21. SDK/runtime 9 is installed for the host shader baker and AOT audit. SDL 3.4.18 is downloaded from its official GitHub release with a SHA-256 check. Public built-in shaders are baked during build. Private resources are excluded using `--external-assets` and `KuroakiExternalAssets=true`.
+The handoff source targets .NET 10 mobile. CI pins SDK 10.0.116 (runtime 10.0.16) / workload set 10.0.101.1, Xcode 26.2 for iOS, Android SDK 36 / NDK 29.0.14206865 and Java 21. SDK/runtime 9 is installed for the host shader baker and AOT audit. SDL 3.4.18 is downloaded from its official GitHub release with a SHA-256 check. Public built-in shaders are baked during build. Private resources are excluded using `--external-assets` and `KuroakiExternalAssets=true`.
 
 Signing property reference: https://learn.microsoft.com/en-us/dotnet/android/building-apps/build-properties#androidsigningkeypass
 

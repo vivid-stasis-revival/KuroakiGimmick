@@ -21,25 +21,23 @@ import urllib.request
 import zipfile
 
 
-# BtbN's 2026-09-30 build is the retained month-end snapshot.
-# The macOS binary is separately built for Apple Silicon and includes libx264.
-# Archive hashes are from the corresponding GitHub Release asset metadata.
+# November monthly builds include the ASF fix. Apple Silicon builds from verified source.
 SOURCES = {
     "win-x64": {
-        "url": "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-09-30-13-08/ffmpeg-n8.1.3-9-g29e619e767-win64-gpl-8.1.zip",
-        "sha256": "7b801cdd3a1a0bb54ae6f572187e68b4ed54f52086cfee133fab2180bfb429fa",
+        "url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-win64-gpl-9.1.zip",
+        "sha256": "9eed0a1d7afe36f2ecb44c03104a545c62ef87cc017f7d862ea18bffe0204a14",
         "archive": "zip",
         "executable": "ffmpeg.exe",
     },
     "osx-arm64": {
-        "url": "https://github.com/vanloctech/ffmpeg-macos/releases/download/ffmpeg-2026.06.11/ffmpeg-macos-arm64.tar.gz",
-        "sha256": "26f5133f88d5ab1254cc03499acef42dae2dbc574dd26e0dade8c968420127e9",
-        "archive": "tar.gz",
+        "url": "https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz",
+        "sha256": "1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433",
+        "archive": "source",
         "executable": "ffmpeg",
     },
     "linux-x64": {
-        "url": "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-09-30-13-08/ffmpeg-n8.1.3-9-g29e619e767-linux64-gpl-8.1.tar.xz",
-        "sha256": "97ce978979194b5cf7e06a5e68020dbdaa7a4f3294c5452b6a1bc347100dbb79",
+        "url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-linux64-gpl-9.1.tar.xz",
+        "sha256": "1baa4ab43583a6c9882e7c7e61ed3bf16f8f09254c9a4265d616c30fe1fdf173",
         "archive": "tar.xz",
         "executable": "ffmpeg",
     },
@@ -119,7 +117,10 @@ def verify_codec_smoke_test(executable: Path, workdir: Path) -> None:
         [str(executable), "-hide_banner", "-version"],
         check=True, capture_output=True, text=True, timeout=20,
     )
-    print(version.stdout.splitlines()[0], flush=True)
+    label = version.stdout.splitlines()[0]
+    print(label, flush=True)
+    if not label.startswith(("ffmpeg version 9.1 ", "ffmpeg version n9.1-")):
+        raise RuntimeError("Unexpected FFmpeg build: " + label)
     probe = workdir / "encode-smoke.mp4"
     # K/G requires both the libx264 video encoder and the native AAC encoder.
     # Encode an actual tiny MP4, not just a version/codec-list probe.
@@ -152,7 +153,11 @@ def main() -> None:
         staging = Path(stage)
         archive = staging / ("ffmpeg." + package["archive"].replace(".", "-"))
         download_verified(package["url"], package["sha256"], archive)
-        extract_exact_executable(archive, package["archive"], package["executable"], executable)
+        if package["archive"] == "source":
+            subprocess.run(["bash", str(Path(__file__).with_name("build_ffmpeg_macos.sh")),
+                            str(archive), str(executable)], check=True)
+        else:
+            extract_exact_executable(archive, package["archive"], package["executable"], executable)
         verify_macos_linkage(executable)
         verify_codec_smoke_test(executable, staging)
     (destination / "FFMPEG-BUILDINFO.txt").write_text(
@@ -160,8 +165,8 @@ def main() -> None:
         "Binary source: " + package["url"] + "\n"
         "Archive SHA-256: " + package["sha256"] + "\n"
         "License notices: THIRD_PARTY_NOTICES.md and ThirdParty/FFmpeg-*.txt\n"
-        "Source/build scripts: https://github.com/BtbN/FFmpeg-Builds "
-        "and https://github.com/vanloctech/ffmpeg-macos\n",
+        "Source/build scripts: https://github.com/FFmpeg-Builds/FFmpeg-Builds "
+        "and KuroakiGimmick/scripts/ci/build_ffmpeg_macos.sh\n",
         encoding="utf-8",
     )
     print(f"Bundled tested FFmpeg: {executable}", flush=True)

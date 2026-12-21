@@ -146,7 +146,7 @@ jobs:
       - uses: actions/setup-dotnet@v6
         id: dotnet
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: '10.0.405'
 
       - name: Select the installed SDK
         shell: bash
@@ -186,6 +186,10 @@ jobs:
           set -euo pipefail
           source scripts/rust-native-common.sh
           kg_rust_publish '${{ matrix.rid }}' 'artifacts/${{ matrix.rid }}'
+
+      - name: Install static encoder build dependencies
+        if: runner.os == 'macOS'
+        run: brew install x264 pkgconf
 
       - name: Bundle verified FFmpeg for desktop MP4 export
         shell: bash
@@ -328,10 +332,10 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: |
-            10.0.101
+            10.0.116
       - name: Select pinned mobile SDK
         shell: bash
-        run: printf '{"sdk":{"version":"10.0.101","rollForward":"disable"}}\n' > global.json
+        run: printf '{"sdk":{"version":"10.0.116","rollForward":"disable"}}\n' > global.json
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
