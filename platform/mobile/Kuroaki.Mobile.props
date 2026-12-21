@@ -7,7 +7,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <DefineConstants>$(DefineConstants);KG_MOBILE</DefineConstants>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
-    <RuntimeFrameworkVersion>10.0.16</RuntimeFrameworkVersion>
+    <TargetLatestRuntimePatch>true</TargetLatestRuntimePatch>
     <PublishAot>false</PublishAot>
     <PublishSingleFile>false</PublishSingleFile>
     <InvariantGlobalization>false</InvariantGlobalization>
@@ -17,6 +17,20 @@
     <InformationalVersion Condition="'$(InformationalVersion)' == ''">v0.2.1 / 27.3.3</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>
+  <!-- The Xcode-compatible workload set pins Mono to 10.0.1. Apply the security
+       floor only to .NET, not the separately versioned iOS and Android packs. -->
+  <Target Name="KGMobileRuntimeFloor" BeforeTargets="ProcessFrameworkReferences">
+    <ItemGroup>
+      <KnownRuntimePack Update="Microsoft.NETCore.App"
+          Condition="'%(KnownRuntimePack.TargetFramework)' == 'net10.0' and '%(KnownRuntimePack.RuntimePackLabels)' == 'Mono' and $([MSBuild]::VersionLessThan('%(KnownRuntimePack.LatestRuntimeFrameworkVersion)', '10.0.16'))"
+          LatestRuntimeFrameworkVersion="10.0.16" />
+    </ItemGroup>
+  </Target>
+  <Target Name="KGVerifyMobileRuntime" AfterTargets="ProcessFrameworkReferences">
+    <Message Importance="high" Text="Mobile pack: %(RuntimePack.Identity) %(RuntimePack.NuGetPackageVersion)" />
+    <Error Condition="'%(RuntimePack.FrameworkName)' == 'Microsoft.NETCore.App' and $([MSBuild]::VersionLessThan('%(RuntimePack.NuGetPackageVersion)', '10.0.16'))"
+           Text="Mobile .NET runtime must be 10.0.16 or newer." />
+  </Target>
   <ItemGroup>
     <Compile Include="$(KGRoot)/src/**/*.cs" />
     <Using Include="KenomaGMK.Runtime.Mpf.MpfScriptLanguage" Alias="MpfScriptLanguage" />
