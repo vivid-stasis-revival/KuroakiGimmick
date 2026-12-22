@@ -1,3 +1,4 @@
 [submodule "ThirdParty/KenomaGMK"]
 	path = ThirdParty/KenomaGMK
 	url = ../KenomaGMK
+	branch = master
