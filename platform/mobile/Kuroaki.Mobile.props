@@ -13,8 +13,8 @@
     <InvariantGlobalization>false</InvariantGlobalization>
     <AssemblyName>KuroakiGimmick</AssemblyName>
     <RootNamespace>KuroakiGimmick</RootNamespace>
-    <Version>0.2.1</Version>
-    <InformationalVersion Condition="'$(InformationalVersion)' == ''">v0.2.1 / 27.3.3</InformationalVersion>
+    <Version>0.2.2</Version>
+    <InformationalVersion Condition="'$(InformationalVersion)' == ''">v0.2.2 / 27.3.4</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>
   <!-- The Xcode-compatible workload set pins Mono to 10.0.1. Apply the security

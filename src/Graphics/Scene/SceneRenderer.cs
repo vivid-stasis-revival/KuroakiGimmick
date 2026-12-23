@@ -192,10 +192,21 @@ public sealed partial class SceneRenderer : IDisposable
         if (inspectionProxy == null) BeginWindowCapture(session);
         PrepareImages(session);
         double M(string n, int p = -1) => timeline.Get(n, time, p);
+        bool legacyUi = timeline.LegacyUiAt(time) && Legacy200Assets.Available;
+        var playfield = NativeSequenceEmitter.EvaluatePlayfieldOverlays(
+            session.Chart.ObjectName,
+            definition,
+            proxyPlacement,
+            session.HasProxyEvents,
+            notes,
+            legacyUi,
+            session.NativeGimmick.HasStage(GimmickStages.FixedJudgment),
+            session.Project.LaneBeamOpacity,
+            name => M(name));
         // Base Draw_64 和 Custom Draw_74 采样玩法 application surface，其中仅包含部分 HUD。
         // PAUSE / Escape / score 位于采样源。Combo 与判定按对象的 Draw End / GUI 分支分派。
         bool nativeApplicationProxy=proxyPlacement==ProxyBoundary.AfterRoom;
-        bool applicationProxy=proxyPlacement is ProxyBoundary.BeforeRoom or ProxyBoundary.AfterRoom;
+        bool applicationProxy=FramePipeline.UsesApplicationProxy(proxyPlacement);
         bool common=effects&&(definition?.UseCommonPostProcessing??true);
         bool nativePost=definition is {} d&&(d.PostModes.Count!=0||d.PostPasses.Count!=0);
         bool defaultMain=common&&(definition==null||session.Chart.ObjectName is "obj_base_gimmick" or "obj_custom_gimmick");
@@ -277,8 +288,8 @@ public sealed partial class SceneRenderer : IDisposable
             {
                 if (!late) { DrawEarlyProxy(); return input; }
                 canvas.Pass(field, input, canvas.Basic);
-                var proxy = BeginNativeProxySurface(session, time);
-                CompositeField(session, time, true, definition!.ClearProxyFooter, proxy);
+                var proxy = BeginNativeProxySurface();
+                CompositeField(session, time, true, proxy);
                 ApplyNativeFeedback(session, time);
                 return proxy.Texture;
             },
@@ -352,8 +363,8 @@ public sealed partial class SceneRenderer : IDisposable
             canvas.Begin(scene, RenderWidth, RenderHeight, 320, 180, new Color(0, 0, 0));
             nativeGimmick.DrawBackground(scene, session, time, effects);
             nativeGimmick.DrawRoomLayers(scene, session, time,
-                minimumDepth: (int)(session.NativeGimmick.Data?.PlayfieldLayerDepth ?? int.MinValue));
-            if (session.NativeGimmick.HasBehavior("target-track")) customGimmicks.DrawStars(session, time, false);
+                minimumDepth: playfield.WorldBackgroundRoomLayerMinDepth);
+            if (playfield.DrawWorldBackgroundStars) customGimmicks.DrawStars(session, time, false);
             nativeGimmick.DrawComponents(GimmickComponentStage.BeforeMask, session, time, scene, gameUi);
         }
 
@@ -415,8 +426,8 @@ public sealed partial class SceneRenderer : IDisposable
             canvas.Flush();
             // 特殊原生对象保留分段合成；Base / Custom 先组装完整画面再统一采样。
             bool proxyMode = proxyPlacement==ProxyBoundary.Field;
-            DrawNotes(session, time, notes);
-            CompositeField(session, time, proxyMode, clearFooter: session.NativeGimmick.Data?.ClearProxyFooter ?? true);
+            DrawNotes(session, time, in playfield);
+            CompositeField(session, time, proxyMode);
             // Base / Custom 只把 PAUSE / Escape / score 放进 application proxy。
             // 其它对象保持固定：非 application proxy 仍在这里按旧顺序绘制；application proxy 稍后补画。
             canvas.Begin(field, RenderWidth, RenderHeight, 320, 180, new(0, 0, 0, 0));
@@ -438,12 +449,11 @@ public sealed partial class SceneRenderer : IDisposable
                 canvas.Begin(field, RenderWidth, RenderHeight, 320, 180, new(0, 0, 0, 0));
                 DrawImages(session, time, KenomaGMK.Graphics.Scene.PlayfieldLayerBands.BeforeHudMaxPriority, double.PositiveInfinity, field);
                 canvas.Flush();
-                CompositeField(session, time, proxyMode, clearFooter: false);
+                CompositeField(session, time, proxyMode);
             }
             canvas.Begin(scene, RenderWidth, RenderHeight, 320, 180);
             canvas.Flush();
-            // Custom 字幕已在 field 的 depth -10 绘制，不能在 cover 上方重复补画。
-            if (session.Chart.ObjectName != "obj_custom_gimmick")
+            if (playfield.DrawWorldSubtitles)
             {
                 sceneFont.Draw(canvas, session, time);
             }
@@ -455,8 +465,8 @@ public sealed partial class SceneRenderer : IDisposable
             // field 现在只包含允许随 proxy 移动的 application source。清空目标后重建固定侧边与 proxy，
             // 防止未变换的中央轨道泄漏出来。
             canvas.Pass(field, scene.Texture, canvas.Basic);
-            BeginNativeProxySurface(session, time);
-            CompositeField(session, time, true, clearFooter: true, destination: nativeProxySurface);
+            BeginNativeProxySurface();
+            CompositeField(session, time, true, destination: nativeProxySurface);
             ApplyNativeFeedback(session, time);
             canvas.Pass(scene, nativeProxySurface!.Texture, canvas.Basic);
 
@@ -477,7 +487,7 @@ public sealed partial class SceneRenderer : IDisposable
                 canvas.Begin(field, RenderWidth, RenderHeight, 320, 180, new(0, 0, 0, 0));
                 DrawImages(session, time, KenomaGMK.Graphics.Scene.PlayfieldLayerBands.BeforeHudMaxPriority, double.PositiveInfinity, field);
                 canvas.Flush();
-                CompositeField(session, time, true, clearFooter: false);
+                CompositeField(session, time, true);
             }
         }
 
@@ -526,7 +536,7 @@ public sealed partial class SceneRenderer : IDisposable
                 nativeGimmick.Interlude(session, interlude);
                 gameUi.Interlude(session, interlude);
             }
-            if (session.Chart.ObjectName != "obj_custom_gimmick" && session.NativeGimmick.Data?.UseCommonWhiteFlash != false && M("wflash") > 0)
+            if (playfield.DrawCommonWhiteFlash && M("wflash") > 0)
             {
                 canvas.Fill(new(0, 0, 320, 180), Color.White.Alpha(M("wflash")));
             }

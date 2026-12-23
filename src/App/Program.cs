@@ -603,18 +603,7 @@ internal static class Program
     UI language: --language auto|zh-CN|en (also available in Settings)
     Parallel video rendering: --render-workers N (max/default: available logical CPU cores; minimum 1; Settings > Export)
     Proxy preview: --snapshot --proxy 4 [--proxy-solo] [--proxy-crop] --time 60
-    Touch input check (SDL/GPU, synthetic events): --smoke-touch-ui
-    Native dock window check (SDL/GPU, sample project): --smoke-dock-window
-    Proxy guide check: --smoke-proxy-guides --time 0 --out proxy-guides.ppm
-    Proxy picking (no SDL): --proxy-pick-test
-    HOM preview replay budget (no SDL): --hom-preview-test
-    Dock tree and workspace persistence (no SDL): --dock-layout-test
-    Object definition compatibility (no SDL/assets): --gimmick-definition-test
-    Documentation Markdown/layout (no SDL): --reference-layout-test
-    UI localization check: --smoke-i18n [--editor] --out i18n.ppm
     KuroakiGimmick --editor Samples/EditorDemo/demo.sgv.json
-    Native self-tests (no SDL): --rust-bridge-test (motion), --rust-engine-test (VSC/VSM/BPM),
-                               --rust-timeline-test (tracks), --rust-audio-test (PCM decode).
     Engine overrides (set before launch; override Settings > Performance):
       KG_RUST_ENGINE=auto|off|verify|required (default auto; compatibility preference selects off)
       KG_RUST_BRIDGE=auto|off|verify|required (note motion; default follows calculation engine)
@@ -622,11 +611,8 @@ internal static class Program
       KG_AUDIO_CACHE=0|1 / KG_PARALLEL_LOADING=0|1 (default 1)
       KG_RUST_AUDIO_REQUIRED=1 (fail on native decode errors in optimization mode)
       KG_LOAD_PROFILE=1 / KG_RUST_TIMELINE_PROFILE=1 (load/frame timing logs)
-    Rust engine/timeline/audio tests require a matching kg_native_core sidecar library.
     KuroakiGimmick --manual [--reference vsm.row.57]
     KuroakiGimmick --manual --reference vsm.row.57 --snapshot --out reference.ppm
-    KuroakiGimmick --write-render-fixture <empty-directory>
-    KuroakiGimmick /path/project.sgv --smoke-text-ui --time 0 --out text-ui.ppm
     Add --strict to snapshot/render to exit 2 on resource/renderer diagnostics.
     Add --overwrite to allow replacing existing exports (also available in Settings).
     Snapshot: --report frame.json writes the post-render report, including shader errors.

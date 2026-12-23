@@ -1,3 +1,7 @@
+// 宿主轨道光效与旧版轨道精灵加载适配；光效触发、衰减曲线、配色与几何均由 KenomaGMK.Graphics.Scene.LaneBeam
+// 及 KenomaGMK.Runtime.Timeline.LaneBeamSampler 求值。
+
+using KenomaGMK.Graphics.Scene;
 using KuroakiGimmick.Core;
 
 namespace KuroakiGimmick.Graphics;
@@ -5,6 +9,7 @@ namespace KuroakiGimmick.Graphics;
 public sealed partial class SceneRenderer
 {
     readonly Dictionary<(string, int), Texture> legacySprites = [];
+    readonly Texture laneBeam;
 
     Texture LegacySprite(string name, int frame = 0)
     {
@@ -15,90 +20,53 @@ public sealed partial class SceneRenderer
 
     void DrawLegacyRails(double alpha)
     {
-        // sp_laneOverlay_old covers columns 115..205. The frame and the
-        // separate receptor layer stop at row 164 even when the HUD is faded.
-        foreach (var fill in KenomaGMK.Graphics.Scene.PlayfieldLayerBands.LegacyRailFills)
+        foreach (var fill in PlayfieldLayerBands.LegacyRailFills)
             canvas.Fill(fill.Bounds, Color.Hex(fill.Rgb).Alpha(alpha));
-        canvas.Quad(LegacySprite(KenomaGMK.Graphics.Scene.PlayfieldLayerBands.LegacyRailsFrameSprite), new(0, 0, 320, 180), Color.White.Alpha(alpha));
+        canvas.Quad(LegacySprite(PlayfieldLayerBands.LegacyRailsFrameSprite), new(0, 0, 320, 180), Color.White.Alpha(alpha));
     }
-
-    // 6222 o_pressindicator: 22x144, origin (11,144), anchored to the physical
-    // key rather than the note's xoffset, driven or speed. A one-column alpha
-    // ramp plus vertex tint also works with existing resource packs.
-    const double BeamRise = .0625, BeamRelease = .25;
-    readonly Texture laneBeam;
 
     static Texture CreateLaneBeam(GpuDevice gpu)
     {
-        var pixels = new byte[144 * 4];
-        for (int y = 0; y < 144; y++)
-        {
-            int i = y * 4;
-            pixels[i] = pixels[i + 1] = pixels[i + 2] = 255;
-            pixels[i + 3] = (byte)Math.Round(255 * Math.Max(0, y - 1) / 142d);
-        }
-        return new Texture(gpu, 1, 144, pixels);
+        var pixels = new byte[LaneBeam.RampTextureHeight * 4];
+        LaneBeam.WriteAlphaRampRgba(pixels);
+        return new Texture(gpu, 1, LaneBeam.RampTextureHeight, pixels);
     }
 
-    // KG has no physical key state. A tap lasts one rise, a hold until release,
-    // and a wide note lights its two eligible keys. No synthetic presses for mines.
     internal static void SampleBeams(NoteIndex index, double time, Span<(float Width, float Height)> beams,
-        Timeline? transitions = null)
-    {
-        Span<double> pressed = stackalloc double[4], released = stackalloc double[4];
-        pressed.Fill(double.NegativeInfinity);
-        released.Fill(double.NegativeInfinity);
-        foreach (var item in index.PreviewVisible(time - BeamRelease - BeamRise, time, 1))
-        {
-            var note = item.Value.Note;
-            if (note.Type is not (0 or 1 or 2 or 8)) continue;
-            bool wide = note.Type is 1 or 8;
-            if ((uint)note.Lane >= (wide ? 3u : 4u)) continue;
-            double end = note.Type == 2 && note.End > note.Time ? note.End : note.Time + BeamRise;
-            for (int lane = note.Lane; lane <= note.Lane + (wide ? 1 : 0); lane++)
-            {
-                if (note.Time > released[lane]) pressed[lane] = note.Time;
-                released[lane] = Math.Max(released[lane], end);
-            }
-        }
-        for (int lane = 0; lane < 4; lane++)
-            beams[lane] = transitions?.PressBeamAt(pressed[lane], released[lane], time) ??
-                (CubicDecay((time - released[lane]) / BeamRelease),
-                1 - CubicDecay((time - pressed[lane]) / BeamRise));
-    }
-
-    static float CubicDecay(double t)
-    {
-        float left = (float)Math.Clamp(1 - t, 0, 1);
-        return left * left * left;
-    }
+        Timeline? transitions = null) =>
+        LaneBeamSampler.SampleFromNotes(index, time, beams, transitions);
 
     void DrawLaneBeams(Session session, double time, double backgroundAlpha, bool legacy = false)
     {
-        double alpha = (legacy ? 1 : .25) * session.Project.LaneBeamOpacity * backgroundAlpha;
-        if (alpha <= 0) return;
-        var transitions = session.Timeline.HasUiTransitions && Legacy200Assets.Available ? session.Timeline : null;
-        bool green = session.Timeline.Get("chorus_greenleft_overlay", time) >= .5;
-        Span<(float Width, float Height)> beams = stackalloc (float, float)[4];
+        Span<LanePressInterval> keyIntervals = stackalloc LanePressInterval[LaneBeam.LaneCount];
+        bool hasKeys = false;
         if (session.EnhanceAuto is { } plan)
         {
-            for (int k = 0; k < 4; k++)
+            for (int k = 0; k < LaneBeam.LaneCount; k++)
             {
                 var key = plan.Key(k, time);
-                beams[k] = transitions?.PressBeamAt(key.Start, key.End, time) ??
-                    (CubicDecay((time - key.End) / BeamRelease), 1 - CubicDecay((time - key.Start) / BeamRise));
+                keyIntervals[k] = new(key.Start, key.End);
             }
+            hasKeys = true;
         }
-        else SampleBeams(session.NoteIndex, time, beams, transitions);
-        for (int lane = 0; lane < 4; lane++)
+
+        Span<LaneBeamQuad> quads = stackalloc LaneBeamQuad[LaneBeam.LaneCount];
+        int count = LaneBeamSampler.EvaluateQuads(
+            session.Timeline,
+            session.NoteIndex,
+            time,
+            session.Project.LaneBeamOpacity,
+            backgroundAlpha,
+            legacy,
+            Legacy200Assets.Available,
+            hasKeys ? keyIntervals : default,
+            quads);
+
+        for (int i = 0; i < count; i++)
         {
-            float width = 22 * beams[lane].Width, height = 144 * beams[lane].Height;
-            if (width <= 0 || height <= 0) continue;
-            var color = Color.Hex(lane >= 2 ? 0xff0095u : green ? 0x00ff11u : 0x0099ffu);
-            bool oldArt = legacy && !green;
-            var texture = oldArt ? LegacySprite("sp_lg_press", lane / 2) : laneBeam;
-            canvas.Quad(texture, new(126 + lane * 23 - width / 2, 144 - height, width, height),
-                (oldArt ? Color.White : color).Alpha(alpha));
+            var quad = quads[i];
+            var texture = quad.UseLegacySprite ? LegacySprite(LaneBeam.LegacySpriteName, quad.LegacyFrame) : laneBeam;
+            canvas.Quad(texture, quad.Bounds, quad.Color);
         }
     }
 }

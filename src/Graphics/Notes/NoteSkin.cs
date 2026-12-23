@@ -105,7 +105,7 @@ public sealed partial class NoteSkin : IDisposable
     /// <param name="type">来源音符类型编号。</param>
     /// <param name="lane">音符的轨道编号。</param>
     /// <returns>该轨道在 320×180 画布中的逻辑横坐标。</returns>
-    public static float LaneX(int type, int lane) => (type is 1 or 7 or 8 ? 137 : 126) + 23 * lane;
+    public static float LaneX(int type, int lane) => KenomaGMK.Graphics.Notes.NoteGeometry.LaneX(type, lane);
 
     /// <summary>
     /// 音符在 320×180 逻辑空间里占据的横向区间，直接由皮肤自己的帧矩形算出，不另立一套尺寸表。
