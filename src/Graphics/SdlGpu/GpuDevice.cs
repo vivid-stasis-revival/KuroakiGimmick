@@ -236,19 +236,8 @@ public sealed unsafe partial class GpuDevice : IDisposable
 
 
     /// <summary>按驱动名选出本项目唯一能生成的格式；驱动不提供该格式就直接抛出，不做降级回退。</summary>
-    static GpuShaderFormat SelectShaderFormat(string driver, GpuShaderFormat supported)
-    {
-        GpuShaderFormat required = ShaderFormatFor(driver);
-
-        if (required == GpuShaderFormat.Invalid || (supported & required) == 0)
-        {
-            throw new PlatformNotSupportedException(
-                $"SDL_GPU backend '{driver}' does not expose a shader format Kuroaki can generate. " +
-                $"Driver formats: {supported}.");
-        }
-
-        return required;
-    }
+    static GpuShaderFormat SelectShaderFormat(string driver, GpuShaderFormat supported) =>
+        (GpuShaderFormat)KenomaGMK.SDL3.GpuBackend.SelectShaderFormat(driver, (uint)supported);
 
     internal static nint Check(nint handle, string operation) => handle != 0 ? handle : throw new InvalidOperationException(operation + ": " + Error);
 

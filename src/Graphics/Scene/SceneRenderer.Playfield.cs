@@ -61,6 +61,13 @@ public sealed partial class SceneRenderer
         double beat = map.Bpm.Beat(t);
         canvas.Begin(field, RenderWidth, RenderHeight, 320, 180, new(0, 0, 0, 0));
         double ui = M("bgalph"), noteAlpha = M("notealp");
+        var overlays = NativeSequenceEmitter.EvaluatePlayfieldOverlays(
+            session.NativeGimmick.Data,
+            session.FrameProxy,
+            drawNotes,
+            legacy,
+            session.NativeGimmick.HasStage(GimmickStages.FixedJudgment),
+            M);
         double alignment = 3 - 7 * Math.Clamp(session.Project.NoteAlignment, 0, 1);
         bool motionReady = false;
         PlayfieldLayerBands.Draw(DrawLayer, (low, high) =>
@@ -103,10 +110,10 @@ public sealed partial class SceneRenderer
                 case PlayfieldLayerBands.Layer.Rails:
                     // 原版共用的游戏精灵，取第 0 帧，保持原点 (0,0)。
                     // 灰色的 hold/判定区有自己独立的透明度。
-                    if (drawNotes)
+                    if (overlays.DrawRails)
                     {
-                        if (legacy) DrawLegacyRails(ui);
-                        else canvas.Quad(laneTexture, new(0, 0, 320, 180), Color.White.Alpha(ui));
+                        if (overlays.LegacyRails) DrawLegacyRails(overlays.RailsAlpha);
+                        else canvas.Quad(laneTexture, new(0, 0, 320, 180), Color.White.Alpha(overlays.RailsAlpha));
                     }
                     break;
                 case PlayfieldLayerBands.Layer.AfterRails:
@@ -119,33 +126,30 @@ public sealed partial class SceneRenderer
                     break;
                 case PlayfieldLayerBands.Layer.FixedJudgment:
                     if (!session.NativeGimmick.HasBehavior("target-track")) customGimmicks.DrawStars(session, t, false);
-                    if (session.NativeGimmick.Data?.ReplaceJudgmentOverlay == true || session.NativeGimmick.HasStage(GimmickStages.FixedJudgment))
+                    if (overlays.SplitFieldForFixedJudgment)
                     {
                         // 房间里深度 100 的 hold 装饰是固定的，夹在轨道对象 (200) 与音符之间；它不能进入移动的 proxy。
                         // 所以在这里中途合成一次，画完固定判定装饰后再回到透明的 field 目标继续。
-                        if (session.NativeGimmick.Data?.ApplicationProxy == true)
-                        {
-                            // 继承的基础 Draw GUI 会连同整个 application surface 采样该房间素材，若在这里拆出来会对轨道应用两次变换。
-                            nativeGimmick.DrawStage(session, t, GimmickStages.FixedJudgment, drawNotes);
-                        }
-                        else
-                        {
-                            CompositeField(session, t, session.HasProxyEvents && session.NativeGimmick.Data?.DisableProxy != true, clearFooter: false);
-                            nativeGimmick.DrawStage(session, t, GimmickStages.FixedJudgment, drawNotes);
-                            canvas.Begin(field, RenderWidth, RenderHeight, 320, 180, new(0, 0, 0, 0));
-                        }
+                        CompositeField(session, t, session.HasProxyEvents && session.NativeGimmick.Data?.DisableProxy != true, clearFooter: false);
+                        nativeGimmick.DrawStage(session, t, GimmickStages.FixedJudgment, drawNotes);
+                        canvas.Begin(field, RenderWidth, RenderHeight, 320, 180, new(0, 0, 0, 0));
+                    }
+                    else if (session.NativeGimmick.Data?.ReplaceJudgmentOverlay == true || session.NativeGimmick.HasStage(GimmickStages.FixedJudgment))
+                    {
+                        // 继承的基础 Draw GUI 会连同整个 application surface 采样该房间素材，若在这里拆出来会对轨道应用两次变换。
+                        nativeGimmick.DrawStage(session, t, GimmickStages.FixedJudgment, drawNotes);
                     }
                     break;
                 case PlayfieldLayerBands.Layer.HoldOverlay:
                     if (session.Chart.ObjectName == "obj_custom_gimmick") customGimmicks.DrawDfFlashes(session, t);
                     nativeGimmick.DrawStage(session, t, GimmickStages.BeforeHoldOverlay, drawNotes);
-                    if (drawNotes && NativeSequenceEmitter.DrawDefaultHoldOverlay(session.NativeGimmick.Data,false))
+                    if (overlays.DrawHoldOverlay)
                     {
                         // 原始轨道与灰色判定背景延伸到 y=180；只有音符裁到 y=165。
                         // 固定 HUD 自行覆盖底栏，uialpha=0 时仍应能看见完整灰色区域。
-                        var receptors = nativeSequence.HoldOverlay(session, t) ??
-                            (legacy ? LegacySprite("sp_lg_asset_receptors") : holdOverlay);
-                        canvas.Quad(receptors, new(0, 0, 320, 180), Color.White.Alpha(M("holdoverlayalpha")));
+                        var receptors = (overlays.HoldOverlayFromSequence ? nativeSequence.HoldOverlay(session, t) : null) ??
+                            (overlays.LegacyRails ? LegacySprite(PlayfieldLayerBands.LegacyHoldOverlaySprite) : holdOverlay);
+                        canvas.Quad(receptors, new(0, 0, 320, 180), Color.White.Alpha(overlays.HoldOverlayAlpha));
                     }
                     break;
                 case PlayfieldLayerBands.Layer.BeforeNotes:

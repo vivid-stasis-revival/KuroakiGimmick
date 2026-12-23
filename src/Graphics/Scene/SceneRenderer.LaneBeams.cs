@@ -17,17 +17,9 @@ public sealed partial class SceneRenderer
     {
         // sp_laneOverlay_old covers columns 115..205. The frame and the
         // separate receptor layer stop at row 164 even when the HUD is faded.
-        for (int i = 0; i < 4; i++)
-        {
-            int x = 115 + i * 23;
-            canvas.Fill(new(x, 0, 22, 144), Color.Hex(i < 2 ? 0x002323u : 0x270027u).Alpha(alpha));
-            if (i < 3)
-                canvas.Fill(new(x + 22, 0, 1, 144), Color.Hex(i switch
-                {
-                    0 => 0x006363u, 1 => 0x333e7cu, _ => 0x600060u
-                }).Alpha(alpha));
-        }
-        canvas.Quad(LegacySprite("sp_lg_asset_frame"), new(0, 0, 320, 180), Color.White.Alpha(alpha));
+        foreach (var fill in KenomaGMK.Graphics.Scene.PlayfieldLayerBands.LegacyRailFills)
+            canvas.Fill(fill.Bounds, Color.Hex(fill.Rgb).Alpha(alpha));
+        canvas.Quad(LegacySprite(KenomaGMK.Graphics.Scene.PlayfieldLayerBands.LegacyRailsFrameSprite), new(0, 0, 320, 180), Color.White.Alpha(alpha));
     }
 
     // 6222 o_pressindicator: 22x144, origin (11,144), anchored to the physical

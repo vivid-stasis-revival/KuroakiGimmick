@@ -129,7 +129,7 @@ public sealed unsafe class Shader : IDisposable, KenomaGMK.Runtime.Effects.IUnif
             transientName,transient==null?default:Image(transient));
     }
 
-    internal void BindMaterial(NativeShaderPass pass,MaterialInputs<Texture> inputs,Texture source,double seconds)
+    internal void BindMaterial(NativeShaderPass pass,MaterialInputs<Texture> inputs,Texture source,double seconds,bool premultiplied=false)
     {
         // KG's queued draws snapshot units and uniform blocks. Only this last step depends on KG GPU objects.
         for(int slot=0;slot<inputs.Slots.Length;slot++)
@@ -143,7 +143,7 @@ public sealed unsafe class Shader : IDisposable, KenomaGMK.Runtime.Effects.IUnif
         {
             foreach(var field in stage.Uniforms)
             {
-                var value=MaterialLayout.ResolveUniform(field.Name,pass,seconds,new(source.Width,source.Height),inputs.Extents,false);
+                var value=MaterialLayout.ResolveUniform(field.Name,pass,seconds,new(source.Width,source.Height),inputs.Extents,premultiplied);
                 if(value!=null)UniformBlock.Write<double>(block,field.Offset,value.Length,1,field.Type is "int" or "bool",value);
             }
         }
