@@ -27,13 +27,12 @@ public sealed partial class NoteSkin : IDisposable
     /// <summary>根据皮肤名查找用于选择资源的索引。</summary>
     /// <param name="name">皮肤名称。</param>
     /// <returns>匹配的皮肤索引，未知名称返回 0。</returns>
-    public int Index(string name)
-    {
-        if (name == "legacy200") return Legacy200Assets.Available ? LegacyIndex : 0;
-        for (int index = 0; index < profile.SkinNames.Count; index++)
-            if (profile.SkinNames[index] == name) return index;
-        return 0;
-    }
+    public int Index(string name) =>
+        NoteFrameEvaluator.ResolveSkinIndex(name, 0, profile.SkinNames, Legacy200Assets.Available);
+
+    internal int FrameIndex(in NoteFrameState frame) =>
+        NoteFrameEvaluator.ResolveSkinIndex(frame.NativeSkinName, frame.CustomSkinIndex, profile.SkinNames, Legacy200Assets.Available);
+
     /// <summary>加载画布绘制音符与长条所用的皮肤资源。</summary>
     /// <param name="canvas">提交绘制命令的画布。</param>
     public NoteSkin(Canvas canvas)
@@ -119,7 +118,7 @@ public sealed partial class NoteSkin : IDisposable
     /// <returns>音符左右边界，无法映射时为 null。</returns>
     public (float Left, float Right)? Span(int type, int lane)
     {
-        if (lane < 0 || lane > (type is 1 or 7 or 8 ? 2 : 3))
+        if (!KenomaGMK.Graphics.Notes.NoteGeometry.IsChartLane(type, lane))
         {
             return null;
         }
@@ -156,7 +155,7 @@ public sealed partial class NoteSkin : IDisposable
     /// <returns>覆盖的首尾轨道，无法映射时为 null。</returns>
     public (int First, int Last)? Lanes(int type, int lane) => Span(type, lane) == null
         ? null
-        : type is 1 or 7 or 8 ? (lane, lane + 1) : (lane, lane);
+        : KenomaGMK.Graphics.Notes.NoteGeometry.CoveredLanes(type, lane);
 
     /// <summary>
     /// type 取值沿用原版：0=chip，1=bumper，6=chip mine，7=bumper mine，8=judge bumper；
@@ -172,7 +171,7 @@ public sealed partial class NoteSkin : IDisposable
     /// <param name="skin">皮肤在 changeskin 表中的索引。</param>
     public void Note(int type, int lane, float x, float y, double alpha, float rotation, int skin = 0)
     {
-        bool bumper = type is 1 or 7 or 8;
+        bool bumper = KenomaGMK.Graphics.Notes.NoteGeometry.IsWideType(type);
         SkinFrame? frame = CachedNote(type, lane, skin);
         if (frame == null)
         {
@@ -201,27 +200,27 @@ public sealed partial class NoteSkin : IDisposable
     public void Hold(int lane, float x, float startY, float endY, double alpha, bool pressed = false, int skin = 0)
     {
         var hold = new KenomaGMK.Graphics.Notes.HoldGeometry(startY, endY, pressed);
-        if (skin == LegacyIndex && !(greenleftActive && greenleftDirect && lane is 0 or 1))
+        if (PartialSkinBlendState.UseLegacyBody(skin == LegacyIndex, greenleftActive, greenleftDirect, lane))
             DrawLegacyBody(hold, x, lane, alpha);
-        else if (hold.ClipBody(-8, 188, out float visibleTop, out float height, out float relY, out float relH) &&
+        else if (hold.ClipPlayfieldBody(out float visibleTop, out float height, out float relY, out float relH) &&
             CachedHold(holdBodies, lane, skin) is { } body)
         {
             var uv = RelativeUv(body, 0, relY, 1, relH);
             canvas.NoteSprite(body.Texture, x + body.Frame.LocalX, visibleTop, new(0, 0, body.Frame.Width, height), Color.White.Alpha(alpha), uv);
         }
         // 原版 draw 事件先画 hold_start（下侧），最后画 hold_end（上侧）。按住后只剩上侧。
-        if (!pressed) Draw(CachedHold(holdHeads, lane, skin), x, hold.Lower, alpha, 0);
+        if (hold.DrawHead) Draw(CachedHold(holdHeads, lane, skin), x, hold.Lower, alpha, 0);
         Draw(CachedHold(holdEnds, lane, skin), x, hold.Upper, alpha, 0);
     }
 
-    int Skin(int skin) => skin > 0 && skin < profile.SkinNames.Count ? skin : 0;
     SkinFrame? CachedNote(int type, int lane, int skin)
     {
-        if (greenleftActive && (type is 0 or 6 && lane is 0 or 1 || type is 1 or 7 or 8 && lane == 0))
-            return type is 6 or 7 ? null : greenleftFrames[type == 0 ? 0 : type == 1 ? 2 : 3];
+        int slot = PartialSkinBlendState.NoteSlot(greenleftActive, type, lane);
+        if (slot >= 0) return greenleftFrames[slot];
+        if (slot == -2) return null;
         if (type is not (0 or 1 or 6 or 7 or 8)) return null;
         if (skin == LegacyIndex) return LegacyFrame(type, lane);
-        if (lane >= 0 && lane < (type is 1 or 7 or 8 ? 3 : 4)) return noteFrames[Skin(skin) * 36 + type * 4 + lane];
+        if (KenomaGMK.Graphics.Notes.NoteGeometry.IsChartLane(type, lane)) return noteFrames[profile.Resolve(skin) * 36 + type * 4 + lane];
         // 保留特殊 chip 轨道的既有调用行为，bumper 仍使用原参数校验。
         var f = type switch
         {
@@ -233,10 +232,10 @@ public sealed partial class NoteSkin : IDisposable
         };
         return f == null ? null : new(f, textures[f.File], OriginalFrameUv(f));
     }
-    SkinFrame? CachedHold(SkinFrame?[] frames, int lane, int skin) => greenleftActive && lane is 0 or 1
+    SkinFrame? CachedHold(SkinFrame?[] frames, int lane, int skin) => PartialSkinBlendState.OverridesHold(greenleftActive, lane)
         ? greenleftFrames[ReferenceEquals(frames, holdBodies) ? 1 : 0]
         : skin == LegacyIndex ? LegacyFrame(0, lane)
-        : frames[Skin(skin) * 4 + Math.Clamp(lane, 0, 3)];
+        : frames[profile.Resolve(skin) * 4 + Math.Clamp(lane, 0, 3)];
     void Draw(SkinFrame? draw, float x, float y, double alpha, float rotation)
     {
         if (draw == null || alpha <= 0)

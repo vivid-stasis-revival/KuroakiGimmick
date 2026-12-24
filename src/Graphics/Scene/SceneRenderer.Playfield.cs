@@ -1,7 +1,8 @@
+using KenomaGMK.Graphics.Notes;
 using KenomaGMK.Graphics.Scene;
-// 场景合成协调器。游玩场层级、切分边界、对象分支与 Proxy 策略均由 KenomaGMK（PlayfieldLayerBands、
-// NativeSequenceEmitter.EvaluatePlayfieldOverlays、FrameBinding.EvaluateProxyPass）规划，
-// 宿主仅执行目标切换、资源解析与批处理绘制。
+// 场景合成协调器。游玩场层级、切分边界、对象分支、Proxy 策略以及音符帧求值/可见性/外观规则
+// 均由 KenomaGMK（PlayfieldLayerBands、NativeSequenceEmitter、FrameBinding、NoteFrameEvaluator）规划，
+// 宿主仅负责目标切换、索引批处理调度、资源解析与 GPU 绘制执行。
 
 using KuroakiGimmick.Core;
 using KenomaGMK.Native;
@@ -45,12 +46,11 @@ public sealed partial class SceneRenderer
         var map = session.Timeline;
         bool drawNotes = playfield.DrawNotes;
         bool legacy = playfield.LegacyRails;
-        double M(string n) => map.Get(n, t);
-        double beat = map.Bpm.Beat(t);
         canvas.Begin(field, RenderWidth, RenderHeight, 320, 180, new(0, 0, 0, 0));
-        double ui = M("bgalph"), noteAlpha = M("notealp");
-        double alignment = 3 - 7 * Math.Clamp(session.Project.NoteAlignment, 0, 1);
-        bool motionReady = false;
+        double ui = map.Get("bgalph", t);
+        bool noteFrameReady = false;
+        NoteFrameState noteFrame = default;
+        int resolvedSkinIndex = 0;
 
         var plan = playfield;
         PlayfieldLayerBands.Draw(in plan, DrawLayer, (low, high) => DrawImages(session, t, low, high, field));
@@ -140,79 +140,28 @@ public sealed partial class SceneRenderer
         void DrawNoteGeometry(bool pressedHolds)
         {
             canvas.Clip(new(0, 0, 320, TrackBottom));
-            if (!pressedHolds && M("driven") != 0)
+            if (!noteFrameReady)
             {
-                canvas.Fill(new(114, (float)JudgmentEffectEmitter.JudgmentLineY(map, t), 93, 1), Color.White);
-            }
-            double visualTime = t - session.Project.VisualDelayMs / 1000;
-            double freezeMs = M("freeze");
-            double scrollTime = freezeMs == 0 ? visualTime : (freezeMs - session.Project.VisualDelayMs) / 1000;
-            double drawUntil = M("drawuntil");
-            double scrollSpeed = M("scrollspeed"), velocity = M("velocity"), yOffset = M("yoffset");
-            double driven = M("driven"), wave = M("wave"), boostTime = M("boost_time"), boostDistance = M("boost_distance");
-            double xOffset = M("xoffset"), beatMotion = M("beat"), noteRotation = M("noterot");
-            double bpmAtBeat = map.Bpm.BpmAtBeat(beat);
-            bool custom = map.IsCustomGimmick;
-            int noteSkinIndex = noteSkin.CustomIndex(map, t);
-            if (NativeNoteSkinState.Name(session.NativeGimmick.Data, t, name => M(name)) is { } nativeSkin)
-                noteSkinIndex = noteSkin.Index(nativeSkin);
-            var scrollByLane = noteScrollCache;
-            var alphaByLane = noteAlphaCache;
-            var xOffsetByLane = noteXOffsetCache;
-            var yOffsetByLane = noteYOffsetCache;
-            var boostTimeByLane = noteBoostTimeCache;
-            var boostDistanceByLane = noteBoostDistanceCache;
-            if (!motionReady)
-            {
-                for (int lane = 0; lane < scrollByLane.Length; lane++)
-                {
-                    scrollByLane[lane] = NoteMovement.ScrollMultiplier(scrollSpeed, M("scrollind" + lane), velocity);
-                    alphaByLane[lane] = noteAlpha * M("notealpind" + lane);
-                    xOffsetByLane[lane] = xOffset + M("xoffsetind" + lane);
-                    yOffsetByLane[lane] = yOffset + M("yoffsetind" + lane);
-                    boostTimeByLane[lane] = boostTime + M("boost_timeind" + lane);
-                    boostDistanceByLane[lane] = boostDistance == 0 ? 0 : boostDistance + M("boost_distanceind" + lane);
-                }
-                motionReady = true;
+                noteFrame = NoteFrameEvaluator.EvaluateFrame(
+                    map,
+                    session.NativeGimmick.Data,
+                    t,
+                    session.Project.VisualDelayMs,
+                    session.Project.NoteAlignment,
+                    Legacy200Assets.Available,
+                    rustLaneInputs,
+                    noteAlphaCache);
+                resolvedSkinIndex = noteSkin.FrameIndex(in noteFrame);
+                noteFrameReady = true;
             }
 
-            double futureDistance = double.NegativeInfinity;
-            for (int lane = 0; !pressedHolds && lane < scrollByLane.Length; lane++)
-            {
-                futureDistance = Math.Max(futureDistance, NoteMovement.FutureDistance(alignment,
-                    yOffsetByLane[lane], driven, bpmAtBeat / 60, scrollByLane[lane], wave,
-                    boostTimeByLane[lane], boostDistanceByLane[lane], custom));
-            }
-            double latestStart = Math.Min(Math.BitIncrement(drawUntil / 1000), scrollTime + futureDistance / 1000);
-            int visibleCount = 0;
-            void DrawOne(Note n, double y, double endY, double motionX, HoldPhase phase)
-            {
-                int lane = n.Type is 1 or 7 or 8 ? 4 + n.Lane : n.Lane;
-                double laneAlpha = lane >= 0 && lane < alphaByLane.Length
-                    ? alphaByLane[lane]
-                    : noteAlpha * M("notealpind" + lane);
-                if (Math.Max(y, endY) < -25 || (!pressedHolds && Math.Min(y, endY) > 205)) return;
-                visibleCount++;
-                float x = (float)(NoteSkin.LaneX(n.Type, n.Lane) + motionX);
-                if (n.Type == 2)
-                {
-                    if (phase == HoldPhase.Released) laneAlpha *= .5;
-                    noteSkin.Hold(n.Lane, x, (float)y, (float)endY, laneAlpha, phase != HoldPhase.Incoming, noteSkinIndex);
-                }
-                else
-                {
-                    if (!(n.Type == 8 && !noteSkin.OverridesNativeTimingBumper(n.Lane) &&
-                        NativeNoteSkinState.At(session.NativeGimmick.Data, t, name => M(name))?.HideTimingBumpers == true))
-                        noteSkin.Note(n.Type, n.Lane, x, (float)y, laneAlpha, (float)noteRotation, noteSkinIndex);
-                }
-            }
+            if (NoteFrameEvaluator.TryBuildDrivenLine(in noteFrame, pressedHolds, out var drivenLine))
+                canvas.Fill(drivenLine.Bounds, drivenLine.Color);
 
-            var motionParams = new MotionParameters(beat, alignment, driven, bpmAtBeat / 60, wave, beatMotion, custom ? 1u : 0u);
             var motionMode = OptimizationEngineSettings.NoteMotionMode;
             bool measureNative = motionMode != ChartEngineMode.Managed && NoteMotion.NativeAvailable;
-            for (int lane = 0; lane < rustLaneInputs.Length; lane++)
-                rustLaneInputs[lane] = new MotionInput(0, 0, scrollByLane[lane], xOffsetByLane[lane],
-                    yOffsetByLane[lane], boostTimeByLane[lane], boostDistanceByLane[lane]);
+            bool partialSkinActive = noteSkin.PartialSkinActive;
+            int visibleCount = 0;
 
             void EvaluateChunk(int count, bool validLanes)
             {
@@ -220,52 +169,62 @@ public sealed partial class SceneRenderer
                 if (validLanes)
                 {
                     using var nativeTiming = measureNative ? PerformanceStats.Measure(PerformanceStats.Stage.Rust) : default;
-                    NoteMotion.EvaluateIndexed(motionParams,
+                    NoteMotion.EvaluateIndexed(
+                        noteFrame.MotionParameters,
                         interactivePreview ? session.NoteIndex.PreviewRuntime ?? session.NoteIndex.Runtime : session.NoteIndex.Runtime,
-                        rustCandidateIndices.AsSpan(0, count), rustLaneInputs, scrollTime, rustMotionOutputs.AsSpan(0, count), motionMode);
+                        rustCandidateIndices.AsSpan(0, count),
+                        rustLaneInputs,
+                        noteFrame.ScrollTime,
+                        rustMotionOutputs.AsSpan(0, count),
+                        motionMode);
                 }
                 else
                 {
                     using (PerformanceStats.Measure(PerformanceStats.Stage.Candidates))
                     {
                         for (int i = 0; i < count; i++)
-                        {
-                            var n = rustNoteCandidates[i];
-                            int lane = n.Type is 1 or 7 or 8 ? n.Lane + 4 : n.Lane;
-                            var baseInput = lane >= 0 && lane < rustLaneInputs.Length
-                                ? rustLaneInputs[lane]
-                                : new MotionInput(0, 0,
-                                    NoteMovement.ScrollMultiplier(scrollSpeed, M("scrollind" + lane), velocity),
-                                    xOffset + M("xoffsetind" + lane),
-                                    yOffset + M("yoffsetind" + lane),
-                                    boostTime + M("boost_timeind" + lane),
-                                    boostDistance == 0 ? 0 : boostDistance + M("boost_distanceind" + lane));
-                            rustMotionInputs[i] = baseInput with
-                            {
-                                Distance = (n.Time - scrollTime) * 1000,
-                                EndDistance = (n.End - scrollTime) * 1000
-                            };
-                        }
+                            rustMotionInputs[i] = NoteFrameEvaluator.BuildMotionInput(map, in noteFrame, rustLaneInputs, rustNoteCandidates[i]);
                     }
                     using var nativeTiming = measureNative ? PerformanceStats.Measure(PerformanceStats.Stage.Rust) : default;
-                    NoteMotion.Evaluate(motionParams, rustMotionInputs.AsSpan(0, count), rustMotionOutputs.AsSpan(0, count), motionMode);
+                    NoteMotion.Evaluate(noteFrame.MotionParameters, rustMotionInputs.AsSpan(0, count), rustMotionOutputs.AsSpan(0, count), motionMode);
                 }
+
                 using var geometryTiming = PerformanceStats.Measure(PerformanceStats.Stage.Geometry);
                 for (int i = 0; i < count; i++)
                 {
                     var n = rustNoteCandidates[i];
                     var o = rustMotionOutputs[i];
-                    DrawOne(n, o.Y, o.EndY, o.XOffset, holdPhases[i]);
+                    bool shouldDraw = NoteFrameEvaluator.TryBuildDrawCommand(
+                        map,
+                        in noteFrame,
+                        noteAlphaCache,
+                        n,
+                        in o,
+                        holdPhases[i],
+                        pressedHolds,
+                        partialSkinActive,
+                        out bool verticallyVisible,
+                        out var cmd);
+                    if (verticallyVisible) visibleCount++;
+                    if (shouldDraw)
+                    {
+                        if (cmd.IsHold)
+                            noteSkin.Hold(cmd.Lane, cmd.X, cmd.Y, cmd.EndY, cmd.Alpha, cmd.HoldPressed, resolvedSkinIndex);
+                        else
+                            noteSkin.Note(cmd.Type, cmd.Lane, cmd.X, cmd.Y, cmd.Alpha, cmd.Rotation, resolvedSkinIndex);
+                    }
                     rustNoteCandidates[i] = null!;
                 }
             }
+
             int chunk = 0;
             bool validLanes = true;
             var autoPlan = session.EnhanceAuto;
-            double from = autoPlan == null ? visualTime : visualTime - .200;
-            var candidates = (pressedHolds
-                ? session.NoteIndex.PreviewVisible(from, Math.BitIncrement(visualTime + (autoPlan == null ? 0 : .150)), previewLayers, interactivePreview)
-                : session.NoteIndex.PreviewSpans(from, latestStart, previewLayers, interactivePreview)).GetEnumerator();
+            bool hasAutoPlan = autoPlan != null;
+            var candidateWindow = NoteFrameEvaluator.ComputeCandidateWindow(in noteFrame, rustLaneInputs, pressedHolds, hasAutoPlan);
+            var candidates = (candidateWindow.UsePreviewSpans
+                ? session.NoteIndex.PreviewSpans(candidateWindow.FromSeconds, candidateWindow.ToSeconds, previewLayers, interactivePreview)
+                : session.NoteIndex.PreviewVisible(candidateWindow.FromSeconds, candidateWindow.ToSeconds, previewLayers, interactivePreview)).GetEnumerator();
             bool available = true;
             while (available)
             {
@@ -275,21 +234,20 @@ public sealed partial class SceneRenderer
                     {
                         var entry = candidates.Current;
                         var n = entry.Value.Note;
-                        if (pressedHolds && n.Type != 2) continue;
-                        if (n.Time * 1000 > drawUntil)
+                        var window = autoPlan?.Visibility(entry.Order, n) ?? new EnhanceAutoPlan.NoteWindow(n.Time, n.JudgementEnd);
+                        var decision = NoteFrameEvaluator.FilterCandidate(
+                            n, window.Start, window.End, window.DimAt, pressedHolds, hasAutoPlan, in noteFrame, out var phase);
+                        if (decision == NoteCandidateDecision.StopScan)
                         {
                             available = false;
                             break;
                         }
-                        var window = autoPlan?.Visibility(entry.Order, n) ?? new EnhanceAutoPlan.NoteWindow(n.Time, n.JudgementEnd);
-                        if (window.End < visualTime || (window.End == visualTime && (n.IsReversedHold || autoPlan != null && n.Type == 2))) continue;
-                        if (pressedHolds != (n.Type == 2 && window.Start <= visualTime)) continue;
-                        holdPhases[chunk] = !pressedHolds ? HoldPhase.Incoming :
-                            visualTime >= window.DimAt ? HoldPhase.Released : HoldPhase.Held;
+                        if (decision == NoteCandidateDecision.Skip) continue;
+
+                        holdPhases[chunk] = phase;
                         rustNoteCandidates[chunk] = n;
                         rustCandidateIndices[chunk] = (uint)candidates.CurrentIndex;
-                        int lane = n.Type is 1 or 7 or 8 ? n.Lane + 4 : n.Lane;
-                        validLanes &= lane >= 0 && lane < rustLaneInputs.Length;
+                        validLanes &= NoteFrameEvaluator.IsIndexedLane(n);
                         chunk++;
                     }
                 }

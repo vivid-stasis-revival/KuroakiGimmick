@@ -108,9 +108,8 @@ public sealed partial class NoteSkin
             greenleftOwner=session;
         }
         bool custom=session.Timeline.IsCustomGimmick;
-        int baseSkin = custom ? CustomIndex(session.Timeline,time) : 0;
-        legacyHoldOverlay = baseSkin == LegacyIndex ? session.Timeline.Get("chorus_greenleft_overlay", time) : 0;
-        var state=custom||session.NativeGimmick.HasBehavior("masked-starfield")?PartialSkinBlendState.At(session.Timeline,time):default;
+        var state = PartialSkinBlendState.EvaluateForTimeline(session.Timeline, time, Legacy200Assets.Available,
+            out int baseSkin, out legacyHoldOverlay);
         if(!state.Active){greenleftActive=false;return;}
         if(greenleftActive&&greenleftAmount==state.Alpha&&greenleftDirect==state.Direct&&greenleftBaseSkin==baseSkin)return;
         Array.Clear(greenleftPixels);
@@ -151,5 +150,5 @@ public sealed partial class NoteSkin
         greenleftActive=true;greenleftAmount=state.Alpha;greenleftDirect=state.Direct;greenleftBaseSkin=baseSkin;
     }
 
-    internal bool OverridesNativeTimingBumper(int lane) => greenleftActive && lane==0;
+    internal bool PartialSkinActive => greenleftActive;
 }

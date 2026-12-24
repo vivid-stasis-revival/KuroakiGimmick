@@ -8,12 +8,6 @@ public sealed partial class NoteSkin
     SkinFrame?[]? legacyFrames;
     double legacyHoldOverlay;
 
-    internal int CustomIndex(Timeline timeline, double time)
-    {
-        int skin = timeline.CustomSkinAt(time);
-        return skin == LegacyIndex && !Legacy200Assets.Available ? 0 : skin;
-    }
-
     // Keep the optional atlas separate from the original four skins.
     SkinFrame? LegacyFrame(int type, int lane)
     {
@@ -43,7 +37,7 @@ public sealed partial class NoteSkin
     // native note renderers pass angle 0 for holds; only the caps use the chip art.
     void DrawLegacyBody(HoldGeometry hold, float x, int lane, double alpha)
     {
-        if (!hold.ClipLegacy200Body(-8, 188, lane >= 2, legacyHoldOverlay,
+        if (!hold.ClipLegacyPlayfieldBody(lane, legacyHoldOverlay,
             out float top, out float height, out Color edge, out Color fill)) return;
         canvas.Fill(new(x - 11, top, 1, height), edge.Alpha(alpha));
         canvas.Fill(new(x - 10, top, 20, height), fill.Alpha(alpha));

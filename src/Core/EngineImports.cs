@@ -5,6 +5,7 @@ global using KenomaGMK.Runtime.Definitions;
 global using KenomaGMK.Runtime.Effects;
 global using KenomaGMK.Runtime.Interludes;
 global using KenomaGMK.Runtime.Mpf;
+global using KenomaGMK.Runtime.Notes;
 global using KenomaGMK.Runtime.Particles;
 global using KenomaGMK.Runtime.Profiles;
 global using KenomaGMK.Runtime.Sequence;

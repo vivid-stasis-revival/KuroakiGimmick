@@ -82,18 +82,12 @@ public sealed partial class SceneRenderer : IDisposable
     readonly HashSet<string> failedTextures = [];
     long textureBytes;
     // 复用的逐帧音符求值缓存。避免每帧重新分配 lane 数组。
-    readonly double[] noteScrollCache = new double[8];
-    readonly double[] noteAlphaCache = new double[8];
-    readonly double[] noteXOffsetCache = new double[8];
-    readonly double[] noteYOffsetCache = new double[8];
-    readonly double[] noteBoostTimeCache = new double[8];
-    readonly double[] noteBoostDistanceCache = new double[8];
+    readonly double[] noteAlphaCache = new double[KenomaGMK.Graphics.Notes.NoteGeometry.LogicalLaneCount];
     const int MotionChunkSize = 4096;
-    enum HoldPhase : byte { Incoming, Held, Released }
-    readonly HoldPhase[] holdPhases = new HoldPhase[MotionChunkSize];
+    readonly KenomaGMK.Graphics.Notes.NoteHoldPhase[] holdPhases = new KenomaGMK.Graphics.Notes.NoteHoldPhase[MotionChunkSize];
     readonly Note[] rustNoteCandidates = new Note[MotionChunkSize];
     readonly uint[] rustCandidateIndices = new uint[MotionChunkSize];
-    readonly KenomaGMK.Native.MotionInput[] rustLaneInputs = new KenomaGMK.Native.MotionInput[8];
+    readonly KenomaGMK.Native.MotionInput[] rustLaneInputs = new KenomaGMK.Native.MotionInput[KenomaGMK.Graphics.Notes.NoteGeometry.LogicalLaneCount];
     readonly KenomaGMK.Native.MotionInput[] rustMotionInputs = new KenomaGMK.Native.MotionInput[MotionChunkSize];
     readonly KenomaGMK.Native.MotionOutput[] rustMotionOutputs = new KenomaGMK.Native.MotionOutput[MotionChunkSize];
 
