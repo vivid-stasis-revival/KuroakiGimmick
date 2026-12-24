@@ -21,10 +21,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0
+          fetch-depth: 1
 
       - id: meta
-        name: Resolve changed files and release metadata
+        name: Resolve build and release metadata
         shell: bash
         run: |
           set -euo pipefail
@@ -56,28 +56,6 @@ jobs:
             # Stable releases always rebuild from the triggering commit,
             # even when the release commit only changes metadata/docs.
             should_build=true
-          else
-            before="${{ github.event.before }}"
-
-            if [[ -z "$before" || "$before" == "0000000000000000000000000000000000000000" ]]; then
-              changed="$(git show --pretty='' --name-only HEAD)"
-            elif git cat-file -e "${before}^{commit}" 2>/dev/null; then
-              changed="$(git diff --name-only "$before" "${GITHUB_SHA}")"
-            else
-              # A force-push may remove the previous SHA from reachable history.
-              # Rebuild conservatively instead of failing before compilation.
-              changed="$(git ls-files)"
-            fi
-
-            echo "Changed files:"
-            printf '%s\n' "$changed"
-
-            # Only application/build inputs trigger NativeAOT.
-            # README / CHANGELOG-only commits intentionally do not build. Rust and release workflow changes do.
-            if printf '%s\n' "$changed" | grep -Eq \
-              '^(src/|platform/|rust/|Assets/|Resources/|ThirdParty/|scripts/|\.github/workflows/nativeaot\.yml$|KuroakiGimmick\.csproj$|packages\.lock\.json$|app\.manifest$)'; then
-              should_build=true
-            fi
           fi
 
           {
