@@ -209,7 +209,7 @@ public sealed unsafe partial class GpuDevice : IDisposable
                 if(batch.Surface)
                 {
                     if(pass!=0){SDL_EndGPURenderPass(pass);pass=0;}
-                    var surfaceProgram=batch.Shader!.SurfacePipeline(format,batch.Source,batch.Destination);
+                    var surfaceProgram=batch.Shader!.SurfacePipeline(format,batch.Source,batch.Destination,batch.Equation,batch.MatchAlpha);
                     KenomaGMK.SDL3.SurfacePass.Encode(command,target,surfaceProgram,
                         batch.Clear is {} colorValue?new System.Numerics.Vector4(colorValue.R,colorValue.G,colorValue.B,colorValue.A):null,false,
                         MemoryMarshal.Cast<GPUTextureSamplerBinding,KenomaGMK.SDL3.SurfacePass.Binding>(batch.Textures.AsSpan(0,batch.TextureCount)),
@@ -255,7 +255,8 @@ public sealed unsafe partial class GpuDevice : IDisposable
                         boundScissor = proxyScissor;
                     }
                     var desc = new KenomaGMK.SDL3.ProxyPipelineDescription(
-                        format, 32, (KenomaGMK.Graphics.BlendFactor)batch.Source, (KenomaGMK.Graphics.BlendFactor)batch.Destination);
+                        format, 32, (KenomaGMK.Graphics.BlendFactor)batch.Source, (KenomaGMK.Graphics.BlendFactor)batch.Destination)
+                        { MatchAlpha = batch.MatchAlpha };
                     var binding = batch.Textures![0];
                     var uniforms = MemoryMarshal.Read<KenomaGMK.SDL3.ProxyUniforms>(batch.FragmentUniforms.AsSpan(0, batch.FragmentUniformLength));
                     if (batch.Projective)
@@ -285,7 +286,7 @@ public sealed unsafe partial class GpuDevice : IDisposable
                     continue;
                 }
 
-                nint pipeline = shader.Pipeline(format, batch.Source, batch.Destination);
+                nint pipeline = shader.Pipeline(format, batch.Source, batch.Destination, batch.Equation, batch.MatchAlpha);
                 if (pipeline != boundPipeline)
                 {
                     SDL_BindGPUGraphicsPipeline(pass, pipeline);

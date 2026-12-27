@@ -3,6 +3,7 @@ using FramePipeline = KenomaGMK.Graphics.Scene.RenderPipeline;
 // 将房间、游戏区域、原版及自定义演出合成到场景与呈现目标。
 
 using System.Numerics;
+using KenomaGMK.Runtime.Effects;
 using KuroakiGimmick.Core;
 
 namespace KuroakiGimmick.Graphics;
@@ -148,8 +149,17 @@ public sealed partial class SceneRenderer : IDisposable
         RenderWithNativeFeedback(session, session.ScenePresentationTime(time), notes, effects);
 
     // 窗口预览跳转后可近似重建 HOM；原有渲染和导出入口仍精确重建反馈。
-    internal void RenderInteractivePresentation(Session session, double time, bool notes, bool effects) =>
-        RenderWithNativeFeedback(session, session.ScenePresentationTime(time), notes, effects, interactive: true);
+    internal void RenderInteractivePresentation(Session session, (double Presentation, ChartPlaybackRoute? Route, double Elapsed) position, bool notes, bool effects) =>
+        RenderWithNativeFeedback(session, session.ScenePresentationTime(position.Presentation), notes, effects,
+            interactive: true, route: position.Route, elapsed: position.Elapsed);
+
+    internal void RenderExportFrame(Session session, ChartPlaybackRoute route, double elapsed, bool presentationRoute, bool notes, bool effects)
+    {
+        double time = route.ChartAt(elapsed);
+        if (presentationRoute) RenderPresentation(session,time,notes,effects);
+        else RenderWithNativeFeedback(session,session.ScenePresentationTime(time),notes,effects,
+            route: route, elapsed: elapsed);
+    }
 
     NativeInterludeState? nativeInterludeState;
 
@@ -309,7 +319,7 @@ public sealed partial class SceneRenderer : IDisposable
 
         Texture ResolveOutput(Texture input)
         {
-            if (input != output.Texture) canvas.Pass(output, input, canvas.Basic);
+            if (input != output.Texture) canvas.Pass(output, input, canvas.Basic, preserveAlpha: timeline.IsCustomGimmick);
             return output.Texture;
         }
 
@@ -367,10 +377,22 @@ public sealed partial class SceneRenderer : IDisposable
             nativeSequence.Backgrounds(scene, session, time, effects);
             nativeGimmick.DrawParticles(session, time);
             nativeGimmick.DrawComponents(GimmickComponentStage.AfterRoom, session, time, scene, gameUi);
+            // DrawWorldBackground 已清为不透明黑。6222 的 Background 会完全盖住
+            // depth > 1000 的普通 VSP；其前方到白底之间的图片必须在这里画一次。
+            if (session.Fx.HasOpaqueGameplayBackground && session.Images.Items.Count != 0)
+            {
+                var range = KenomaGMK.Graphics.Scene.RoomFilterOrder.GameplayBackgroundImages;
+                DrawImages(session, time, range.Minimum, range.Maximum);
+            }
             // 深度 801：白色底衬使深度 700 处以乘算绘制的 jacket 可见。
             if (session.DistortBgEnabled && M("ditortedBG_alp") > 0)
             {
-                canvas.Fill(new(0, 0, 320, 180), Color.White.Alpha(M("ditortedBG_alp")));
+                // GM quantizes draw_set_alpha to a byte and uses SrcAlpha on alpha too.
+                // At 0.5 the black-backed surface must read (127,127,127,191), not (128,128,128,255).
+                double alpha = Math.Floor(Math.Clamp(M("ditortedBG_alp"), 0, 1) * 255) / 255;
+                canvas.Blend(KenomaGMK.Graphics.SurfaceBlend.Alpha with { MatchAlpha = true });
+                try { canvas.Fill(new(0, 0, 320, 180), Color.White.Alpha(alpha)); }
+                finally { canvas.Blend(KenomaGMK.Graphics.SurfaceBlend.Alpha); }
             }
             checker.Draw(session, time, 0, scene, RenderWidth, RenderHeight);
             customGimmicks.DrawStars(session, time, true);
@@ -378,16 +400,14 @@ public sealed partial class SceneRenderer : IDisposable
             if (session.NativeGimmick.Data?.Sequence?.SlashesBeforeJacket == true) nativeSequence.Slashes(session, time);
             DrawParticles(session, time);
             nativeGimmick.DrawComponents(GimmickComponentStage.BackParticles, session, time, scene, gameUi);
-            if (session.Jackets.Glow && !nativeGimmick.DrawConfiguredJacket(session, time)) DrawJacket(session, time);
+            bool customJacket = session.Jackets.CustomLayout;
+            if (!customJacket && session.Jackets.Glow && !nativeGimmick.DrawConfiguredJacket(session, time)) DrawJacket(session, time);
             nativeGimmick.DrawComponents(GimmickComponentStage.AfterJacket, session, time, scene, gameUi);
             if (session.NativeGimmick.Data?.BurstAfterJacket == true)
             {
                 DrawParticles(session, time, burstsOnly: true);
             }
-            if (effects && session.DistortBgEnabled && session.Jackets.Glow)
-            {
-                customEffects.RenderBackground(scene, session, time);
-            }
+            bool distort = effects && session.DistortBgEnabled;
             canvas.Begin(scene, RenderWidth, RenderHeight, 320, 180);
             KenomaGMK.Graphics.Scene.RoomFilterOrder.DrawBackdrop(session.Fx.Layers,
                 static layer=>KenomaGMK.Graphics.Scene.RoomFilterOrder.Band(layer.Name,layer.Depth),static layer=>layer.Depth,
@@ -395,11 +415,19 @@ public sealed partial class SceneRenderer : IDisposable
                 (low,high)=>DrawImages(session,time,low,high),
                 ()=>nativeGimmick.DrawComponents(GimmickComponentStage.FrontParticles,session,time,scene,gameUi),
                 ()=>checker.Draw(session,time,1,scene,RenderWidth,RenderHeight),
-                session.Jackets.Glow?null:DrawLateJacket);
-            void DrawLateJacket()
+                lateJacket: session.Jackets.Glow ? null : DrawJacketLayer,
+                blur698: distort && M("BG_blurRadius") != 0 ? DrawBlur : null,
+                earlyJacket: customJacket && session.Jackets.Glow ? DrawJacketLayer : null,
+                gameplayBackground: session.Fx.HasOpaqueGameplayBackground);
+            void DrawJacketLayer()
             {
                 DrawJacket(session,time);
-                if(effects && session.DistortBgEnabled) customEffects.RenderBackground(scene,session,time);
+                if (distort) customEffects.RenderBackground(scene, session, time, RoomEffectEvaluator.BackgroundStage.JacketHeatHaze);
+                canvas.Begin(scene,RenderWidth,RenderHeight,320,180);
+            }
+            void DrawBlur()
+            {
+                customEffects.RenderBackground(scene, session, time, RoomEffectEvaluator.BackgroundStage.Blur698);
                 canvas.Begin(scene,RenderWidth,RenderHeight,320,180);
             }
             nativeGimmick.DrawStage(session, time, GimmickStages.BeforeRails, notes);
@@ -458,11 +486,18 @@ public sealed partial class SceneRenderer : IDisposable
         {
             // field 现在只包含允许随 proxy 移动的 application source。清空目标后重建固定侧边与 proxy，
             // 防止未变换的中央轨道泄漏出来。
-            canvas.Pass(field, scene.Texture, canvas.Basic);
+            // CGMK composites the VSP foreground into the application before the
+            // depth -3000 proxy. Its side strips and proxy copies share this RGBA source.
+            bool customProxy = FramePipeline.UsesCustomSurfaceProxy(timeline.IsCustomGimmick, proxyPlacement);
+            const double hud = KenomaGMK.Graphics.Scene.PlayfieldLayerBands.BeforeHudMaxPriority;
+            double remaining = customProxy ? FramePipeline.CustomProxyPriority : hud;
+            if (customProxy && session.Images.Items.Any(item => item.DrawPriority >= hud && item.DrawPriority < remaining))
+                DrawImages(session, time, hud, remaining);
+            canvas.Pass(field, scene.Texture, canvas.Basic, matchAlpha: customProxy);
             BeginNativeProxySurface();
             CompositeField(session, time, true, destination: nativeProxySurface);
             ApplyNativeFeedback(session, time);
-            canvas.Pass(scene, nativeProxySurface!.Texture, canvas.Basic);
+            canvas.Pass(scene, nativeProxySurface!.Texture, canvas.Basic, matchAlpha: customProxy);
 
             // Combo / judgement 属于 Draw GUI，留到 Final；歌曲信息、难度与 sequence HUD 仍参加后处理，
             // 但不进入 proxy。保留原来 fixed HUD 对 hom 的淡出语义。
@@ -474,14 +509,17 @@ public sealed partial class SceneRenderer : IDisposable
             }
             canvas.Flush();
 
-            // 高优先级图片仍必须盖住固定 HUD，同时继续使用谱面自己的 proxy 变换。
-            // 把这一层从 application snapshot 中拿出来单独合成，避免为了保留层级又把固定 HUD 捕获回去。
-            if (session.Images.Items.Any(item => item.LayerPriority >= 1000))
+            // Draw later CGMK layers on the resolved surface, never through the proxy twice.
+            if (session.Images.Items.Any(item => item.DrawPriority >= remaining))
             {
-                canvas.Begin(field, RenderWidth, RenderHeight, 320, 180, new(0, 0, 0, 0));
-                DrawImages(session, time, KenomaGMK.Graphics.Scene.PlayfieldLayerBands.BeforeHudMaxPriority, double.PositiveInfinity, field);
-                canvas.Flush();
-                CompositeField(session, time, true);
+                if (customProxy) DrawImages(session, time, remaining, double.PositiveInfinity);
+                else
+                {
+                    canvas.Begin(field, RenderWidth, RenderHeight, 320, 180, new(0, 0, 0, 0));
+                    DrawImages(session, time, remaining, double.PositiveInfinity, field);
+                    canvas.Flush();
+                    CompositeField(session, time, true);
+                }
             }
         }
 
@@ -577,6 +615,7 @@ public sealed partial class SceneRenderer : IDisposable
     {
         DisposeNativeFeedback();
         jacketTexture?.Dispose();
+        jacketSurface?.Dispose();
         nativeGimmick.Dispose();
         customGimmicks.Dispose();
         customEffects.Dispose();

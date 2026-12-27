@@ -60,6 +60,17 @@ public sealed class Transport : IDisposable
             lock (audioGate) return routeOffset + (Playing ? (watch.Elapsed.TotalSeconds - anchor) * speed : 0);
         }
     }
+    // Sample both clocks together. A song timestamp alone cannot identify a repeated leg.
+    internal (double Presentation, ChartPlaybackRoute? Route, double Elapsed) RenderPosition()
+    {
+        lock (audioGate)
+        {
+            if (route == null || interludes != null) return (PresentationPosition, null, 0);
+            double elapsed = RouteClock;
+            return (playing ? route.ChartAt(elapsed) : position, route, Math.Clamp(elapsed, 0, route.Duration));
+        }
+    }
+
     /// <summary>记录设备初始化或后台补给失败的原因，加载新音频时清空。</summary>
     public string? AudioError { get; private set; }
     bool playing;

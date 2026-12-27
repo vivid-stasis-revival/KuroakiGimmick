@@ -170,6 +170,7 @@ internal static class Program
                 p.LaneBeamOpacity = percent / 100d;
             });
             Set("visual-delay", v => p.VisualDelayMs = double.Parse(v, CultureInfo.InvariantCulture));
+            Set("room-fx-offset-ms", v => p.RoomFxOffsetMs = double.Parse(v, CultureInfo.InvariantCulture));
             Set("audio-delay", v => p.AudioDelayMs = double.Parse(v, CultureInfo.InvariantCulture));
             Set("note-alignment", v => p.NoteAlignment = v.ToLowerInvariant() switch
             {
@@ -552,6 +553,7 @@ internal static class Program
             "hit-sound",
             "lane-beam-opacity",
             "visual-delay",
+            "room-fx-offset-ms",
             "audio-delay",
             "bpm",
             "offset",
@@ -623,6 +625,7 @@ internal static class Program
                   --song-name NAME --song-artist ARTIST --song-level 14+
                   --note-alignment top|bottom (same option as VS; default top)
                   --render-width 320|640|1280|1920|2560|3840 --visual-delay MS --audio-delay MS
+                  --room-fx-offset-ms MS (CGMK room shader clock only, default 0)
     Optional: --room auto|gameplay|plaudite|angelstar|scarletdeath|extendnova|sekaisen|starcrashers|none
               --play-mode rhythm|story
               --window-motion ENCORE_cgmk_config.json

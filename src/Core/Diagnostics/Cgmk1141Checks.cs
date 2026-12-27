@@ -13,7 +13,7 @@ internal static class Cgmk1141Checks
         var project = new ViewerProject { Bpm = 60, Profile = "core" };
         var chart = new Chart { ObjectName = "obj_custom_gimmick" };
         var jacketProject = project.Copy();
-        Check(HostAssets.LoadJackets(jacketProject, chart).Glow, "unconfigured jacket colours particles before their halo is formed");
+        Check(!HostAssets.LoadJackets(jacketProject, chart).Glow, "unconfigured custom jacket follows glow at depth 490");
         foreach (bool early in new[] { false, true })
         {
             jacketProject.CgmkConfigOverride = new System.Text.Json.Nodes.JsonObject { ["JACKET_GLOW"] = early };

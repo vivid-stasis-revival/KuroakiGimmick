@@ -72,16 +72,18 @@ public sealed unsafe class Shader : IDisposable, KenomaGMK.Runtime.Effects.IUnif
         return shader;
     }
     /// <summary>每顶点固定 32 字节，position/UV/color 偏移为 0/8/16；与 Canvas 顶点布局一致。</summary>
-    internal nint Pipeline(uint format, BlendFactor source, BlendFactor destination)
+    internal nint Pipeline(uint format, BlendFactor source, BlendFactor destination,
+        KenomaGMK.Graphics.BlendEquation equation = KenomaGMK.Graphics.BlendEquation.Add, bool matchAlpha = false)
     {
         return pipelines.Prepare(new(format, Instanced ? 64u : 32u,
-            (KenomaGMK.Graphics.BlendFactor)source, (KenomaGMK.Graphics.BlendFactor)destination));
+            source, destination) { Equation = equation, MatchAlpha = matchAlpha });
     }
-    internal nint SurfacePipeline(uint format,BlendFactor source,BlendFactor destination)
+    internal nint SurfacePipeline(uint format,BlendFactor source,BlendFactor destination,
+        KenomaGMK.Graphics.BlendEquation equation = KenomaGMK.Graphics.BlendEquation.Add, bool matchAlpha = false)
     {
         surfacePipelines??=new(gpu.Handle,gpu.SurfaceVertex,fragmentHandle,false,false,
             ShaderCompiler.SharedLibrary,builtIn:builtInStage,startupComplete:()=>gpu.ShaderStartupComplete,procedural:true);
-        return surfacePipelines.Prepare(new(format,0,(KenomaGMK.Graphics.BlendFactor)source,(KenomaGMK.Graphics.BlendFactor)destination));
+        return surfacePipelines.Prepare(new(format,0,source,destination) { Equation = equation, MatchAlpha = matchAlpha });
     }
     internal void Prewarm(uint format, params (BlendFactor Source, BlendFactor Destination)[] descriptions)
     {

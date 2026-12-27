@@ -267,8 +267,7 @@ public sealed class VideoExport : IDisposable
                 try
                 {
                     renderer.PresentationWidth = Options.Width;
-                    if (presentationRoute) renderer.RenderPresentation(session, route.ChartAt(rendered / (double)Options.Fps), Options.Notes, Options.Effects);
-                    else renderer.Render(session, route.ChartAt(rendered / (double)Options.Fps), Options.Notes, Options.Effects);
+                    renderer.RenderExportFrame(session, route, rendered / (double)Options.Fps, presentationRoute, Options.Notes, Options.Effects);
                 }
                 finally
                 {

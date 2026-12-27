@@ -21,6 +21,7 @@ public sealed partial class Session
     Session(Session source, ViewerProject project, Chart chart, NativeGimmickProfile profile, Timeline timeline)
     {
         Project = project;
+        roomFxClock = source.roomFxClock;
         ProjectPath = source.ProjectPath;
         Chart = chart;
         NativeGimmick = profile.ForkForRender(chart);

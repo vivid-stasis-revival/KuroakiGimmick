@@ -76,7 +76,8 @@ public static class HostAssets
             Difficulty = SongFiles.Difficulty(project.Chart ?? project.Gimmick ?? ""),
             Native = native,
             EnableDistortBg = SongFiles.Config(project, "ENABLE_DISTORT_BG"),
-            JacketGlow = SongFiles.Config(project, "JACKET_GLOW"),
+            EnableNonBaseFx = SongFiles.Config(project, "ENABLE_NON_BASE_FX"),
+            JacketGlow = SongFiles.Config(project, "JACKET_GLOW", false),
             ReadImageSize = ReadImageSize,
             Unlimited = ResourceLimits.Unlimited
         });
@@ -90,7 +91,7 @@ public static class HostAssets
             project.Jacket,
             project.JacketAnimated,
             SongFiles.ConfigString(project, "JACKET_MANAGE_MODE", "plaudite"),
-            SongFiles.Config(project, "JACKET_GLOW"),
+            SongFiles.Config(project, "JACKET_GLOW", false),
             Paths.Assets,
             ReadImageSize,
             native,

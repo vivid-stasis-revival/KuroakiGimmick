@@ -36,6 +36,7 @@ internal static class MobileShaderPack
             (SceneRenderer.ProxyGuideVertexSource, true), (SceneRenderer.ProxyGuideFragmentSource, false),
             (CustomGimmickRenderer.FireworkCutoutSource, false), (CustomGimmickRenderer.FireworkCompositeSource, false),
             (Canvas.BasicFragmentSource, false), (SceneRenderer.CompositeFragmentSource, false),
+            (CustomEffects.MainFragmentSource(), false), (CustomEffects.OptimizedGlowFragmentSource, false),
             (CustomEffects.CombineFragmentSource, false), (CustomEffects.PosterizeFragmentSource, false)
         };
         foreach (var root in new[] { Paths.Assets }.Concat(extraDirectories))

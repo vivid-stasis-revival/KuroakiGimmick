@@ -27,9 +27,12 @@ def payload(row, project, dump, reference):
         return source.read_bytes().replace(b'\r\n', b'\n')
     data = source.read_bytes()
     if reference and zlib.crc32(data) != int(row['crc32'], 16):
-        # Two project files changed after the November release. Restore only
+        # Project files changed after the November release. Restore only
         # the archived versions in memory; never edit the checkout.
-        if path == 'Assets/tips.json':
+        if path == 'Assets/Shaders/custom.frag':
+            data = subprocess.check_output(
+                ['git', '-C', project, 'show', '6d5f5c22aa03432fff89fcaa89b997c7739df9f7:Assets/Shaders/custom.frag'])
+        elif path == 'Assets/tips.json':
             data = subprocess.check_output(
                 ['git', '-C', project, 'show', 'c72dce03b93ab4c2b88f35586e54ed1481d3ac07:Assets/tips.json'])
         elif path == 'Assets/Gimmicks/obj_astellion_gimmick/manifest.json':

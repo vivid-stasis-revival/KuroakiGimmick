@@ -11,15 +11,19 @@ internal static class ParallelExportChecks
     {
         using var canvas = new Canvas(gpu);
         const int width = 640, height = 360, count = 25;
-        foreach (bool feedback in new[] { false, true })
+        foreach (var (feedback, glow) in new[] { (false,false), (true,false), (false,true) })
         {
             var session = new Session(new ViewerProject
             {
-                RoomPreset = "none",
+                RoomPreset = glow ? "gameplay" : "none",
+                Gimmick = glow ? Path.Combine(Paths.Assets,"RoomFX","probe.vsm") : null,
                 Profile = "core",
                 RenderWidth = 320,
                 GameUiEnabled = false
-            }, editedVsm: "!obj:obj_custom_gimmick\n!proxies:1\n0,0,linear,1,1,pra,0\n"
+            }, editedVsm: glow
+                ? "!obj:obj_custom_gimmick\n0,0,linear,0,0,particle_alpha,-1\n0,0,linear,1,1,ditortedBG_alp,-1\n"
+                    + "0.8,0,linear,0.5,0.5,ditortedBG_alp,-1\n0,0,linear,0.1,0.1,fx_glow,-1\n"
+                : "!obj:obj_custom_gimmick\n!proxies:1\n0,0,linear,1,1,pra,0\n"
                 + "0,4,linear,0,1,fish,-1\n0,4,linear,0,45,prz,0\n"
                 + (feedback ? "0,0,linear,0.7,0.7,hom,-1\n0.6,0,linear,1,0.1,jumpto_s,-1\n1,0,linear,1,1.25,playspeed,-1\n" : ""));
             var factory = session.CaptureRenderFactory();
@@ -38,7 +42,7 @@ internal static class ParallelExportChecks
             using (var target = new Target(gpu, width, height))
                 for (int frame = 0; frame < count; frame++)
                 {
-                    renderer.Render(copy, route.ChartAt(frame / 30.0));
+                    renderer.RenderExportFrame(copy, route, frame / 30.0, false, true, true);
                     canvas.Pass(target, renderer.Final.Texture, canvas.Basic);
                     expected[frame] = SHA256.HashData(canvas.Read(target));
                 }
@@ -58,7 +62,7 @@ internal static class ParallelExportChecks
                         {
                             // Switch 的托管 SHA-256 接收字节数组，计算时须排除 ArrayPool 租借数组中未使用的容量。
                             if (!SHA256.HashData(pixels.AsSpan(0, width * height * 4).ToArray()).AsSpan().SequenceEqual(expected[frame]))
-                                throw new InvalidOperationException($"Parallel frame mismatch: feedback={feedback}, workers={workers}, frame={frame}.");
+                                throw new InvalidOperationException($"Parallel frame mismatch: feedback={feedback}, glow={glow}, workers={workers}, frame={frame}.");
                         }
                         finally
                         {
@@ -73,6 +77,7 @@ internal static class ParallelExportChecks
                     reader.DisposeAsync().AsTask().GetAwaiter().GetResult();
                 }
             }
+            if (glow) continue;
             // 没有消费者时请求取消，以覆盖有界队列的背压和工作线程的 GPU 清理。
             using (var cancellation = new CancellationTokenSource())
             using (var pool = new ParallelExportRenderer(factory, gpu.Driver, options, route, false, 1000, cancellation.Token))
@@ -94,7 +99,7 @@ internal static class ParallelExportChecks
             Wait(failed.Completion);
             if (failed.Failure?.Message != "injected worker failure") throw new InvalidOperationException("Worker failure was lost.");
         }
-        Console.WriteLine("PASS parallel export: ordered raw frames match at 2/4 workers, fish/hom, backward jumps/speed changes, unsaved snapshot isolation, backpressure cancellation, worker failure.");
+        Console.WriteLine("PASS parallel export: ordered raw frames match at 2/4 workers, five-level glow, fish/hom, backward jumps/speed changes, unsaved snapshot isolation, backpressure cancellation, worker failure.");
         return 0;
     }
 

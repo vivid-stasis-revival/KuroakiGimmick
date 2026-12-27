@@ -170,6 +170,8 @@ public sealed class ViewerSettings
     public int NoteAlignment { get; set; }
     /// <summary>离屏渲染分辨率的宽度，只影响画面清晰度；逻辑空间恒为 320×180，改这个不会改变任何布局或判定。</summary>
     public int RenderWidth { get; set; } = 320;
+    public bool GameplayGlow { get; set; } = true;
+    public int BackgroundParticleDivisor { get; set; } = 2;
     /// <summary>应用于预览的默认线性音量。</summary>
     public double PreviewVolume { get; set; } = .8;
     /// <summary>音画对齐补偿，单位均为毫秒。AudioDelayMs 推迟声音，VisualDelayMs 推迟画面，两者相互独立。</summary>
@@ -303,6 +305,8 @@ public sealed class ViewerSettings
     {
         p.NoteAlignment = Math.Clamp(NoteAlignment, 0, 1);
         p.RenderWidth = ValidWidth(RenderWidth);
+        p.GameplayGlow = GameplayGlow;
+        p.BackgroundParticleDivisor = Math.Clamp(BackgroundParticleDivisor, 0, 3);
         p.GameUiFont = string.IsNullOrWhiteSpace(GameUiFont) ? DefaultFont : FontResource(GameUiFont);
         p.GameUiScore = GameUiScore;
         p.GameUiExScore = GameUiExScore;
@@ -335,6 +339,8 @@ public sealed class ViewerSettings
         UiLanguage = Core.UiLanguage.Normalize(UiLanguage);
         NoteAlignment = p.NoteAlignment;
         RenderWidth = p.RenderWidth;
+        GameplayGlow = p.GameplayGlow;
+        BackgroundParticleDivisor = p.BackgroundParticleDivisor;
         PreviewVolume = p.PreviewVolume;
         AudioDelayMs = p.AudioDelayMs;
         VisualDelayMs = p.VisualDelayMs;

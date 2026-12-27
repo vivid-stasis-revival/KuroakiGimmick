@@ -76,16 +76,18 @@ public sealed partial class Canvas : IDisposable
 
     int pixelWidth, pixelHeight;
 
-    BlendFactor blendSource = BlendFactor.SourceAlpha, blendDestination = BlendFactor.InverseSourceAlpha;
+    KenomaGMK.Graphics.SurfaceBlend blend = KenomaGMK.Graphics.SurfaceBlend.Alpha;
 
     /// <summary>混合因子变化前提交现有几何，防止较晚的状态污染先前图元。</summary>
     /// <param name="source">源颜色混合因子。</param>
     /// <param name="destination">目标颜色混合因子。</param>
-    public void Blend(BlendFactor source, BlendFactor destination)
+    public void Blend(BlendFactor source, BlendFactor destination) => Blend(new(true, source, destination));
+
+    public void Blend(KenomaGMK.Graphics.SurfaceBlend state)
     {
+        if (blend == state) return;
         Flush();
-        blendSource = source;
-        blendDestination = destination;
+        blend = state;
     }
 
     /// <summary>共享顶点程序：逻辑坐标按 u_resolution 归一化到 NDC 并翻转 Y，以匹配左上原点。</summary>
@@ -223,13 +225,13 @@ public sealed partial class Canvas : IDisposable
         }
         currentShader.Vec2("u_resolution", width, height);
         currentShader.Int("gm_BaseTexture", 0);
-        Gpu.Draw(target, pixelWidth, pixelHeight, currentShader, currentTexture, clip, blendSource, blendDestination,
+        Gpu.Draw(target, pixelWidth, pixelHeight, currentShader, currentTexture, clip, blend,
             CollectionsMarshal.AsSpan(vertices));
         vertices.Clear();
     }
 
     /// <summary>通过共享 KenomaGMK.SDL3.ProxyShaders 执行单次 Proxy 四边形绘制（仿射或齐次 W 透视）。</summary>
-    internal void DrawProxy(Texture texture, in KenomaGMK.Graphics.Scene.RenderPipeline.ProxyQuadDraw draw)
+    internal void DrawProxy(Texture texture, in KenomaGMK.Graphics.Scene.RenderPipeline.ProxyQuadDraw draw, bool matchAlpha = false)
     {
         Flush();
         if (clip is { w: <= 0 } or { h: <= 0 }) return;
@@ -249,7 +251,7 @@ public sealed partial class Canvas : IDisposable
         var projection = draw.Projective ? KenomaGMK.SDL3.ProxyProjectionUniforms.FromMatrix(draw.Projection) : default;
         var uniforms = new KenomaGMK.SDL3.ProxyUniforms(draw.WaveX, draw.WaveY, draw.MaskStart, draw.MaskFade);
         Gpu.DrawProxy(target, pixelWidth, pixelHeight, draw.SolidBlack ? White : texture, clip,
-            blendSource, blendDestination, draw.Projective, projection, uniforms, quad);
+            blend.Source, blend.Destination, draw.Projective, projection, uniforms, quad, matchAlpha);
     }
 
     /// <summary>执行一次全屏离屏滤镜。输入纹理不能与输出目标为同一纹理。</summary>
@@ -258,20 +260,38 @@ public sealed partial class Canvas : IDisposable
     /// <param name="shader">本次绘制使用的 shader。</param>
     /// <param name="uniforms">在提交绘制前设置 shader 参数的回调。</param>
     /// <param name="preserveAlpha">是否保留输入的 alpha。</param>
-    public void Pass(Target output, Texture input, Shader shader, Action<Shader>? uniforms = null, bool preserveAlpha = false)
+    /// <param name="accumulate">GM glow: load the previous frame, then blend all four channels by source alpha.</param>
+    /// <param name="runnerDiagonal">Use the measured 6222 full-screen UV interpolation diagonal for sensitive samplers.</param>
+    /// <param name="matchAlpha">Apply GM source-alpha blending to RGBA over a fresh black destination.</param>
+    public void Pass(Target output, Texture input, Shader shader, Action<Shader>? uniforms = null, bool preserveAlpha = false,
+        bool accumulate = false, bool runnerDiagonal = false, bool matchAlpha = false)
     {
         // 全屏滤镜默认清成不透明黑；独立图层可保留透明覆盖范围。
-        Begin(output, output.Texture.Width, output.Texture.Height, output.Texture.Width, output.Texture.Height, new(0, 0, 0, preserveAlpha ? 0 : 1));
+        var saved = blend;
+        Begin(output, output.Texture.Width, output.Texture.Height, output.Texture.Width, output.Texture.Height,
+            accumulate ? null : new Color(0, 0, 0, preserveAlpha ? 0 : 1));
         // 独立图层滤镜须保留覆盖度，直接复制预乘 RGBA，避免与不透明黑底混合。
-        if (preserveAlpha) Blend(BlendFactor.One, BlendFactor.Zero);
+        if (accumulate || matchAlpha) Blend(KenomaGMK.Graphics.SurfaceBlend.Alpha with { MatchAlpha = true });
+        else if (preserveAlpha) Blend(BlendFactor.One, BlendFactor.Zero);
         try
         {
             uniforms?.Invoke(shader);
-            if(shader.DefaultSurfaceVertex)
+            if (runnerDiagonal)
+            {
+                // A different diagonal changes interpolated UVs by one ULP. The random
+                // functions in HDistort/VDistort amplify that to complete rows/columns.
+                Select(input, shader);
+                float w = output.Texture.Width, h = output.Texture.Height;
+                var white = Color.White;
+                Vertex(0,0,0,0,white); Vertex(w,0,1,0,white); Vertex(w,h,1,1,white);
+                Vertex(0,0,0,0,white); Vertex(w,h,1,1,white); Vertex(0,h,0,1,white);
+                Flush();
+            }
+            else if(shader.DefaultSurfaceVertex)
             {
                 shader.Vec2("u_resolution",width,height);
                 shader.Int("gm_BaseTexture",0);
-                Gpu.DrawSurface(output,shader,input,blendSource,blendDestination);
+                Gpu.DrawSurface(output,shader,input,blend);
             }
             else
             {
@@ -282,7 +302,7 @@ public sealed partial class Canvas : IDisposable
         }
         finally
         {
-            if (preserveAlpha) Blend(BlendFactor.SourceAlpha, BlendFactor.InverseSourceAlpha);
+            if (preserveAlpha || accumulate || matchAlpha) Blend(saved);
         }
     }
 

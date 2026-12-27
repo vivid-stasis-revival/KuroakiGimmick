@@ -180,7 +180,8 @@ public sealed partial class NoteSkin : IDisposable
         // obj_note_rendering：精灵原点不对称，当旋转后的原点越过左半边/下半边时，
         // 需要一像素的位置补正才能和原版对齐。这不是"魔数"，去掉会整体偏移一像素。
         var anchor = KenomaGMK.Graphics.Notes.NoteGeometry.SpriteAnchor(x, y, rotation, bumper);
-        Draw(frame, anchor.X, anchor.Y, alpha, rotation);
+        float spriteY = KenomaGMK.Graphics.Notes.NoteGeometry.ResolveSpriteY(anchor.Y, rotation, canvas.PixelScaleY);
+        Draw(frame, anchor.X, spriteY, alpha, rotation);
     }
 
     /// <summary>

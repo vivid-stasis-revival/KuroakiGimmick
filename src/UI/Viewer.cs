@@ -227,7 +227,7 @@ public sealed partial class Viewer : IDisposable
                     if (dims.W > 0 && dims.H > 0 && dims.Pw > 0 && dims.Ph > 0)
                         PreparePreviewLayout(dims.W, dims.H, dims.Pw, dims.Ph);
                     using (Renderer.Preview(preferences.StackLimit, preferences.StackLimitLayers))
-                        Renderer.RenderInteractivePresentation(Current, transport.PresentationPosition, notes, effects);
+                        Renderer.RenderInteractivePresentation(Current, transport.RenderPosition(), notes, effects);
                     Canvas.Flush();
                 }
 #if KG_SWITCH

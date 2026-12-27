@@ -15,6 +15,8 @@ public sealed partial class SceneRenderer
     void DrawParticles(Session session, double time, bool burstsOnly = false)
     {
         if (session.NativeGimmick.HasBehavior("jacket-particles")) return;
+        int divisor = session.Project.BackgroundParticleDivisor;
+        if (divisor <= 0) return;
         var timeline = session.Timeline;
         bool legacyDust = timeline.LegacyParticlesAt(time) && Legacy200Assets.Available;
         double alpha = timeline.Get("particle_alpha", time);
@@ -22,6 +24,7 @@ public sealed partial class SceneRenderer
         for (int i = LowerBound(timeline.Particles, time - 4, p => p.Time); i < timeline.Particles.Count && timeline.Particles[i].Time <= time; i++)
         {
             var p = timeline.Particles[i];
+            if (divisor >= 3 && p.SecondChild) continue;
             if (burstsOnly ? !p.Burst : session.NativeGimmick.Data?.BurstAfterJacket == true && p.Burst)
             {
                 continue;
@@ -47,13 +50,14 @@ public sealed partial class SceneRenderer
     void DrawLoreleiSlashes(Session session, double time)
     {
         var slashes = session.Timeline.LoreleiSlashes;
-        int first = LowerBound(slashes, time - 1, e => e.Time);
+        int first = LowerBound(slashes, time - session.Timeline.SideSlashLookback, e => e.Time);
         if (first >= slashes.Count || slashes[first].Time > time) return;
         int end=first+1;
         while(end<slashes.Count && slashes[end].Time<=time) end++;
         slashLines.Clear();
         int order=0;
-        KenomaGMK.Runtime.Timeline.NativeLorelei.AppendLines(slashes,first,end,time,slashLines,ref order);
+        KenomaGMK.Runtime.Timeline.NativeLorelei.AppendLines(slashes,first,end,time,slashLines,ref order,
+            session.Timeline.IsCustomGimmick ? birth => session.Timeline.Get("lr_slash_close_time", birth) : null);
         canvas.SceneLines(slashLines);
     }
 
@@ -64,7 +68,8 @@ public sealed partial class SceneRenderer
         var timeline = session.Timeline;
         slashLines.Clear();
         CustomGimmickEmitter.AppendSlashes(time, timeline.Callbacks, timeline.SlashSpans,
-            birth => timeline.Get("set_slash_col", birth), slashLines, slashInstanceCache);
+            birth => timeline.Get("set_slash_col", birth), slashLines, slashInstanceCache,
+            birth => timeline.Get("slash_anycol_close_time", birth), timeline.SlashLookback);
         canvas.SceneLines(slashLines);
     }
 }

@@ -39,6 +39,7 @@ internal static class SwitchShaderPack
             (SceneRenderer.ProxyGuideVertexSource, true), (SceneRenderer.ProxyGuideFragmentSource, false),
             (CustomGimmickRenderer.FireworkCutoutSource, false), (CustomGimmickRenderer.FireworkCompositeSource, false),
             (Canvas.BasicFragmentSource, false), (SceneRenderer.CompositeFragmentSource, false),
+            (CustomEffects.MainFragmentSource(), false), (CustomEffects.OptimizedGlowFragmentSource, false),
             (CustomEffects.CombineFragmentSource, false), (CustomEffects.PosterizeFragmentSource, false)
         };
         // 外部资源包与渲染器必须使用同一 AdaptGml 转换。

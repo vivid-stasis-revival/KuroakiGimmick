@@ -79,6 +79,20 @@ public sealed partial class CustomGimmickRenderer : IDisposable
     void DrawSprite(Session session, NativeSpriteCommand cmd)
     {
         if (Image(session, cmd.Sprite + "_" + cmd.Frame) is not { } image) return;
+        if (cmd.Sprite == "sp_static" && cmd.Stage == GimmickStages.Cover &&
+            session.Timeline.IsCustomGimmick && image.PointSampled && image.Width == 64 && image.Height == 64 &&
+            canvas.PixelScaleX == 1 && canvas.PixelScaleY == 1)
+        {
+            // 6222 sp_static: 64x64 -> 160x90. Every fifth column falls exactly on
+            // a texel boundary. The atlas resolves those ties right through x=92,
+            // left from x=97; rows 22 and 67 round up in the top tiles, down below.
+            // Narrow the UV interval towards 60% of the tile, by far less than the
+            // nearest non-tie distance (1/45 texel). No other samples move texels.
+            const float inset = 1f / (64 * 64);
+            var uv = new Rect(.6f * inset, cmd.Position.Y == 0 ? inset : -inset, 1 - inset, 1);
+            canvas.Quad(image, new(cmd.Position.X, cmd.Position.Y, 160, 90), Color.White.Alpha(cmd.Alpha), uv);
+            return;
+        }
         if (cmd.Clip is { } clip)
         {
             // Grid commands clip the original full-screen quad and its UVs before rasterization.

@@ -1,6 +1,7 @@
 // 场景合成协调器。对象背景、资源图层、轨道、固定 HUD 与后处理按显式边界组织；预览和视频导出共用此入口。
 
 using System.Numerics;
+using KenomaGMK.Graphics;
 using KuroakiGimmick.Core;
 
 namespace KuroakiGimmick.Graphics;
@@ -29,6 +30,8 @@ public sealed partial class SceneRenderer
         jacketPath = null;
     }
 
+    Target? jacketSurface;
+
     /// <summary>按时间取当前 jacket；解码失败只记一次诊断并进入 failedTextures，不每帧重试。切换纹理前先 Flush。</summary>
     void DrawJacket(Session session, double time)
     {
@@ -56,20 +59,38 @@ public sealed partial class SceneRenderer
                 }
             }
         }
-        if (jacketTexture == null)
-        {
-            return;
-        }
-        // 原版的 bm_dest_color / bm_zero。用封面在每个粒子像素**当前**屏幕位置上的颜色去染色，
-        // 移动中的爆发粒子也一样。画完必须恢复常规 source-alpha 混合。
-        canvas.Blend(BlendFactor.DestinationColor, BlendFactor.Zero);
+        bool transparentSlot = jackets.Mode == "plaudite" && jackets.IndexAt(session.Timeline, time) == 0;
+        if (jacketTexture == null && !(jackets.CustomLayout &&
+            (transparentSlot || session.Images.Items.Any(item => item.Options.Mask)))) return;
         var tint = session.DistortBgEnabled ? Color.Hex((uint)Math.Clamp(session.Timeline.Get("ditortedBG_col_rgb", time), 0,
             16777215)) : Color.White;
         int frames = path == jackets.DefaultPath && jackets.Animated ? Math.Max(1, jackets.AnimatedFrames) : 1;
         int frame = frames <= 1 ? 0 : (int)Math.Floor(Math.Max(0, time) * 60) % frames;
-        jacketTexture.Draw(canvas, jackets.CustomLayout ? new(0, 0, 320, 180) : new(-50, -50, 420, 268), tint,
-            frame, frames);
-        canvas.Blend(BlendFactor.SourceAlpha, BlendFactor.InverseSourceAlpha);
+        try
+        {
+            if (!jackets.CustomLayout)
+            {
+                canvas.Blend(SurfaceBlend.Multiply);
+                jacketTexture!.Draw(canvas, new(-50, -50, 420, 268), tint, frame, frames);
+                return;
+            }
+
+            // o_csm_jacket: 先在透明黑底上画曲绘及 mask，再乘到场景。不能直接乘未预乘的纹理。
+            jacketSurface ??= new Target(canvas.Gpu, 320, 180);
+            canvas.Begin(jacketSurface, 320, 180, 320, 180, new Color(0, 0, 0, 0));
+            canvas.Blend(SurfaceBlend.Alpha with { MatchAlpha = true });
+            jacketTexture?.Draw(canvas, new(0, 0, 320, 180), tint, frame, frames);
+            DrawImageRange(session, time, double.NegativeInfinity, double.PositiveInfinity, mask: true);
+            canvas.Begin(scene, RenderWidth, RenderHeight, 320, 180);
+            // bm_dest_color/bm_zero multiplies the existing scene alpha as well.
+            // The following room passes copy RGBA directly, without a second attenuation.
+            canvas.Blend(SurfaceBlend.Multiply with { MatchAlpha = true });
+            canvas.Quad(jacketSurface.Texture, new(0, 0, 320, 180), Color.White);
+        }
+        finally
+        {
+            canvas.Blend(SurfaceBlend.Alpha);
+        }
     }
 
     /// <summary>
@@ -123,21 +144,36 @@ public sealed partial class SceneRenderer
     void DrawImages(Session session, double time, double minPriority, double maxPriority, Target? target = null)
     {
         canvas.Begin(target ?? scene, RenderWidth, RenderHeight, 320, 180);
+        DrawImageRange(session, time, minPriority, maxPriority, mask: false, application: target == null && KenomaGMK.Graphics.Scene.RenderPipeline.UsesCustomSurfaceProxy(
+            session.Timeline.IsCustomGimmick, session.FrameProxy));
+    }
+
+    void DrawImageRange(Session session, double time, double minPriority, double maxPriority, bool mask, bool application = false)
+    {
         var range = new KenomaGMK.Graphics.Scene.LayerRange(minPriority, maxPriority);
-        foreach (var (item, pose) in session.Images.At(session.Timeline, time))
+        bool separateMask = session.Jackets.CustomLayout && !session.Timeline.LegacyParticlesAt(time);
+        try
         {
-            if (!range.Includes(item.LayerPriority))
+            foreach (var (item, pose) in session.Images.At(session.Timeline, time))
             {
-                continue;
+                if ((item.Options.Mask && separateMask) != mask || !range.Includes(item.DrawPriority))
+                {
+                    continue;
+                }
+                var texture = ImageTexture(session, item.Asset);
+                if (texture == null)
+                {
+                    continue;
+                }
+                canvas.Blend(item.Blend with { MatchAlpha = mask || application });
+                var quad = KenomaGMK.Graphics.Scene.ImageQuad.Transform(pose.Matrix);
+                canvas.Polygon(texture, quad.TopLeft, quad.TopRight, quad.BottomLeft, quad.BottomRight,
+                    Color.Hex(pose.Rgb).Alpha(pose.Alpha), new(pose.Frame / (float)item.Frames, 0, 1f / item.Frames, 1));
             }
-            var texture = ImageTexture(session, item.Asset);
-            if (texture == null)
-            {
-                continue;
-            }
-            var quad = KenomaGMK.Graphics.Scene.ImageQuad.Transform(pose.Matrix);
-            canvas.Polygon(texture, quad.TopLeft, quad.TopRight, quad.BottomLeft, quad.BottomRight,
-                Color.Hex(pose.Rgb).Alpha(pose.Alpha), new(pose.Frame / (float)item.Frames, 0, 1f / item.Frames, 1));
+        }
+        finally
+        {
+            canvas.Blend(SurfaceBlend.Alpha);
         }
     }
 }

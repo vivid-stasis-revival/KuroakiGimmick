@@ -171,7 +171,8 @@ public sealed unsafe partial class GpuDevice : IDisposable
         GPUTextureSamplerBinding[]? Textures = null, int TextureCount = 0,
         IntRect? Clip = null, BlendFactor Source = BlendFactor.SourceAlpha,
         BlendFactor Destination = BlendFactor.InverseSourceAlpha, uint First = 0, uint Count = 0,
-        bool Surface = false, bool Proxy = false, bool Projective = false);
+        bool Surface = false, bool Proxy = false, bool Projective = false,
+        KenomaGMK.Graphics.BlendEquation Equation = KenomaGMK.Graphics.BlendEquation.Add, bool MatchAlpha = false);
 
     /// <summary>建立下一帧前轮询有界的主窗口 GPU 队列，队列繁忙时仍处理 SDL 事件。</summary>
     /// <returns>当前窗口允许继续构建呈现帧时为 true。</returns>
@@ -360,7 +361,7 @@ public sealed unsafe partial class GpuDevice : IDisposable
         batches.Add(new(target?.Texture.Id ?? 0, width, height, clear));
     }
 
-    internal void DrawSurface(Target target,Shader shader,Texture primary,BlendFactor source,BlendFactor destination)
+    internal void DrawSurface(Target target,Shader shader,Texture primary,KenomaGMK.Graphics.SurfaceBlend blend)
     {
         if(aborted)return;
         var texture=target.Texture;
@@ -373,7 +374,8 @@ public sealed unsafe partial class GpuDevice : IDisposable
                 if(bindings![i].texture==texture.Id)
                     throw new InvalidOperationException("Surface pass cannot sample its output attachment.");
             var draw=new Batch(texture.Id,texture.Width,texture.Height,null,shader,FragmentUniforms:uniform,
-                FragmentUniformLength:size,Textures:bindings,TextureCount:count,Source:source,Destination:destination,Surface:true);
+                FragmentUniformLength:size,Textures:bindings,TextureCount:count,Source:blend.Source,Destination:blend.Destination,
+                Surface:true,Equation:blend.Equation,MatchAlpha:blend.MatchAlpha);
             // Begin already queued the load/clear. Fold it into this draw when there is no intervening work.
             if(batches.Count>0 && batches[^1] is {Shader:null, Proxy:false} begin && begin.Target==texture.Id)
                 batches[^1]=draw with{Clear=begin.Clear};
@@ -390,7 +392,7 @@ public sealed unsafe partial class GpuDevice : IDisposable
     internal void DrawProxy(Target? target, int width, int height, Texture primary, IntRect? clip,
         BlendFactor source, BlendFactor destination, bool projective,
         in KenomaGMK.SDL3.ProxyProjectionUniforms projection, in KenomaGMK.SDL3.ProxyUniforms uniforms,
-        ReadOnlySpan<KenomaGMK.Graphics.Scene.RenderPipeline.ProxyVertex> quadVertices)
+        ReadOnlySpan<KenomaGMK.Graphics.Scene.RenderPipeline.ProxyVertex> quadVertices, bool matchAlpha)
     {
         if (aborted || quadVertices.IsEmpty) return;
         ReadOnlySpan<float> data = MemoryMarshal.Cast<KenomaGMK.Graphics.Scene.RenderPipeline.ProxyVertex, float>(quadVertices);
@@ -419,7 +421,7 @@ public sealed unsafe partial class GpuDevice : IDisposable
                 targetId, width, height, null, null,
                 vertexUniforms, vLen, fragmentUniforms, fLen,
                 bindings, 1, clip, source, destination, first, count,
-                Proxy: true, Projective: projective));
+                Proxy: true, Projective: projective, MatchAlpha: matchAlpha));
         }
         catch
         {
@@ -431,8 +433,8 @@ public sealed unsafe partial class GpuDevice : IDisposable
     }
 
     /// <summary>复制顶点、uniform 和采样器状态。相邻完全相同的状态直接合并成一个 draw。</summary>
-    internal void Draw(Target? target, int width, int height, Shader shader, Texture primary, IntRect? clip, BlendFactor source,
-        BlendFactor destination, ReadOnlySpan<float> data)
+    internal void Draw(Target? target, int width, int height, Shader shader, Texture primary, IntRect? clip,
+        KenomaGMK.Graphics.SurfaceBlend blend, ReadOnlySpan<float> data)
     {
         if (aborted) return;
         if (data.Length > MaxRecordedFloatCount)
@@ -440,7 +442,7 @@ public sealed unsafe partial class GpuDevice : IDisposable
             int quantum = shader.Instanced ? 16 : 48; // 切分边界保持实例或四边形的两个三角形完整。
             int block = MaxRecordedFloatCount / quantum * quantum;
             for (int offset = 0; offset < data.Length; offset += block)
-                Draw(target, width, height, shader, primary, clip, source, destination, data.Slice(offset, Math.Min(block, data.Length - offset)));
+                Draw(target, width, height, shader, primary, clip, blend, data.Slice(offset, Math.Min(block, data.Length - offset)));
             return;
         }
         // 在内存边界处拆分超大逻辑帧，后续 pass 以 LOAD 保留已有结果；图元与透明图层顺序不变。
@@ -457,7 +459,8 @@ public sealed unsafe partial class GpuDevice : IDisposable
         {
             var last = batches[^1];
             if (!last.Surface && !last.Proxy && last.Clear == null && ReferenceEquals(last.Shader, shader) && last.Target == targetId &&
-                last.Width == width && last.Height == height && last.Source == source && last.Destination == destination &&
+                last.Width == width && last.Height == height && last.Source == blend.Source && last.Destination == blend.Destination &&
+                last.Equation == blend.Equation && last.MatchAlpha == blend.MatchAlpha &&
                 last.First + last.Count * stride == first && SameRect(last.Clip, clip) &&
                 SameBytes(shader.VertexUniforms, last.VertexUniforms, last.VertexUniformLength) &&
                 SameBytes(shader.FragmentUniforms, last.FragmentUniforms, last.FragmentUniformLength) &&
@@ -478,7 +481,8 @@ public sealed unsafe partial class GpuDevice : IDisposable
             batches.Add(new Batch(
                 targetId, width, height, null, shader,
                 vertexUniforms, vertexUniformLength, fragmentUniforms, fragmentUniformLength,
-                bindings, textureCount, clip, source, destination, first, count));
+                bindings, textureCount, clip, blend.Source, blend.Destination, first, count,
+                Equation: blend.Equation, MatchAlpha: blend.MatchAlpha));
         }
         catch
         {

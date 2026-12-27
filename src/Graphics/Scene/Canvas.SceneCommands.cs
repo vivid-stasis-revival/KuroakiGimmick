@@ -62,20 +62,19 @@ public sealed partial class Canvas
     internal void SceneLines(List<NativeLineCommand> lines)
     {
         if (lines.Count==0) return;
-        var source=blendSource;
-        var destination=blendDestination;
+        var original=blend;
         try
         {
             foreach(var line in lines)
             {
                 bool inverse=line.Blend is "invert" or "inverse-destination-zero";
-                var src=inverse?BlendFactor.InverseDestinationColor:source;
-                var dst=inverse?(line.Blend=="invert"?BlendFactor.InverseSourceColor:BlendFactor.Zero):destination;
-                if(blendSource!=src || blendDestination!=dst) Blend(src,dst);
+                if (inverse) Blend(BlendFactor.InverseDestinationColor,
+                    line.Blend=="invert" ? BlendFactor.InverseSourceColor : BlendFactor.Zero);
+                else Blend(original);
                 Line(line.Start.X,line.Start.Y,line.End.X,line.End.Y,line.Width,Color.GameMaker(line.ColorBgr).Alpha(line.Alpha));
             }
         }
-        finally { if(blendSource!=source || blendDestination!=destination) Blend(source,destination); }
+        finally { Blend(original); }
     }
 
     internal void SceneRectangle(NativeRectCommand command)

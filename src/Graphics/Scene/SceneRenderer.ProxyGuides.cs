@@ -37,12 +37,14 @@ public sealed partial class SceneRenderer
             return;
         }
         inspectionProxy = target;
+        customEffects.Inspecting = true;
         try
         {
             RenderFrame(session, time, notes, effects, proxyInspection);
         }
         finally
         {
+            customEffects.Inspecting = false;
             inspectionProxy = null;
         }
     }

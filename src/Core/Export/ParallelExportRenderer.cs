@@ -71,15 +71,32 @@ internal sealed class ParallelExportRenderer : IDisposable
             using var readback = canvas.CreateReadback(target);
             try
             {
+                int nextFrame = 0;
+                bool glow = options.Effects && !presentationRoute && session.UsesGlowHistory;
                 for (int block = worker; (long)block * blockFrames < totalFrames; block += WorkerCount)
                 {
                     int start = block * blockFrames, end = Math.Min(totalFrames, start + blockFrames);
-                    for (int frame = start; frame < end; frame++)
+                    // Worker devices cannot share a retained surface. For partial-alpha
+                    // blocks replay the missing route (including jumps) in the exact same
+                    // time grid as the serial exporter, up to the last opaque overwrite.
+                    // Never assume quantized feedback has converged after N frames.
+                    int first = start;
+                    if (glow)
+                    {
+                        while (first > nextFrame)
+                        {
+                            double sample = session.ScenePresentationTime(route.ChartAt(first / (double)options.Fps));
+                            double alpha = session.Timeline.Get("ditortedBG_alp",sample);
+                            if (alpha <= 0 || alpha >= 1) break;
+                            first--;
+                        }
+                    }
+                    nextFrame = end;
+                    for (int frame = first; frame < end; frame++)
                     {
                         token.ThrowIfCancellationRequested();
-                        double time = route.ChartAt(frame / (double)options.Fps);
-                        if (presentationRoute) renderer.RenderPresentation(session, time, options.Notes, options.Effects);
-                        else renderer.Render(session, time, options.Notes, options.Effects);
+                        renderer.RenderExportFrame(session, route, frame / (double)options.Fps, presentationRoute, options.Notes, options.Effects);
+                        if (frame < start) continue;
                         canvas.Pass(target, renderer.Final.Texture, canvas.Basic);
                         canvas.BeginReadback(readback, target);
                         while (!readback.Ready)

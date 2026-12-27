@@ -97,7 +97,7 @@ public sealed partial class Viewer
     {
         glowLayer.Name = "FX_glow";
         glowLayer.Filter = "_effect_glow";
-        glowLayer.Depth = -2200;
+        glowLayer.Depth = -1700;
         GameFxProfile.Layer poster = new() { Name = "FX_posterize", Filter = "_filter_posterise", Depth = -2100 };
         foreach (int width in new[] { 320, 640 })
         {
@@ -118,12 +118,12 @@ public sealed partial class Viewer
                         $"0,0,linear,0,{(glowOn ? 1 : 0)},fx_glow,-1\n0,0,linear,0,{(posterOn ? 1 : 0)},fx_posterize_vis,-1\n" +
                         "0,0,linear,5,5,fx_posterize,-1\n0,0,linear,0.4,0.4,gray,-1\n");
                     session.Fx.Layers.Clear();
+                    session.Fx.Layers.Add(glowLayer);
                     if (profile)
                     {
                         poster.Enabled = !disabledLayer;
                         session.Fx.Layers.Add(poster);
                     }
-                    session.Fx.Layers.Add(glowLayer);
                     void Final(Target target, Texture input)
                     {
                         Canvas.Pass(target, input, Canvas.Basic);
@@ -140,6 +140,13 @@ public sealed partial class Viewer
                 var both = Frame(true, true);
                 if (profile && !Frame(true, true, disabledLayer: true).SequenceEqual(glow))
                     throw new InvalidOperationException("Disabled profile posterize incorrectly activated fallback.");
+                if (profile)
+                {
+                    // A Draw_74 overlay must not be quantized by a room layer.
+                    if (callback && both[0] != 0x34 || only.SequenceEqual(off) || both.SequenceEqual(glow))
+                        throw new InvalidOperationException("CGMK room posterize was skipped or ran after Draw_74.");
+                    continue;
+                }
                 int haloSteps = 0;
                 for (int i = 0; i < off.Length; i++)
                 {
@@ -155,7 +162,7 @@ public sealed partial class Viewer
                 if (haloSteps == 0) throw new InvalidOperationException("Fixture produced no visible quantized halo outside the emitter.");
             }
         }
-        // Unlike CGMK's terminal pass, the shipped objects sample an already
+        // Both CGMK 1.15 and shipped objects sample an already
         // posterised application_surface in Draw_74. Use the real room profile
         // (including ExtendNova's en_* bindings), isolating its two layers.
         foreach (string room in new[] { "angelstar", "scarletdeath", "extendnova" })
@@ -182,6 +189,6 @@ public sealed partial class Viewer
                 throw new InvalidOperationException(room + ": object post colour was incorrectly quantized again");
         }
         Console.WriteLine("PASS 6222 GPU room order: Glow -> room Posterize -> object post, three native profiles");
-        Console.WriteLine("PASS GPU terminal posterize: profile/fallback, main/callback, all four toggles, disabled layer, halo pixels at 320/640 widths");
+        Console.WriteLine("PASS GPU posterize: room before Draw_74, terminal fallback, main/callback and disabled layer at 320/640");
     }
 }

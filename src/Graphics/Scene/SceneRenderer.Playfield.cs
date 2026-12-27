@@ -19,6 +19,8 @@ public sealed partial class SceneRenderer
         destination ??= scene;
         canvas.Begin(destination, destination.Texture.Width, destination.Texture.Height, 320, 180);
         var policy = FrameBinding.EvaluateProxyPass(session.Chart.ObjectName, session.NativeGimmick.Data);
+        bool applicationSurface = proxyMode && destination == nativeProxySurface &&
+            RenderPipeline.UsesCustomSurfaceProxy(timeline.IsCustomGimmick, session.FrameProxy);
         var proxies = proxyMode
             ? ProxyEffectFrame.EvaluateList(
                 session.Chart.Proxies, policy.Mode00, policy.Custom, timeline.DegreeProxyTilt, M("rotdir"),
@@ -31,13 +33,13 @@ public sealed partial class SceneRenderer
             M("hom"),
             M("uialpha"),
             timeline.Bpm.Beat(time),
-            fieldOnly: true,
+            fieldOnly: !applicationSurface,
             clearFooter: policy.ClearFooter,
             drawExterior: inspectionProxy == null,
             onlyProxy: inspectionProxy,
             darkenHistory: destination == nativeProxySurface);
         foreach (var draw in proxyDraws)
-            canvas.DrawProxy(field.Texture, draw);
+            canvas.DrawProxy(field.Texture, draw, matchAlpha: applicationSurface);
         canvas.Flush();
     }
 
@@ -117,14 +119,44 @@ public sealed partial class SceneRenderer
                 case PlayfieldLayerBands.Layer.HitFeedback:
                     if (plan.DrawHitFeedback)
                     {
+                        // 6222 depth -375: the indicator blends over the already drawn
+                        // note on the application surface. A transparent field loses
+                        // the resulting coverage where the two sprites overlap.
+                        bool direct = plan.HitFeedbackOnApplication && (session.WindowMotion.Bindings?.Count ?? 0) == 0;
+                        if (direct)
+                        {
+                            CompositeField(session, t, false);
+                            canvas.Blend(KenomaGMK.Graphics.SurfaceBlend.Alpha with { MatchAlpha = true });
+                        }
                         canvas.Clip(new(0, 0, 320, TrackBottom));
                         try { DrawJudgmentEffects(session, t, legacy); }
-                        finally { canvas.Clip(null); }
+                        finally
+                        {
+                            canvas.Clip(null);
+                            if (direct)
+                            {
+                                canvas.Blend(KenomaGMK.Graphics.SurfaceBlend.Alpha);
+                                canvas.Begin(field, RenderWidth, RenderHeight, 320, 180, new(0,0,0,0));
+                            }
+                        }
                     }
                     break;
                 case PlayfieldLayerBands.Layer.Covers:
                     nativeGimmick.DrawOperationConsoleStoryBackground(session, t);
-                    customGimmicks.DrawCovers(session, t);
+                    // GM draws these over the application surface. Going through the
+                    // transparent field quantizes premultiplied static twice.
+                    if (map.IsCustomGimmick && session.FrameProxy != RenderPipeline.ProxyBoundary.Field &&
+                        (session.WindowMotion.Bindings?.Count ?? 0) == 0 &&
+                        (map.Get("static",t)>0 || map.Get("wflash",t)>0 || map.Get("cover1",t)>0 ||
+                         map.Get("cover2",t)>0 || map.Get("cover3",t)>0))
+                    {
+                        CompositeField(session,t,false);
+                        canvas.Blend(KenomaGMK.Graphics.SurfaceBlend.Alpha with { MatchAlpha = true });
+                        try { customGimmicks.DrawCovers(session,t); }
+                        finally { canvas.Blend(KenomaGMK.Graphics.SurfaceBlend.Alpha); }
+                        canvas.Begin(field,RenderWidth,RenderHeight,320,180,new(0,0,0,0));
+                    }
+                    else customGimmicks.DrawCovers(session, t);
                     break;
                 case PlayfieldLayerBands.Layer.LegacyLaneBeams:
                     DrawLaneBeams(session, t, ui, legacy: true);
@@ -166,7 +198,7 @@ public sealed partial class SceneRenderer
             void EvaluateChunk(int count, bool validLanes)
             {
                 PerformanceStats.Add(PerformanceStats.Counter.Candidates, count);
-                if (validLanes)
+                if (validLanes && noteFrame.Warp == null)
                 {
                     using var nativeTiming = measureNative ? PerformanceStats.Measure(PerformanceStats.Stage.Rust) : default;
                     NoteMotion.EvaluateIndexed(
@@ -194,6 +226,12 @@ public sealed partial class SceneRenderer
                 {
                     var n = rustNoteCandidates[i];
                     var o = rustMotionOutputs[i];
+                    if (noteFrame.Custom && (noteFrame.DrawStopMs > -double.MaxValue || noteFrame.DrawUntilMs < double.MaxValue))
+                    {
+                        var input = validLanes && noteFrame.Warp == null
+                            ? NoteFrameEvaluator.BuildMotionInput(map, in noteFrame, rustLaneInputs, n) : rustMotionInputs[i];
+                        if (!NoteFrameEvaluator.ApplyDistanceLimits(in noteFrame, in input, pressedHolds, ref o)) continue;
+                    }
                     bool shouldDraw = NoteFrameEvaluator.TryBuildDrawCommand(
                         map,
                         in noteFrame,

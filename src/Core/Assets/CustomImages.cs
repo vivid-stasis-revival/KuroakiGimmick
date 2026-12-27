@@ -29,7 +29,12 @@ public sealed class CustomImages
     /// <param name="Height">单帧绘制高度。</param>
     /// <param name="Lane">条目所属的轨道。</param>
     public record Item(string Id, string Layer, double LayerPriority, double Priority, int Order, Asset Asset, int Frames, double Width,
-        double Height, int Lane);
+        double Height, int Lane)
+    {
+        public KenomaGMK.Core.VspImages.LayerOptions Options { get; init; }
+        public KenomaGMK.Graphics.SurfaceBlend Blend { get; init; } = KenomaGMK.Graphics.SurfaceBlend.Alpha;
+        public double DrawPriority { get; init; } = LayerPriority;
+    }
     /// <summary>当前图片配置的来源路径。</summary>
     public string? Path { get; private set; }
     /// <summary>供按图层顺序绘制的图片条目。</summary>
@@ -60,7 +65,11 @@ public sealed class CustomImages
             result.Files.Add(key, new(asset.Path, asset.Width, asset.Height));
         foreach (var item in declarations.Items)
             result.Items.Add(new(item.Id, item.Layer, item.LayerPriority, item.Priority, item.Order,
-                result.Files[item.Asset.Path], item.Frames, item.Width, item.Height, item.Lane));
+                result.Files[item.Asset.Path], item.Frames, item.Width, item.Height, item.Lane)
+            {
+                Options = item.Options, DrawPriority = item.DrawPriority,
+                Blend = KenomaGMK.Graphics.SurfaceBlend.FromVsp(item.Options.Blend, item.Options.Source, item.Options.Destination)
+            });
         chart.ImageNames.UnionWith(parsed.ImageNames);
         foreach (var d in parsed.Diagnostics) chart.Diagnostics.Add(new(d.Source, d.Line, d.Message, d.Error));
         return result;

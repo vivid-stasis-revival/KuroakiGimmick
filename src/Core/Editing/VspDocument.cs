@@ -121,10 +121,13 @@ public sealed class VspDocument
             fields[1] = VspSyntax.ReplaceCell(fields[1], id);
             declaration = string.Join(',', fields);
         }
-        AddDeclaration(id, item.LayerPriority, declaration ?? throw new InvalidOperationException("Missing image: " + item.Id));
+        var options = item.Options;
+        var suffix = string.Concat(new[] { options.Stage, options.Blend, options.Source, options.Destination }
+            .Where(value => value != null).Select(value => "," + value));
+        AddDeclaration(id, item.LayerPriority, declaration ?? throw new InvalidOperationException("Missing image: " + item.Id), suffix);
     }
 
-    void AddDeclaration(string id, double priority, string declaration)
+    void AddDeclaration(string id, double priority, string declaration, string suffix = "")
     {
         if (ChartLoadLimits.Exceeds((long)Ids().Count + 1, 4096)) throw new InvalidDataException("VSP image limit is 4096.");
         if (Ids().Contains(id)) throw new InvalidDataException("Image ID already exists: " + id);
@@ -162,7 +165,7 @@ public sealed class VspDocument
             headers.Count(header => header == "#Image") != 1)
             throw new InvalidDataException("Import needs one #Layer and one #Image section. Existing/unknown sections were not changed.");
         int position = imageHeader.Index;
-        text = text.Insert(position, layer + "," + VsmDocument.N(priority) + NewLine);
+        text = text.Insert(position, layer + "," + VsmDocument.N(priority) + suffix + NewLine);
         if (text.Length > 0 && text[^1] is not ('\r' or '\n')) text += NewLine;
         Text = text + layer + ":" + NewLine + declaration + NewLine;
     }
@@ -240,9 +243,10 @@ public sealed class VspDocument
             {
                 if (VspSyntax.TryParseLayerRow(trimmed, out var layerName, out _) && string.Equals(layerName, item.Layer, StringComparison.Ordinal))
                 {
-                    int comma = line.IndexOf(',');
+                    string[] fields = line.Split(',');
                     matches++;
-                    line = string.Concat(line.AsSpan(0, comma + 1), VspSyntax.ReplaceCell(line[(comma + 1)..], VsmDocument.N(priority)));
+                    fields[1] = VspSyntax.ReplaceCell(fields[1], VsmDocument.N(priority));
+                    line = string.Join(',', fields);
                 }
             }
             output.Append(line).Append(ending);

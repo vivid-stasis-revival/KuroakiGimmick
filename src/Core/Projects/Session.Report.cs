@@ -241,6 +241,7 @@ public sealed partial class Session
                 ["autoFallback"] = Fx.AutoFallback,
                 ["association"] = Fx.RoomAssociation,
                 ["preset"] = Project.RoomPreset,
+                ["roomFxSeconds"] = JsonValue.Create(time is { } tFx ? (double?)RoomFxSeconds(SceneTime(tFx)) : null),
                 ["dynamicDefinitions"] = Fx.DynamicDefinitions,
                 ["fxRed"] = JsonValue.Create(time is { } redTime ? (double?)Timeline.Get("fx_red", redTime) : null),
                 ["layers"] = fxLayers

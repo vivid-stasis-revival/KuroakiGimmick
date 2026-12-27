@@ -10,6 +10,9 @@ public static class HostTimeline
         new(chart, new GimmickTimeline.Options
         {
             Duration = duration,
+            ScrollWarp = chart.ObjectName == "obj_custom_gimmick"
+                ? KenomaGMK.Core.VsvScroll.Load(SongFiles.Root(project), SongFiles.Difficulty(project.Chart ?? project.Gimmick ?? ""), chart.Diagnostics.Add)
+                : null,
             BaseBpm = project.Bpm,
             OffsetMs = project.OffsetMs,
             ScrollSpeed = project.ScrollSpeed,

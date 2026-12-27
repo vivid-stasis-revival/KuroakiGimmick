@@ -148,7 +148,21 @@ public sealed partial class Viewer
                 preferences.StackLimitLayers = layers + step;
                 SaveSettings();
             }
-            SettingsHint("16–1024 layers. +/- 64; Shift +/- 16. Preview only.", sx, y + 42, r.W - 28);
+            if (r.W >= 660) SettingsHint("16–1024 layers. +/- 64; Shift +/- 16. Preview only.", controlsX + 140, y + 7, r.X + r.W - controlsX - 155);
+            float half = (r.W - 36) / 2;
+            if (Button("Gameplay glow: " + (p.GameplayGlow ? "ON" : "OFF"), new(sx, y + 35, half, 27),
+                active: p.GameplayGlow, key: "settings-gameplay-glow"))
+            {
+                p.GameplayGlow = !p.GameplayGlow;
+                SaveSettings();
+            }
+            string density = p.BackgroundParticleDivisor switch { 0 => "OFF", 3 => "LOW", _ => "FULL" };
+            if (Button("BG particles: " + density, new(sx + half + 8, y + 35, half, 27),
+                active: p.BackgroundParticleDivisor > 0, key: "settings-bg-particles"))
+            {
+                p.BackgroundParticleDivisor = p.BackgroundParticleDivisor switch { 0 => 2, 3 => 0, _ => 3 };
+                SaveSettings();
+            }
         }
     }
 

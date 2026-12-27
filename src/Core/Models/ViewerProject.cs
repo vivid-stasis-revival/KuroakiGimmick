@@ -132,12 +132,20 @@ public sealed class ViewerProject
     public int NoteAlignment { get; set; }
     /// <summary>离屏渲染目标的像素宽度，逻辑画布保持 320×180。</summary>
     public int RenderWidth { get; set; } = 320;
+    /// <summary>6222 op_gameplay_glow 只控制背景辉光，不影响全屏 FX_glow。</summary>
+    public bool GameplayGlow { get; set; } = true;
+    /// <summary>6222 op_bgparticles：0 关闭，1/2 每组两颗，3 每组一颗。</summary>
+    public int BackgroundParticleDivisor { get; set; } = 2;
     /// <summary>预览音量的线性增益，范围为 0 至 1。</summary>
     public double PreviewVolume { get; set; } = .8;
     /// <summary>用户校准延迟，毫秒；只影响音频队列与画面呈现，不进入演出时钟。</summary>
     public double AudioDelayMs { get; set; }
     /// <summary>画面呈现的校准偏移，单位为毫秒。</summary>
     public double VisualDelayMs { get; set; }
+    /// <summary>CGMK 房间滤镜时钟相对播放秒的起始偏移；不移动谱面事件或主 Shader。</summary>
+    public double RoomFxOffsetMs { get; set; }
+    /// <summary>可选的实测时钟对（播放秒、Runner gm_pTime 秒）。按播放顺序，不按歌曲位置排序。</summary>
+    public RoomFxSample[]? RoomFxSamples { get; set; }
     /// <summary>整段演出相对音乐的呈现延迟；正值延后，不改变谱面原始 BPM/offset。</summary>
     public double TimelineOffsetMs { get; set; }
     /// <summary>选择演出配置的键，默认 auto。</summary>
@@ -160,6 +168,7 @@ public sealed class ViewerProject
     public ViewerProject Copy()
     {
         var copy = (ViewerProject)MemberwiseClone();
+        copy.RoomFxSamples = RoomFxSamples?.ToArray();
         copy.CgmkConfigOverride = (System.Text.Json.Nodes.JsonObject?)CgmkConfigOverride?.DeepClone();
         copy.GimmickContext = new(GimmickContext);
         copy.EditorMarkers = (EditorMarkers ?? []).ToList();

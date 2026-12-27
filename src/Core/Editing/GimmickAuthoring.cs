@@ -6,8 +6,30 @@ namespace KuroakiGimmick.Core.Editing;
 /// <summary>mod 选择器与文档右键菜单共用的一套校验与事件构造，两处入口必须走同一份规则，否则同一操作会写出不同的事件。</summary>
 internal static class GimmickAuthoring
 {
+    static VsmReference.Entry Cgmk(string name, string summary) => new()
+    {
+        Id = "cgmk." + name, Name = name, Kind = "mod", Scope = "custom", Category = "CGMK 1.15", Summary = summary
+    };
+
     static readonly VsmReference.Entry[] extraGimmicks =
     [
+        Cgmk("drawstop", "隐藏距判定线小于该毫秒距离的来袭音符（含 VSV 和纵向偏移）。"),
+        Cgmk("df_grid_col", "立即设置网格颜色，value2 为 RGB 整数。"),
+        Cgmk("slash_anycol_new", "一次生成 value1 条斩击，value2 为 RGB 或 _ 继承 set_slash_col。"),
+        Cgmk("fx_inv", "反色强度，0 原色、1 反色。"),
+        Cgmk("cosp", "纵向余弦波周期，默认 1，0 禁用。"),
+        Cgmk("slash_anycol_close_time", "彩色斩击收束秒数，生成时采样。"),
+        Cgmk("lr_slash_close_time", "侧边斩击收束秒数，生成时采样。"),
+        Cgmk("lr_slash_col", "侧边斩击颜色，RGB 整数。"),
+        Cgmk("fx_crt", "≥1 开启 CRT，要求 ENABLE_NON_BASE_FX。"),
+        Cgmk("fx_crt_tube", "显像管遮罩，默认 0.2。"),
+        Cgmk("fx_crt_scanline", "扫描线，默认 0.75。"),
+        Cgmk("fx_crt_noise", "噪声，默认 0。"),
+        Cgmk("fx_crt_chromatic", "色散，默认 0.1。"),
+        Cgmk("fx_crt_distortion", "复合信号畸变，默认 0.07。"),
+        Cgmk("fx_crt_bleeding", "色溢，默认 0.1。"),
+        Cgmk("fx_crt_sharpness", "锐度，默认 0。"),
+        Cgmk("fx_crt_dirt", "污渍，默认 0。"),
         new() { Id = "cgmk.changeskin", Kind = "mod", Name = "changeskin", Scope = "custom",
             Category = "CGMK 1.14.2 / Legacy200", Summary = "即时切换音符皮肤：0 正常、1 stopmotion、2 extendnova、3 stargazers、4 legacy200。不切换界面或背景粒子。添加时自动启用 ENABLE_SKIN_CHANGE。" },
         new() { Id = "cgmk.uimode", Kind = "mod", Name = "uimode", Scope = "custom",
@@ -15,7 +37,7 @@ internal static class GimmickAuthoring
         new() { Id = "cgmk.bgparticles200", Kind = "mod", Name = "bgparticles200", Scope = "custom",
             Category = "CGMK / Legacy200", Summary = "0 使用曲绘遮罩，1 使用旧版背景粒子。保留 particle_alpha 等控制，与 uimode 和 changeskin 独立。" },
         new() { Id = "frollsy.lr_slash", Kind = "mod", Name = "lr_slash", Scope = "custom",
-            Category = "LR Extra Gimmicks", Summary = "竖向斜线：value1 向下取整并限制为 1–64（_ = 1），value2 为 GameMaker 打包颜色（255 = 红色，_ = 当前色）；duration 不影响生成条数。" },
+            Category = "LR Extra Gimmicks", Summary = "竖向斜线：value1 为条数（_ = 1），value2 为 RGB 颜色（_ = 当前色）；收束时长使用 lr_slash_close_time。" },
         new() { Id = "frollsy.lr_slash_color", Kind = "mod", Name = "lr_slash_color", Scope = "custom",
             Category = "LR Extra Gimmicks", Summary = "设置后续竖向斜线颜色：value1 忽略，value2 为 GameMaker 打包颜色（255 = 红色），_ 不改变当前色；初始颜色为白色。" },
         new() { Id = "compat.lr_sides_blue", Kind = "mod", Name = "lr_sides_blue", Scope = "custom",

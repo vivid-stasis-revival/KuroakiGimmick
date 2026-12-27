@@ -60,6 +60,13 @@ public sealed partial class Session
     /// <param name="time">呈现秒数。</param>
     /// <returns>扣除 TimelineOffsetMs 后的呈现秒数。</returns>
     public double ScenePresentationTime(double time) => time - Project.TimelineOffsetMs / 1000;
+
+    readonly RoomFxClock roomFxClock;
+    internal double RoomPlaybackAt(double sceneTime) => Playback.PlaybackAt(sceneTime + Project.TimelineOffsetMs / 1000);
+    public double RoomFxSeconds(double sceneTime) => RoomFxSeconds(sceneTime, null);
+    internal double RoomFxSeconds(double sceneTime, double? playback) => Timeline.IsCustomGimmick
+        ? roomFxClock.At(playback ?? RoomPlaybackAt(sceneTime)) + Project.RoomFxOffsetMs / 1000
+        : sceneTime;
     /// <summary>将歌曲时间映射至呈现时间并应用演出延迟，再转回歌曲时间。</summary>
     /// <param name="songTime">歌曲时刻，单位为秒。</param>
     /// <returns>应用工程延迟后用于采样场景的歌曲秒数。</returns>
@@ -79,6 +86,12 @@ public sealed partial class Session
     public bool DfEnabled { get; }
     /// <summary>当前配置是否允许背景扭曲效果。</summary>
     public bool DistortBgEnabled { get; }
+    internal bool UsesBackdropHistory => Timeline.IsCustomGimmick && DistortBgEnabled &&
+        Timeline.Tracks.ContainsKey(("ditortedBG_alp",-1));
+    // A proxy can produce translucent edges even without a jacket alpha track.
+    internal bool UsesForegroundHistory => Timeline.IsCustomGimmick && Timeline.Tracks.ContainsKey(("fx_glow",-1)) &&
+        (UsesBackdropHistory || FrameProxy == ProxyBoundary.BeforeRoom);
+    internal bool UsesGlowHistory => UsesBackdropHistory || UsesForegroundHistory;
     /// <summary>当前对象启用的非基础效果开关。</summary>
     public bool NonBaseFxEnabled { get; }
     /// <summary>当前配置是否允许音符皮肤切换。</summary>
@@ -164,6 +177,8 @@ public sealed partial class Session
         bool hasChartPair = false;
         if (p.Chart != null && p.Gimmick == null && editedVsm == null)
             p.Chart = NativePlayMode.ResolveChart(p.Chart, p.PlayMode, out hasChartPair);
+        if (!double.IsFinite(p.RoomFxOffsetMs)) throw new InvalidDataException("Room FX offset must be finite.");
+        roomFxClock = new(p.RoomFxSamples);
         if (!double.IsFinite(p.ScrollSpeed) || p.ScrollSpeed is <= 0 or > 50)
         {
             throw new InvalidDataException("Scroll speed must be 0..50.");
