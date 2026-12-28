@@ -94,12 +94,14 @@ public sealed partial class Viewer
             [
                 ("general", "General"), ("audio", "Audio & Sync"),
                 ("display", "Video"), ("editor", "Editor"), ("vsui", "VS UI"),
-                ("performance", "Performance"), ("export", "Export"), ("workspace", "Workspace")
+                ("performance", "Performance"), ("export", "Export"), ("workspace", "Workspace"),
+                ("compatibility", "Compatibility")
             ];
+            float navStep = MathF.Min(53, (r.H - 154) / entries.Length);
             for (int i = 0; i < entries.Length; i++)
             {
                 var item = entries[i];
-                if (Button(L.Get(item.Name), new(navX, navY + i * 53, navW, 43),
+                if (Button(L.Get(item.Name), new(navX, navY + i * navStep, navW, MathF.Min(43, navStep - 4)),
                     active: settingsSection == item.Key, key: "settings-nav:" + item.Key))
                     settingsSection = item.Key;
             }
@@ -148,6 +150,9 @@ public sealed partial class Viewer
                     case "export":
                         DrawSettingsExport(focus);
                         break;
+                    case "compatibility":
+                        DrawSettingsCompatibility(focus);
+                        break;
                     case "workspace":
                         DrawSettingsWorkspace(focus);
                         break;
@@ -167,6 +172,7 @@ public sealed partial class Viewer
                 preferences.HitSoundHoldTicks = true;
                 preferences.LaneBeamOpacity = 0;
                 preferences.EnhanceAuto = false;
+                preferences.Draw74Proxy = FrameBinding.DefaultDraw74Proxy;
                 preferences.ApplyFeedback(p);
                 preferences.UiAnimations = true;
                 preferences.ModalValueEditor = false;

@@ -31,7 +31,6 @@ public sealed class CustomEffects : IDisposable
     readonly KenomaGMK.SDL3.FrameTargets<Target> attachments;
     readonly bool ownsAttachments;
     readonly Texture noise, waterNoise, blurNoise;
-    readonly List<KenomaGMK.Graphics.Scene.NativeShaderPass> scratchPasses = [];
     // Borrowed only for repeat + nearest. Never expose the synthetic fallback as an atlas.
     internal (string Path, Texture Image)? SharedNoisePage { get; }
     Target distorted => attachments[Attachment.UnderwaterInput];
@@ -249,31 +248,6 @@ public sealed class CustomEffects : IDisposable
             history == null ? null : history.Surface, history?.Reuse == true);
     }
 
-    /// <summary>渲染配置中的背景与效果层。</summary>
-    /// <param name="scene">要绘制到的场景目标。</param>
-    /// <param name="session">提供谱面、时间轴及已加载资源的会话。</param>
-    /// <param name="time">采样时刻，单位为秒。</param>
-    public void RenderBackground(Target scene, Session session, double time, RoomEffectEvaluator.BackgroundStage stage)
-    {
-        Prepare(session);
-        double M(string n) => session.Timeline.Get(n, time);
-        bool custom = session.Chart.ObjectName == "obj_custom_gimmick";
-        RoomEffectEvaluator.EvaluateBackgroundPasses(session.Fx, Clock(session,time), custom, session.NonBaseFxEnabled,
-            session.NativeGimmick.UseNativeColorControls, session.NativeGimmick.Data?.UseRecolorTint == true,
-            distortBgEnabled: true, M, scratchPasses, stage);
-        Texture input = scene.Texture;
-        for (int i = 0; i < scratchPasses.Count; i++)
-        {
-            var target = input == bgA.Texture ? bgB : bgA;
-            DrawMaterial(target, input, scratchPasses[i], fx: session.Fx, preserveAlpha: custom);
-            input = target.Texture;
-        }
-        if (input != scene.Texture)
-        {
-            canvas.Pass(scene, input, canvas.Basic, preserveAlpha: custom);
-        }
-    }
-
     // 原版 io_gamemaker_gm_effect_glow 的 layer_end：每遍采样上一遍的模糊结果，
     // 半径逐遍取反号，再以 bm_max（src_alpha + inv_src_colour 的 ADD）合成回底图。
     // 两组 ping-pong 对支撑原版可配置的质量档（而不是一次绑定 5 张近似纹理）。
@@ -284,68 +258,25 @@ public sealed class CustomEffects : IDisposable
             layer.Number("g_GlowRadius"), (int)layer.Number("g_GlowQuality"), layer.Number("g_GlowGamma")));
     }
 
-    // 背景类效果插在 profile 声明的深度处，位于棋盘格、游玩轨道、音符和 HUD 之前。
-    /// <summary>绘制位于玩法区域后面的背景内容。</summary>
-    /// <param name="scene">要绘制到的场景目标。</param>
-    /// <param name="session">提供谱面、时间轴及已加载资源的会话。</param>
-    /// <param name="time">采样时刻，单位为秒。</param>
-    /// <param name="name">背景名称。</param>
-    public void RenderBackdrop(Target scene, Session session, double time, string name)
+    // The core has already evaluated visibility, ordering, shader uniforms and the room clock.
+    internal void RenderBackdrop(Target scene, Session session, double time,
+        KenomaGMK.Graphics.Scene.NativeShaderPass pass, GameFxProfile.Layer? layer, bool keepHistory)
     {
         Prepare(session);
-        double M(string n) => session.Timeline.Get(n, time);
-        bool custom = session.Chart.ObjectName == "obj_custom_gimmick";
-        Texture input = scene.Texture;
-        foreach (var layer in session.Fx.Layers.Where(l => l.Name == name))
-        {
-            bool keep = layer.Name == "glow" && session.UsesBackdropHistory;
-            var pass = RoomEffectEvaluator.EvaluateBackdropPass(layer, Clock(session,time), custom, session.NonBaseFxEnabled,
-                session.NativeGimmick.UseNativeColorControls, session.NativeGimmick.Data?.UseRecolorTint == true,
-                jacketGlow: session.Project.GameplayGlow, M, keepGlowHistory: keep);
-            if (pass == null) continue;
-            // 背景链同样 ping-pong：输出取当前输入之外的那一块，绝不能读写同一张纹理。
-            var target = input == bgA.Texture ? bgB : bgA;
-            Texture? tex = layer.TexturePath == null ? null : Noise(layer);
-            DrawMaterial(target, input, pass, tex, session.Fx, preserveAlpha: custom,
-                history: keep ? backgroundGlow : null, clock: HistoryClock(session,time));
-            input = target.Texture;
-        }
-        if (input != scene.Texture)
-        {
-            canvas.Pass(scene, input, canvas.Basic, preserveAlpha: custom);
-        }
+        bool custom = session.Timeline.IsCustomGimmick;
+        var target = scene.Texture == bgA.Texture ? bgB : bgA;
+        var tex = layer?.TexturePath == null ? null : Noise(layer);
+        DrawMaterial(target, scene.Texture, pass, tex, session.Fx, preserveAlpha: custom,
+            history: keepHistory ? backgroundGlow : null, clock: HistoryClock(session,time));
+        canvas.Pass(scene,target.Texture,canvas.Basic,preserveAlpha:custom);
+        canvas.Begin(scene,scene.Texture.Width,scene.Texture.Height,320,180);
     }
 
-    /// <summary>A declared but inactive room layer suppresses the fallback. Active native
-    /// room quantization stays at room depth; custom terminal quantization is a frame graph step.</summary>
-    internal readonly record struct RoomPlan(
-        CommonPostOrder.PosterizePass Placement,
-        KenomaGMK.Graphics.Scene.NativeShaderPass[] Passes,
-        KenomaGMK.Graphics.Scene.NativeShaderPass? TerminalPass)
-    {
-        internal bool Terminal => TerminalPass != null;
-    }
+    internal RoomProgram PlanRoom(Session session, double time) => ScenePlanner.Foreground(
+        new(session.Timeline,time,time,Clock(session,time)), session.Fx,
+        session.NonBaseFxEnabled, session.UsesForegroundHistory);
 
-    internal RoomPlan PlanRoom(Session session, double time)
-    {
-        double M(string name) => session.Timeline.Get(name, time);
-        bool custom = session.Chart.ObjectName == "obj_custom_gimmick";
-        var passes = new List<KenomaGMK.Graphics.Scene.NativeShaderPass>();
-        var placement = RoomEffectEvaluator.PlanForegroundRoom(
-            session.Fx,
-            Clock(session,time),
-            custom,
-            session.NonBaseFxEnabled,
-            session.NativeGimmick.UseNativeColorControls,
-            session.NativeGimmick.Data?.UseRecolorTint == true,
-            useCommonPostProcessing: true,
-            M,
-            passes,
-            out var terminal, keepGlowHistory: session.UsesForegroundHistory);
-        return new(placement, passes.ToArray(), terminal);
-    }
-
-    internal Texture RenderRoom(Texture input, Session session, double time, RoomPlan plan)
+    internal Texture RenderRoom(Texture input, Session session, double time, RoomProgram plan)
     {
         Prepare(session);
         var passes = plan.Passes;
@@ -372,7 +303,7 @@ public sealed class CustomEffects : IDisposable
 
     internal Target Intermediate(Texture size) => attachments.ForPass(Attachment.PreQuantize, new(size.Width, size.Height));
 
-    internal void Quantize(Target target, Texture input, Session session, double time, RoomPlan plan)
+    internal void Quantize(Target target, Texture input, Session session, double time, RoomProgram plan)
     {
         var pass = plan.TerminalPass ?? KenomaGMK.Graphics.Scene.BuiltinMaterial.Quantize(session.Timeline.Get("fx_posterize", time));
         DrawMaterial(target, input, pass, fx: session.Fx);
@@ -393,51 +324,38 @@ public sealed class CustomEffects : IDisposable
         return tex;
     }
 
-    internal void RunMain(Target output, Texture input, Session session, double time)
+    internal void RunMain(Target output, Texture input, Session session, double time, ScenePostProgram? planned=null)
     {
-        double M(string name) => session.Timeline.Get(name, time);
-        var pass = RoomEffectEvaluator.ToShaderPass(FrameBinding.EvaluateCustomMain(time, M));
-        bool crt = session.NonBaseFxEnabled && M("fx_crt") >= 1 && !ReferenceEquals(crtUnavailable, session.Fx);
+        // The editor also invokes this directly for isolated shader inspections.
         var grid = new KenomaGMK.Graphics.Scene.RenderPipeline.Extent(output.Texture.Width, output.Texture.Height);
-        var capture = crt ? attachments.ForPass(Attachment.FilterA, grid) : output;
-        if (session.Timeline.PixelizedCustomShader)
-        {
-            pixelized ??= new Target(canvas.Gpu, 320, 180);
-            DrawMaterial(pixelized, input, pass, noise, session.Fx);
-            canvas.Pass(capture, pixelized.Texture, canvas.Basic);
-        }
-        else DrawMaterial(capture, input, pass, noise, session.Fx);
-        if (!crt) return;
-
-        try
-        {
-            RunCrt(output, capture, time, M, attachments.ForPass(Attachment.FilterB, grid));
-        }
-        catch (Exception ex) when (ResourcePaths.IsResourceError(ex))
+        var program = planned ?? ScenePlanner.Post(new(session.Timeline,time,time,Clock(session,time)),
+            new SceneView("obj_custom_gimmick",session.Fx,session.FrameProxy,grid,grid.Width)
+            { NonBaseEffects=session.NonBaseFxEnabled });
+        void DrawMain(ScenePostProgram post) => post.DrawMain(input,output,grid,
+            name=>session.Timeline.Get(name,time),static target=>target.Texture,
+            ()=>pixelized ??= new Target(canvas.Gpu,320,180),slot=>attachments.ForPass(slot,grid),
+            (target,source)=>canvas.Pass(target,source,canvas.Basic),
+            (target,source,pass)=>DrawMaterial(target,source,pass,noise,session.Fx),
+            (target,source,pass)=>DrawCrt(target,source,time,pass));
+        bool crt = program.Crt && !ReferenceEquals(crtUnavailable, session.Fx);
+        try { DrawMain(program with { Crt=crt }); }
+        catch (Exception ex) when (crt && ResourcePaths.IsResourceError(ex))
         {
             crtUnavailable = session.Fx;
             session.Chart.Diagnostics.Add(new("fx_crt", 0, "CRT needs the full OLDTV assets: " + ex.Message, true));
-            // A later stage may have already overwritten the first ping-pong buffer.
-            if (session.Timeline.PixelizedCustomShader) canvas.Pass(output, pixelized!.Texture, canvas.Basic);
-            else DrawMaterial(output, input, pass, noise, session.Fx);
+            DrawMain(program with { Crt=false });
         }
     }
 
-    void RunCrt(Target output, Target capture, double time, Func<string,double> mod, Target other)
+    void DrawCrt(Target output, Texture source, double time, KenomaGMK.Graphics.Scene.NativeShaderPass stage)
     {
-        foreach (var stage in CustomMaterial.CrtPasses(output.Texture.Width, output.Texture.Height, mod))
+        if (!shaders.TryGetValue(stage.Shader, out var shader))
         {
-            if (!shaders.TryGetValue(stage.Shader, out var shader))
-            {
-                string path = ResourcePaths.ContainedFile(CrtRoot, Path.Combine("shaders", stage.Shader + ".frag"));
-                shaders.Add(stage.Shader, shader = new(canvas.Gpu, Canvas.VertexSource, Shader.AdaptGml(File.ReadAllText(path))));
-            }
-            var source = capture.Texture;
-            var inputs = shader.ResolveMaterial(stage, source, CrtSampler);
-            canvas.Pass(other, source, shader, program => program.BindMaterial(stage, inputs, source, time));
-            (capture, other) = (other, capture);
+            string path = ResourcePaths.ContainedFile(CrtRoot, Path.Combine("shaders", stage.Shader + ".frag"));
+            shaders.Add(stage.Shader, shader = new(canvas.Gpu, Canvas.VertexSource, Shader.AdaptGml(File.ReadAllText(path))));
         }
-        canvas.Pass(output, capture.Texture, canvas.Basic);
+        var inputs = shader.ResolveMaterial(stage, source, CrtSampler);
+        canvas.Pass(output,source,shader,program=>program.BindMaterial(stage,inputs,source,time));
     }
 
     /// <inheritdoc/>

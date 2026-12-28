@@ -62,6 +62,7 @@ public sealed class ViewerSettings
     {
         p.LaneBeamOpacity = LaneBeamOpacity;
         p.EnhanceAuto = EnhanceAuto;
+        p.Draw74Proxy = Draw74Proxy;
     }
 
     // 性能偏好保存在设备设置中。
@@ -171,6 +172,7 @@ public sealed class ViewerSettings
     /// <summary>离屏渲染分辨率的宽度，只影响画面清晰度；逻辑空间恒为 320×180，改这个不会改变任何布局或判定。</summary>
     public int RenderWidth { get; set; } = 320;
     public bool GameplayGlow { get; set; } = true;
+    public bool Draw74Proxy { get; set; } = FrameBinding.DefaultDraw74Proxy;
     public int BackgroundParticleDivisor { get; set; } = 2;
     /// <summary>应用于预览的默认线性音量。</summary>
     public double PreviewVolume { get; set; } = .8;
@@ -306,6 +308,7 @@ public sealed class ViewerSettings
         p.NoteAlignment = Math.Clamp(NoteAlignment, 0, 1);
         p.RenderWidth = ValidWidth(RenderWidth);
         p.GameplayGlow = GameplayGlow;
+        p.Draw74Proxy = Draw74Proxy;
         p.BackgroundParticleDivisor = Math.Clamp(BackgroundParticleDivisor, 0, 3);
         p.GameUiFont = string.IsNullOrWhiteSpace(GameUiFont) ? DefaultFont : FontResource(GameUiFont);
         p.GameUiScore = GameUiScore;

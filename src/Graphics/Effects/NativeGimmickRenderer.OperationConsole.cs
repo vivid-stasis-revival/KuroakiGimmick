@@ -37,53 +37,16 @@ public sealed partial class NativeGimmickRenderer
         return true;
     }
 
-    Timeline? consoleOwner;
-    KenomaGMK.Graphics.Scene.NativeEffectEvent[] consoleEvents = [];
-    bool PrepareConsole(Session session)
-    {
-        Prepare(session);
-        if (current?.Data?.Console == null) return false;
-        if (!ReferenceEquals(consoleOwner,session.Timeline))
-        {
-            consoleOwner=session.Timeline;
-            consoleEvents=NativeOfflineBehaviorEmitter.ToEffectEvents(session.Timeline.Callbacks
-                .Where(c=>c.Name is "self_gravefg" or "storycheck1" or "storycheck2").ToArray());
-        }
-        behaviorSprites.Clear();
-        behaviorText.Clear();
-        return true;
-    }
+    public void DrawOperationConsoleHoldOverlay(Session session, double time) =>
+        DrawConsolePass(session, time, GimmickStages.BeforeNotes);
 
-    void DrawOperationConsoleScene(Session session, double time, GameUiRenderer ui)
-    {
-        if (!PrepareConsole(session) || current!.Behavior("crt-console") is not { } behavior) return;
-        int order=0;
-        NativeBehaviorEmitter.EmitConsoleScene(current.Data,behavior,mod=>session.Timeline.Get(mod,time),
-            behavior.Flag("commands") ? OperationConsoleState.ActiveCommandIndices(session.Timeline,time) : [],
-            consoleEvents,time*1000,behaviorSprites,behaviorText,ref order);
-        DrawBehaviorSprites(session);
-        string font=behavior.Text("font","fnt_stopmotion");
-        if(session.GameUi.Data?.Fonts.ContainsKey(font)!=true)
-            session.NativeGimmick.Fail("stopmotion-font","The original fnt_stopmotion atlas is missing.");
-        else foreach(var label in behaviorText) ui.DrawBehaviorLabel(session,label);
-        canvas.Flush();
-    }
+    public void DrawOperationConsoleStoryBackground(Session session, double time) =>
+        DrawConsolePass(session, time, KenomaGMK.Runtime.Behaviors.NativeOfflineBehaviorState.StoryBackdrop);
 
-    public void DrawOperationConsoleHoldOverlay(Session session,double time)
+    void DrawConsolePass(Session session, double time, string stage)
     {
-        if (!PrepareConsole(session)) return;
-        int order=0;
-        NativeBehaviorEmitter.EmitConsoleHold(consoleEvents,time*1000,mod=>session.Timeline.Get(mod,time),behaviorSprites,ref order);
-        DrawBehaviorSprites(session);
-        canvas.Flush();
-    }
-
-    public void DrawOperationConsoleStoryBackground(Session session,double time)
-    {
-        if (!PrepareConsole(session) || current!.Behavior("crt-console") is not { } behavior) return;
-        int order=0;
-        NativeBehaviorEmitter.EmitConsoleBackdrop(behavior,consoleEvents,time*1000,behaviorSprites,ref order);
-        DrawBehaviorSprites(session);
+        if (session.NativeGimmick.Data?.Console == null || SampleComponentFrame(session, time) is not { } frame) return;
+        ExecuteStage(frame, stage);
         canvas.Flush();
     }
 }

@@ -28,61 +28,77 @@ public sealed partial class NativeGimmickRenderer
                 .Select(cb => new NativeEffectEvent(cb.Name, cb.Time * 1000, 0, 0, cb.Value, 1, cb.SourceOrder)).ToArray();
             roomEventOwner = session.Timeline;
         }
-        var priorities = KenomaGMK.Graphics.Scene.LayerRange.FromDescendingDepth(minimumDepth, maximumDepth);
-        foreach (var layer in definition.RoomLayers.Where(l => priorities.Includes(-(double)l.Depth)).OrderByDescending(l => l.Depth))
+        foreach (var layer in GimmickStageEmitter.RoomLayersInRange(definition, minimumDepth, maximumDepth))
         {
             foreach (var drawing in layer.Drawings) Draw(session, drawing, time, time, -1);
-            if (layer.Drawings.Count > 0 && layer.Sprite == null) continue;
             int count = layer.Sprite != null && current.Sprites.TryGetValue(layer.Sprite, out var original) ? original.Frames.Count : 0;
             var sampled = GimmickStageEmitter.EvaluateRoomLayer(definition, layer, roomSelectors, time * 1000,
                 name => session.Timeline.Get(name, time), scalar => session.Timeline.EvaluateScalar(scalar, time),
                 mod => GimmickRoomLayerTimeline.IntegratedFrames(session.Timeline, mod, time), count, evaluateHiddenEffect: false);
-            if (sampled == null || sampled.Alpha <= 0) continue;
-            double alpha = sampled.Alpha;
-            if (layer.FilterOnly)
-            {
-                canvas.Flush();
-                if (layer.Effect is { } fullLayer && ApplyShader(filtered, scene.Texture, session, time, fullLayer, evaluated: sampled.Effect))
-                    canvas.Pass(scene, filtered.Texture, canvas.Basic);
-                canvas.Begin(scene, scene.Texture.Width, scene.Texture.Height, 320, 180);
-                continue;
-            }
-            var tint = Color.GameMaker(layer.ColorBgr).Alpha(alpha);
-            if (sampled.Sprite is not { Length: > 0 } selectedSprite)
-            {
-                // 房间色值按 GameMaker 的 BGR 顺序打包。
-                canvas.Fill(new(0, 0, 320, 180), tint);
-                continue;
-            }
-            if (!current.Sprites.TryGetValue(selectedSprite, out var spec) || Image(selectedSprite, sampled.Frame) is not { } img) continue;
-            void DrawTiles(Color color)
-            {
-                foreach (var tile in RoomLayerGeometry.Tiles(sampled,spec.Width,spec.Height))
-                    canvas.Quad(img,tile,color);
-            }
-            if (layer.Effect is not { } effect) { DrawTiles(tint); continue; }
-            canvas.Flush();
-            bool drawn = attachments.ExecuteLayer(RenderPipeline.Attachment.IsolatedLayer,scene,
-                source =>
-                {
-                    canvas.Begin(source,source.Texture.Width,source.Texture.Height,320,180,new(0,0,0,0));
-                    DrawTiles(Color.GameMaker(layer.ColorBgr));
-                    canvas.Flush();
-                },
-                (destination,sample) =>
-                {
-                    canvas.Begin(destination,destination.Texture.Width,destination.Texture.Height,320,180);
-                    canvas.Quad(sample.Texture,new(0,0,320,180),Color.White.Alpha(alpha),shader:roomLayerComposite);
-                    canvas.Flush();
-                },
-                (Target source,Target output,out Target sample) =>
-                {
-                    sample=output;
-                    return ApplyShader(output,source.Texture,session,time,effect,preserveAlpha:true,evaluated:sampled.Effect);
-                });
-            if (!drawn) canvas.Begin(scene,scene.Texture.Width,scene.Texture.Height,320,180);
+            var sink = new RoomSink(this, scene, session, time, layer.Effect);
+            RoomLayerRenderer.Draw(sampled, ref sink);
         }
         canvas.Flush();
+    }
+
+    // 图层分类、纯色填充范围与滤镜回退由 KenomaGMK 决定；这里只负责纹理与 GPU 目标。
+    readonly struct RoomSink(NativeGimmickRenderer renderer, Target scene, Session session, double time,
+        GimmickShaderMode? mode) : IRoomLayerSink
+    {
+        public void Fill(Rect rect, uint colorBgr, float alpha) =>
+            renderer.canvas.Fill(rect, Color.GameMaker(colorBgr).Alpha(alpha));
+
+        public void Filter(NativeShaderPass pass)
+        {
+            var canvas = renderer.canvas;
+            canvas.Flush();
+            if (mode != null && renderer.ApplyShader(renderer.filtered, scene.Texture, session, time, mode, evaluated: pass))
+                canvas.Pass(scene, renderer.filtered.Texture, canvas.Basic);
+            canvas.Begin(scene, scene.Texture.Width, scene.Texture.Height, 320, 180);
+        }
+
+        public void Sprite(NativeRoomLayerFrame layer, string sprite) =>
+            renderer.DrawRoomSprite(layer, sprite, scene, session, time);
+
+        public bool IsolatedSprite(NativeRoomLayerFrame layer, string sprite, NativeShaderPass pass) =>
+            mode != null && renderer.DrawRoomSprite(layer, sprite, scene, session, time, mode, pass);
+    }
+
+    bool DrawRoomSprite(NativeRoomLayerFrame layer, string sprite, Target scene, Session session, double time,
+        GimmickShaderMode? mode = null, NativeShaderPass? pass = null)
+    {
+        if (current == null || !current.Sprites.TryGetValue(sprite, out var spec) || Image(sprite, layer.Frame) is not { } img) return false;
+        void DrawTiles(Color color)
+        {
+            foreach (var tile in RoomLayerGeometry.Tiles(layer, spec.Width, spec.Height))
+                canvas.Quad(img, tile, color);
+        }
+        if (mode == null)
+        {
+            DrawTiles(Color.GameMaker(layer.ColorBgr).Alpha(layer.Alpha));
+            return true;
+        }
+        canvas.Flush();
+        bool drawn = attachments.ExecuteLayer(RenderPipeline.Attachment.IsolatedLayer, scene,
+            source =>
+            {
+                canvas.Begin(source, source.Texture.Width, source.Texture.Height, 320, 180, new(0, 0, 0, 0));
+                DrawTiles(Color.GameMaker(layer.ColorBgr));
+                canvas.Flush();
+            },
+            (destination, sample) =>
+            {
+                canvas.Begin(destination, destination.Texture.Width, destination.Texture.Height, 320, 180);
+                canvas.Quad(sample.Texture, new(0, 0, 320, 180), Color.White.Alpha(layer.Alpha), shader: roomLayerComposite);
+                canvas.Flush();
+            },
+            (Target source, Target output, out Target sample) =>
+            {
+                sample = output;
+                return ApplyShader(output, source.Texture, session, time, mode, preserveAlpha: true, evaluated: pass);
+            });
+        if (!drawn) canvas.Begin(scene, scene.Texture.Width, scene.Texture.Height, 320, 180);
+        return drawn;
     }
 
     /// <summary>使用对象定义的遮罩绘制项更新场景遮罩。</summary>

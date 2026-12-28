@@ -18,6 +18,31 @@ public sealed partial class Viewer
     void SettingsHint(string content, float x, float y, float width) =>
         Text(L.Get(content), x, y, 10, muted, max: width);
 
+    void DrawSettingsCompatibility(Rect r)
+    {
+        SettingsCard(r, "Compatibility");
+        float x = r.X + 14, y = r.Y + 48;
+        bool narrow = r.W < 520;
+        float controls = narrow ? x : x + 160;
+        float half = (r.X + r.W - 14 - controls - 8) / 2;
+        Text(L.Get("Proxy composition"), x, y + 7, 13, white);
+        if (narrow) y += 31;
+        bool draw74 = preferences.Draw74Proxy;
+        if (Button("Draw_74", new(controls, y, half, 32), active: draw74, key: "settings-proxy-draw74"))
+            draw74 = true;
+        if (Button(L.Get("Independent compositor"), new(controls + half + 8, y, half, 32),
+            active: !draw74, key: "settings-proxy-independent"))
+            draw74 = false;
+        if (draw74 != preferences.Draw74Proxy)
+        {
+            preferences.Draw74Proxy = Current.Project.Draw74Proxy = draw74;
+            SaveSettings();
+        }
+        SettingsHint("Draw_74: room filters first, then Proxy.", x, y + 48, r.W - 28);
+        SettingsHint("Independent: Proxy first, then room filters.", x, y + 69, r.W - 28);
+        SettingsHint("Applies to CGMK preview and export only.", x, y + 98, r.W - 28);
+    }
+
     void DrawSettingsInterface(Rect r)
     {
         SettingsCard(r, "Interface");

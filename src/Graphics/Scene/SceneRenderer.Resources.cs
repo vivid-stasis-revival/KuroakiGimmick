@@ -2,6 +2,7 @@
 
 using System.Numerics;
 using KenomaGMK.Graphics;
+using KenomaGMK.Runtime.Effects;
 using KuroakiGimmick.Core;
 
 namespace KuroakiGimmick.Graphics;
@@ -33,11 +34,8 @@ public sealed partial class SceneRenderer
     Target? jacketSurface;
 
     /// <summary>按时间取当前 jacket；解码失败只记一次诊断并进入 failedTextures，不每帧重试。切换纹理前先 Flush。</summary>
-    void DrawJacket(Session session, double time)
+    void DrawJacket(Session session, double time, JacketPose pose)
     {
-        // bgparticles200 bypasses jacket multiplication, not the particles or their alpha track.
-        if (session.Timeline.LegacyParticlesAt(time)) return;
-        if (session.NativeGimmick.Data?.Sequence?.JacketEndTime is { } end && time >= end) return;
         var jackets = session.Jackets;
         string? path = jackets.At(session.Timeline, time);
         if (path != jacketPath)
@@ -62,16 +60,15 @@ public sealed partial class SceneRenderer
         bool transparentSlot = jackets.Mode == "plaudite" && jackets.IndexAt(session.Timeline, time) == 0;
         if (jacketTexture == null && !(jackets.CustomLayout &&
             (transparentSlot || session.Images.Items.Any(item => item.Options.Mask)))) return;
-        var tint = session.DistortBgEnabled ? Color.Hex((uint)Math.Clamp(session.Timeline.Get("ditortedBG_col_rgb", time), 0,
-            16777215)) : Color.White;
+        var tint = Color.Hex(pose.Rgb);
         int frames = path == jackets.DefaultPath && jackets.Animated ? Math.Max(1, jackets.AnimatedFrames) : 1;
-        int frame = frames <= 1 ? 0 : (int)Math.Floor(Math.Max(0, time) * 60) % frames;
+        int frame = pose.Frame(frames);
         try
         {
-            if (!jackets.CustomLayout)
+            if (!pose.Masked)
             {
                 canvas.Blend(SurfaceBlend.Multiply);
-                jacketTexture!.Draw(canvas, new(-50, -50, 420, 268), tint, frame, frames);
+                jacketTexture!.Draw(canvas, pose.Bounds, tint, frame, frames);
                 return;
             }
 
@@ -79,7 +76,7 @@ public sealed partial class SceneRenderer
             jacketSurface ??= new Target(canvas.Gpu, 320, 180);
             canvas.Begin(jacketSurface, 320, 180, 320, 180, new Color(0, 0, 0, 0));
             canvas.Blend(SurfaceBlend.Alpha with { MatchAlpha = true });
-            jacketTexture?.Draw(canvas, new(0, 0, 320, 180), tint, frame, frames);
+            jacketTexture?.Draw(canvas, pose.Bounds, tint, frame, frames);
             DrawImageRange(session, time, double.NegativeInfinity, double.PositiveInfinity, mask: true);
             canvas.Begin(scene, RenderWidth, RenderHeight, 320, 180);
             // bm_dest_color/bm_zero multiplies the existing scene alpha as well.
@@ -152,11 +149,12 @@ public sealed partial class SceneRenderer
     {
         var range = new KenomaGMK.Graphics.Scene.LayerRange(minPriority, maxPriority);
         bool separateMask = session.Jackets.CustomLayout && !session.Timeline.LegacyParticlesAt(time);
+        var pass = new KenomaGMK.Graphics.Scene.CustomImagePass(range, separateMask, mask, application);
         try
         {
             foreach (var (item, pose) in session.Images.At(session.Timeline, time))
             {
-                if ((item.Options.Mask && separateMask) != mask || !range.Includes(item.DrawPriority))
+                if (!pass.Includes(item.DrawPriority, item.Options.Mask))
                 {
                     continue;
                 }
@@ -165,10 +163,10 @@ public sealed partial class SceneRenderer
                 {
                     continue;
                 }
-                canvas.Blend(item.Blend with { MatchAlpha = mask || application });
-                var quad = KenomaGMK.Graphics.Scene.ImageQuad.Transform(pose.Matrix);
+                var (quad, uv, blend) = pass.Resolve(pose.Matrix, pose.Frame, item.Frames, item.Blend);
+                canvas.Blend(blend);
                 canvas.Polygon(texture, quad.TopLeft, quad.TopRight, quad.BottomLeft, quad.BottomRight,
-                    Color.Hex(pose.Rgb).Alpha(pose.Alpha), new(pose.Frame / (float)item.Frames, 0, 1f / item.Frames, 1));
+                    Color.Hex(pose.Rgb).Alpha(pose.Alpha), uv);
             }
         }
         finally

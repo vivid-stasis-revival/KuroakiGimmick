@@ -2,6 +2,7 @@ using Slot = KenomaGMK.Graphics.Scene.RenderPipeline.Attachment;
 // 对后处理目标执行 shader 并释放中间目标。
 
 using KuroakiGimmick.Core;
+using KenomaGMK.Runtime.Effects;
 
 namespace KuroakiGimmick.Graphics;
 
@@ -15,35 +16,25 @@ public sealed partial class NativeGimmickRenderer
     /// <param name="input">作为输入画面的纹理。</param>
     /// <param name="session">提供谱面、时间轴及已加载资源的会话。</param>
     /// <param name="time">采样时刻，单位为秒。</param>
-    public void RenderPost(Target output, Texture input, Session session, double time)
+    /// <param name="program">由公共场景计划确定模式、参数和顺序。</param>
+    public void RenderPost(Target output, Texture input, Session session, double time, ScenePostProgram program)
     {
         Prepare(session);
-        if (current?.Data is not { } definition || definition.PostModes.Count == 0 && definition.PostPasses.Count == 0)
+        if (current?.Data is not { } definition)
         {
-            canvas.Pass(output, input, canvas.Basic);
+            canvas.Pass(output,input,canvas.Basic);
             return;
         }
-        GimmickShaderMode? mode = null;
-        if (definition.PostModes.Count > 0)
-        {
-            double selected = session.Timeline.Get(definition.PostModeMod, time);
-            if (!FrameBinding.SelectMode(definition,selected,out mode))
+        if (program.InvalidSelector is {} invalid)
+            current.Fail(invalid,"No post shader mode is defined for the evaluated selector.");
+        program.DrawNative(definition,input,output,
+            slot=>attachments.ForPass(slot==0?Slot.PostA:Slot.PostB,new(input.Width,input.Height)),
+            static target=>target.Texture,(target,source)=>canvas.Pass(target,source,canvas.Basic),
+            (target,source,mode,pass)=>
             {
-                current.Fail(definition.PostModeMod, "No post shader mode is defined for the evaluated selector.");
-                canvas.Pass(output, input, canvas.Basic);
-                return;
-            }
-        }
-        int count = definition.PostPasses.Count + (mode == null ? 0 : 1);
-        // 6222 Draw GUI Begin 的中间 surface 跟随 application；解绑后的最后一遍才画到 GUI。
-        Target Scratch(int slot)=>attachments.ForPass(slot==0?Slot.PostA:Slot.PostB,new(input.Width,input.Height));
-        KenomaGMK.Graphics.Scene.RenderPipeline.ExecuteChain(input,count,Scratch,static t=>t.Texture,
-            (i,source,target)=>
-            {
-                var pass = mode != null && i == 0 ? mode : definition.PostPasses[i - (mode == null ? 0 : 1)];
-                if (!ApplyShader(target,source,session,time,pass)) canvas.Pass(target,source,canvas.Basic);
-                return target.Texture;
-            },()=>output);
+                if (!ApplyShader(target,source,session,time,mode,evaluated:pass))
+                    canvas.Pass(target,source,canvas.Basic);
+            });
     }
 
     /// <summary>

@@ -1,6 +1,7 @@
 // 测量精灵字体，绘制独立于 application proxy 的固定连击和判定 HUD。
 
 using System.Globalization;
+using KenomaGMK.Graphics.Scene;
 using KuroakiGimmick.Core;
 
 namespace KuroakiGimmick.Graphics;
@@ -12,84 +13,51 @@ public sealed partial class GameUiRenderer
 {
     /// <summary>原版 font_add_sprite(sp_combofont_newer, 32, true, -7)：首帧对应空格，字距是负的，字形描边有意互相压边。</summary>
     const string ComboFont = "sp_combofont_newer";
-    const int ComboFirstChar = 32, ComboSeparation = -7;
-    /// <summary>房间里 o_combodisplay 的 y，也就是补间的终点 ystart；+3 是每次判定弹下去的幅度。</summary>
-    const float ComboY = 4, ComboBaseline = 7;
-    /// <summary>原版 CreateUiTween(0, 1, ..., ystart + 3, ystart) 与判定显示的 0.5 秒缩放补间。</summary>
-    const double ComboTween = 1, JudgementTween = .5;
-    /// <summary>原版 o_judgement_ingame 的房间坐标；经典样式的 ystart 会从 27 补间回 24。</summary>
-    const float JudgementX = 160, JudgementY = 24, JudgementClassicPop = 27;
-    /// <summary>现代样式改缩放而不改位置，从 1.125 收回 1。</summary>
-    const float JudgementPopScale = 1.125f;
-    /// <summary>obj_judgement_display 的 alph 从 13 起按曲目时间每秒掉 6：前 2 秒都被夹在 1，之后 1/6 秒淡光。</summary>
-    const double JudgementTextAlpha = 13, JudgementTextFade = 6;
+    const int ComboFirstChar = GameplayHudLayout.FirstGlyph;
+    GameUiAssets.Sprite? ComboAtlas => current?.Data?.Sprites.GetValueOrDefault(ComboFont);
 
-    /// <summary>判定文本的字面与配色，下标即判定档位。原版常量是 BGR 字节序，这里换算成 RGB。</summary>
-    static readonly Color[] judgementTextColors =
-    [
-        Color.Hex(0xFFA100),
-        Color.Hex(0xFFE049),
-        Color.Hex(0x00FF21),
-        Color.Hex(0x00FFFF),
-        Color.Hex(0xFF0000)
-    ];
-
-    /// <summary>精灵字模的排版结果。Advance 等于原版 string_width；Left/Right 是相对起笔点的墨迹边界。</summary>
-    readonly record struct SpriteTextMetrics(float Advance, float Left, float Right);
-
-    /// <summary>
-    /// 量一串精灵字模的宽度。步进 = 该帧裁剪矩形的宽 + 字距，与 GameMaker 比例精灵字体一致。
-    /// 比例精灵字体将每帧裁剪区域的左边贴到笔尖，不保留帧内水平留白；
-    /// 度量与 SpriteText 使用同一规则，供调用方按视觉中心对齐。
-    /// 精灵缺失或没带裁剪矩形时返回 null：没有逐帧包围盒就还原不出比例字宽，宁可不画也不拿整帧宽度去猜。
-    /// </summary>
-    SpriteTextMetrics? Measure(string name, string text)
+    readonly struct HudSink(GameUiRenderer owner, Session session, string font, double time) : IGameplayHudSink
     {
-        if (current?.Data == null || !current.Data.Sprites.TryGetValue(name, out var s) || s.Bounds is not { } bounds)
-        {
-            return null;
-        }
-        float pen = 0, left = float.MaxValue, right = float.MinValue;
-        foreach (char c in text)
-        {
-            int frame = c - ComboFirstChar;
-            if (frame < 0 || frame >= bounds.Count)
-            {
-                continue;
-            }
-            var b = bounds[frame];
-            if (c != ' ')
-            {
-                left = Math.Min(left, pen);
-                right = Math.Max(right, pen + b[2]);
-            }
-            pen += b[2] + ComboSeparation;
-        }
-        return right < left ? null : new(pen, left, right);
-    }
+        public void Sprite(string name, int frame, float x, float y, double alpha, float scale, uint rgb) =>
+            owner.Sprite(name, frame, x, y, Color.Hex(rgb).Alpha(alpha), scale);
 
-    /// <summary>比例字模只画裁剪区域；X 不使用精灵原点和帧内留白，Y 保留原版基线偏移。</summary>
-    void SpriteText(string name, string text, float penX, float penY, Color colour)
-    {
-        if (current?.Data == null || !current.Data.Sprites.TryGetValue(name, out var s) || s.Bounds is not { } bounds)
+        public void Text(string text, float x, float y, uint rgb, double alpha, bool centered, bool credits)
         {
-            return;
+            var color = Color.Hex(rgb).Alpha(alpha);
+            owner.Text(credits ? "fnt_credits" : font, text, x, y, color, color, centered);
         }
-        foreach (char c in text)
+
+        public void Overlay(bool footer, double alpha)
         {
-            int frame = c - ComboFirstChar;
-            if (frame < 0 || frame >= bounds.Count)
-            {
-                continue;
-            }
-            var b = bounds[frame];
-            if (c != ' ')
-            {
-                var texture = Image(s.Frames[frame]);
-                canvas.Quad(texture, new(penX, penY + b[1] - s.OriginY, b[2], b[3]), colour,
-                    new(b[0] / (float)s.Width, b[1] / (float)s.Height, b[2] / (float)s.Width, b[3] / (float)s.Height));
-            }
-            penX += b[2] + ComboSeparation;
+            owner.canvas.Clip(footer ? new Rect(0, GameplayFooterY, 320, 180 - GameplayFooterY)
+                : new Rect(0, 0, 320, GameplayFooterY));
+            owner.Sprite("sp_gameplayoverlay2024", 0, 0, 0, Color.White.Alpha(alpha));
+            owner.canvas.Clip(null);
+        }
+
+        public void Title(float x, float y, double alpha)
+        {
+            var info = session.Song;
+            owner.Text(font, info.Name, x, y, Color.Hex(0xFF006E).Alpha(alpha), Color.Hex(0xD800FF).Alpha(alpha));
+            if (info.Artist.Length == 0) return;
+            var white = Color.White.Alpha(alpha);
+            owner.Text(font, "/", x + owner.Width(font, info.Name + " "), y, white, white);
+            owner.Text(font, info.Artist, x + owner.Width(font, info.Name + " / "), y,
+                Color.Hex(0xB200FF).Alpha(alpha), Color.Hex(0x1F1FFF).Alpha(alpha));
+        }
+
+        public void CustomBadge(float x, float y, double alpha) =>
+            owner.DrawBadge(session.Song.DifficultyFrame, session.Song.Level, x, y, 1, alpha, font, time);
+
+        public void LegacyDigits(string text, float x, float y) => owner.LegacyDigits(LegacyCombo, text, x, y, 0, 1);
+        public void Graph(int y) => throw new NotSupportedException("No replay timing samples in preview");
+
+        public void Digit(int frame, float x, float y)
+        {
+            var atlas = owner.ComboAtlas!;
+            var b = atlas.Bounds![frame];
+            owner.canvas.Quad(owner.Image(atlas.Frames[frame]), new(x, y + b[1] - atlas.OriginY, b[2], b[3]), Color.White,
+                new(b[0] / (float)atlas.Width, b[1] / (float)atlas.Height, b[2] / (float)atlas.Width, b[3] / (float)atlas.Height));
         }
     }
 
@@ -117,81 +85,7 @@ public sealed partial class GameUiRenderer
     }
 
     /// <summary>原版 string(round(x))：GameMaker 的 round 在 .5 处取偶，与 Math.Round 的默认行为一致。</summary>
-    static string Whole(double value) => Math.Round(value).ToString(CultureInfo.InvariantCulture);
-    /// <summary>距上次判定过了多久（秒）。还没有任何判定时返回正无穷，各处补间因此停在终点、淡出停在 0。</summary>
-    static double SinceHit(Session session, double time) => session.LastJudgement(time) is { } hit ? time - hit : double.PositiveInfinity;
-    static float ComboBounce(Session session, double time) => (float)(3 * (1 - Easings.Eval("outQuint", SinceHit(session, time) / ComboTween)));
-
-    /// <summary>
-    /// 顶部大号连击数。原版 draw_text_o(171, y + 8) 配 fa_center，但同一次事件里的钻尘是以 160 为中心向两侧分开的，
-    /// 说明这串数字视觉上是落在 160 上的；这里直接按墨迹范围居中到 160，不去复刻 GameMaker 文字引擎的起笔偏移。
-    /// y 的补间原版跟的是真实帧时间，这里换成曲目时间，否则拖动时间轴后数字会卡在补间半路。
-    /// </summary>
-    void DrawCombo(Session session, double time, string font, NativeHudCounter? counter)
-    {
-        if (session.Project.GameUiCombo <= 0 || session.Timeline.Get("hide_combo", time) != 0)
-        {
-            return;
-        }
-        string text = counter?.Text ?? StandardComboText(session, time);
-        if (text.Length == 0) return;
-        float y = ComboY + ComboBounce(session, time);
-        if (LegacyHud(session, time))
-            LegacyDigits(LegacyCombo, text, 160, y - 3, 0, 1);
-        else if (Measure(ComboFont, text) is { } m)
-            SpriteText(ComboFont, text, 160 - (m.Left + m.Right) / 2, y + ComboBaseline, Color.White);
-        else return;
-        if (counter is { } active)
-            Text(font, active.Label, 160, y + 19, Color.White, Color.White, true);
-    }
-
-    /// <summary>
-    /// 判定显示。原版把它拆成两个对象：o_judgement_ingame 画精灵（现代/经典两套），obj_judgement_display 画底部描边文字。
-    /// 这里合并成一个四档设置，因为预览面板放不下两个独立开关。
-    /// 精灵档位在首次判定前是空白帧（image_index = arg0 + 1，第 0 帧是空的），所以没有判定时直接不画。
-    /// </summary>
-    void DrawJudgement(Session session, double time, string font, NativeHudCounter? counter)
-    {
-        int mode = session.Project.GameUiJudgement;
-        if (mode <= 0 || counter?.HideJudgement == true || session.Timeline.Get("hide_combo", time) != 0 || session.LastJudgement(time) == null)
-        {
-            return;
-        }
-        int tier = session.EnhanceAuto?.Last(time)?.Tier ?? ScoreState.Tier;
-        double age = SinceHit(session, time), ease = Easings.Eval("outQuint", age / JudgementTween);
-        var white = Color.White;
-        float countdownOffset = counter?.JudgementOffset ?? 0;
-        switch (mode)
-        {
-            case 1:
-                // 旧 UI 只替换现代判定图，保留已经开始的缩放补间。
-                Sprite(LegacyHud(session, time) ? "sp_judgements" : "sp_judgements_2",
-                    tier + 1, JudgementX, JudgementY + countdownOffset, white, (float)(JudgementPopScale + (1 - JudgementPopScale) * ease));
-                break;
-            case 2:
-                // 经典样式：不缩放，改成从 27 抬回 24。
-                Sprite("sp_judgements", tier + 1, JudgementX, (float)(JudgementClassicPop + (JudgementY - JudgementClassicPop) * ease) + countdownOffset, white);
-                break;
-            default:
-                // 底部描边文字：alph 是从 13 开始按曲目时间掉的，画的时候被 draw_set_alpha 夹在 1，
-                // 所以看起来是"停 2 秒再瞬间淡掉"。draw_text_outlined 先 y - 4，draw_text_o 再 y - 1。
-                double fade = Math.Clamp(JudgementTextAlpha - JudgementTextFade * age, 0, 1);
-                if (fade <= 0)
-                {
-                    return;
-                }
-                string text = EnhanceAutoPlan.TierNames[tier] + " " + session.PlayedCombo(time).ToString(CultureInfo.InvariantCulture);
-                var outline = Color.Hex(0).Alpha(fade);
-                foreach ((int dx, int dy) in new[] { (-1, -1), (0, -1), (1, -1), (-1, 1), (0, 1), (1, 1), (-1, 0), (1, 0) })
-                {
-                    Text(font, text, 160 + dx, 145 + dy, outline, outline, true);
-                }
-                var colour = judgementTextColors[tier].Alpha(fade);
-                Text(font, text, 160, 145, colour, colour, true);
-                break;
-        }
-    }
-
+    static string Whole(double value) => GameplayHudLayout.Whole(value);
     /// <summary>
     /// 每次判定时从连击数两侧向外喷的钻尘落点：原版 160 ± (string_width(combo_text) / 2 + 6)。
     /// 粒子本身由 SceneRenderer 画（钻尘纹理在那边），这里只负责把宽度算出来；数字不显示时返回 null。
@@ -208,6 +102,7 @@ public sealed partial class GameUiRenderer
             return null;
         }
         string text = ComboText(session, time);
-        return text.Length == 0 || Measure(ComboFont, text) is not { } m ? null : m.Advance / 2 + 6;
+        return GameplayHudRenderer.Measure(text, ComboAtlas?.Bounds, out _) is { } advance
+            ? (float)GameplayHudLayout.DustOffset(advance) : null;
     }
 }

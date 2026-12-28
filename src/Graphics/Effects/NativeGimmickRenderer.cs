@@ -215,78 +215,35 @@ public sealed partial class NativeGimmickRenderer : IDisposable
     /// <param name="time">采样时刻，单位为秒。</param>
     /// <param name="stage">调度绘制项的合成阶段。</param>
     /// <param name="notes">是否包含音符绘制。</param>
-    public void DrawStage(Session session, double time, string stage, bool notes = true)
+    /// <param name="drawText">可选文字绘制器，使用当前会话的字体资源。</param>
+    public void DrawStage(Session session, double time, string stage, bool notes = true,
+        Action<KenomaGMK.Graphics.Scene.NativeTextCommand>? drawText = null)
     {
         Prepare(session);
-        if (scheduler == null)
-        {
-            return;
-        }
-        foreach (var command in scheduler.At(session.Timeline, time, stage, notes))
-        {
-            Draw(session, command.Drawing, command.Age, time, command.EventIndex);
-        }
+        if (scheduler == null) return;
+        scheduler.Execute(session.Timeline,time,stage,notes,FrameCount,
+            new Canvas.StageSink<NativeGimmickRenderer>(canvas,this,
+                static (renderer,cmd) => renderer.DrawBehaviorSprite(cmd),drawText));
         canvas.Flush();
     }
 
-    /// <summary>将对象的 GUI 阶段绘制项与可选文字提交到画布。</summary>
-    /// <param name="session">提供谱面、时间轴及已加载资源的会话。</param>
-    /// <param name="time">采样时刻，单位为秒。</param>
-    /// <param name="notes">是否绘制音符相关项目。</param>
-    /// <param name="drawText">绘制文字覆盖项的可选回调。</param>
-    public void DrawGui(Session session, double time, bool notes = true, Action<GimmickTextOverlay>? drawText = null)
+    int FrameCount(string name) => current?.Sprites.TryGetValue(name,out var sprite) == true
+        ? sprite.Frames.Count : 0;
+
+    void Draw(Session session, GimmickDrawing drawing, double age, double time, int eventIndex)
     {
-        Prepare(session);
-        if (scheduler != null && current?.Data is { } definition)
-        {
-            var commands = scheduler.At(session.Timeline, time, GimmickStages.Gui, notes);
-            var text = definition.TextOverlays.OrderByDescending(t => t.Depth).ThenBy(t => t.SortOrder).ToArray();
-            int index = 0;
-            foreach (var command in commands)
-            {
-                while (index < text.Length && (text[index].Depth > command.Drawing.Depth || text[index].Depth == command.Drawing.Depth
-                    && text[index].SortOrder < command.Drawing.SortOrder))
-                {
-                    var overlay = text[index++];
-                    drawText?.Invoke(overlay);
-                }
-                Draw(session, command.Drawing, command.Age, time, command.EventIndex);
-            }
-            while (index < text.Length)
-            {
-                var overlay = text[index++];
-                drawText?.Invoke(overlay);
-            }
-        }
-        canvas.Flush();
-        DrawSpriteLyricsText(session, time);
-    }
-    private void Draw(Session session, GimmickDrawing drawing, double age, double time, int eventIndex)
-    {
-        if (current == null || !current.Sprites.TryGetValue(drawing.Sprite, out var sprite)
-            || !GimmickLifecycle.At(drawing.Lifecycle, session.Timeline.Callbacks, time)) return;
-        var timeline = session.Timeline;
-        double Mod(string name) => timeline.Get(name, time);
-        // Offline bindings/tweens resolve before applying the chart's external alpha track.
-        double alpha = timeline.EvaluateDrawing(drawing, "alpha", age, time)
-            * (drawing.AlphaMod == null ? 1 : Mod(drawing.AlphaMod));
-        var cmd = GimmickStageEmitter.EvaluateDrawing(drawing, age, time * 1000, eventIndex, Mod,
-            scalar => timeline.EvaluateScalar(scalar, time), resetAnimation: current.Behavior("reset-animation"),
-            timeAtBeat: timeline.Bpm.Time, frameCount: sprite.Frames.Count, resolvedAlpha: alpha);
-        if (cmd != null) DrawBehaviorSprite(cmd);
+        if (scheduler?.Evaluate(session.Timeline,time,drawing,age,eventIndex,FrameCount(drawing.Sprite)) is {} cmd)
+            DrawBehaviorSprite(cmd);
     }
 
     /// <summary>释放本会话的全部 GPU 对象并清空失败记录与调度器。调用方负责在此之前 Flush；本方法自身不提交。</summary>
     private void ReleaseSessionResources()
     {
-        picturedTimeline = null;
-        picturedObjects = null;
-        plauditeTimeline = null;
-        plauditeObjects = null;
-        sceneStoryTimeline = null;
-        sceneStorySprites.Clear();
-        sceneStoryRects.Clear();
-        sceneStoryTime = double.NaN;
+        componentTimeline = null;
+        componentBatch = null;
+        componentFrame = null;
+        particleTimeline = null;
+        particlePasses = null;
         foreach (var image in textures.Values)
         {
             image.Dispose();
@@ -313,7 +270,7 @@ public sealed partial class NativeGimmickRenderer : IDisposable
         canvas.Flush();
         ReleaseSessionResources();
         if(ownsAttachments)attachments.Dispose();
-        DisposeMaskedStarFieldState();
+        starcrashCheckerTarget?.Dispose();
         DisposeDesktopTargets();
         if(ownsRoomComposite)roomLayerComposite.Dispose();
     }

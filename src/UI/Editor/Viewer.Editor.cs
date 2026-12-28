@@ -339,6 +339,7 @@ public sealed partial class Viewer
             var textSources = editor.TextSources.ToDictionary(x => x.Key, x => x.Value);
             p.RenderWidth = Current.Project.RenderWidth;
             p.GameplayGlow = Current.Project.GameplayGlow;
+            p.Draw74Proxy = Current.Project.Draw74Proxy;
             p.BackgroundParticleDivisor = Current.Project.BackgroundParticleDivisor;
             p.PreviewVolume = Current.Project.PreviewVolume;
             p.AudioDelayMs = Current.Project.AudioDelayMs;

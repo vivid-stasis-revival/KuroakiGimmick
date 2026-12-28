@@ -1,4 +1,10 @@
 {
+  "Compatibility": "Compatibility",
+  "Proxy composition": "Proxy composition",
+  "Independent compositor": "Independent compositor",
+  "Draw_74: room filters first, then Proxy.": "Draw_74: room filters first, then Proxy.",
+  "Independent: Proxy first, then room filters.": "Independent: Proxy first, then room filters.",
+  "Applies to CGMK preview and export only.": "Applies to CGMK preview and export only.",
   "EnhanceAuto checks timing windows without random errors or fatigue.": "EnhanceAuto checks timing windows without random errors or fatigue.",
   "Judgement limit exceeded": "Judgement limit exceeded",
   "Note Hit Sound": "Note Hit Sound",

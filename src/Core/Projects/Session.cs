@@ -35,8 +35,10 @@ public sealed partial class Session
     /// <summary>时间轴上存在 proxy 轨道或 MPF 写入。</summary>
     public bool HasProxyEvents { get; }
     /// <summary>仅在定义启用 application proxy 且存在有效 proxy 事件或强制开启标志时启用。</summary>
-    public ProxyBoundary FrameProxy => FrameBinding.PlaceProxy(Chart.ObjectName,Chart.Proxies,HasProxyEvents,NativeGimmick.Data);
-    public bool NativeApplicationProxyEnabled => FrameProxy==ProxyBoundary.AfterRoom;
+    public ProxyBoundary FrameProxy => FrameBinding.PlaceProxy(Chart.ObjectName, Chart.Proxies, HasProxyEvents,
+        NativeGimmick.Data, Project.Draw74Proxy);
+    public bool NativeApplicationProxyEnabled => FrameProxy == ProxyBoundary.AfterRoom;
+    internal bool Draw74Proxy => FrameProxy == ProxyBoundary.Draw74;
     readonly (string Path, long Length, long Written)? noteSourceStamp;
     readonly Chart? vscSource;
     readonly (double Bpm, double Offset, double? Fixed, string? Definition, string Profile, string NativeBpm) noteBpmSettings;
@@ -90,7 +92,7 @@ public sealed partial class Session
         Timeline.Tracks.ContainsKey(("ditortedBG_alp",-1));
     // A proxy can produce translucent edges even without a jacket alpha track.
     internal bool UsesForegroundHistory => Timeline.IsCustomGimmick && Timeline.Tracks.ContainsKey(("fx_glow",-1)) &&
-        (UsesBackdropHistory || FrameProxy == ProxyBoundary.BeforeRoom);
+        (UsesBackdropHistory || FrameProxy is ProxyBoundary.BeforeRoom or ProxyBoundary.Draw74);
     internal bool UsesGlowHistory => UsesBackdropHistory || UsesForegroundHistory;
     /// <summary>当前对象启用的非基础效果开关。</summary>
     public bool NonBaseFxEnabled { get; }

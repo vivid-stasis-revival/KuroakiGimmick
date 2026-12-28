@@ -79,6 +79,8 @@ public sealed partial class Session
             ["proxyCountDeclared"] = Chart.ProxyCountDeclared,
             ["hasProxyTracks"] = HasProxyEvents,
             ["nativeApplicationProxyEnabled"] = NativeApplicationProxyEnabled,
+            ["customProxyComposition"] = Timeline.IsCustomGimmick && HasProxyEvents
+                ? (Draw74Proxy ? "Draw_74" : "independent") : null,
             ["rendering"] = new JsonObject
             {
                 ["width"] = Project.RenderWidth,

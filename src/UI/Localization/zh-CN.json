@@ -1,4 +1,10 @@
 {
+  "Compatibility": "兼容性",
+  "Proxy composition": "Proxy 合成",
+  "Independent compositor": "独立合成",
+  "Draw_74: room filters first, then Proxy.": "Draw_74：先应用房间滤镜，再合成 Proxy。",
+  "Independent: Proxy first, then room filters.": "独立合成：先合成 Proxy，再应用房间滤镜。",
+  "Applies to CGMK preview and export only.": "仅影响 CGMK 谱面的预览和导出。",
   "EnhanceAuto checks timing windows without random errors or fatigue.": "EnhanceAuto 按判定窗口检查四键冲突，不加入随机误差或疲劳。",
   "Judgement limit exceeded": "判定数量超出限制",
   "Note Hit Sound": "音符打击音",

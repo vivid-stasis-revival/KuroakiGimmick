@@ -18,8 +18,21 @@ public sealed partial class NativeGimmickRenderer
         return Image(sprite, frame);
     }
 
+    internal void DrawPresentationSprite(Session session, NativeSpriteCommand cmd, double time)
+    {
+        Prepare(session);
+        if (cmd.StretchToScreen)
+        {
+            if (Image(cmd.Sprite,cmd.Frame) is {} texture)
+                canvas.Quad(texture,new(0,0,320,180),Color.GameMaker(cmd.ColorBgr).Alpha(cmd.Alpha));
+            return;
+        }
+        DrawSequenceSprite(session,cmd.Sprite,cmd.Frame,cmd.Position.X,cmd.Position.Y,cmd.Scale.X,cmd.Scale.Y,
+            cmd.Alpha,time,cmd.Effect,cmd.LinearSampling);
+    }
+
     /// <summary>
-    /// 单张精灵的绘制辅助。filtered 为真时借用 post mode 0 的 shader 及其 uniform/sampler；
+    /// 着色器与参数由 ScenePresentation 求值，宿主只绑定纹理与设备资源。
     /// uniform 取值非有限或超出 float 范围、以及任一 sampler 图片缺失，都直接放弃本次绘制并写诊断，不退化成无 shader 的版本。
     /// sampler 单元从 1 开始，0 留给 gm_BaseTexture。原点取自 profile 的精灵定义，不假定居中。
     /// </summary>
@@ -32,10 +45,9 @@ public sealed partial class NativeGimmickRenderer
     /// <param name="sy">垂直缩放倍率。</param>
     /// <param name="alpha">绘制不透明度。</param>
     /// <param name="time">采样时刻，单位为秒。</param>
-    /// <param name="filtered">是否应用过滤效果。</param>
-    /// <param name="localEffect">可选的局部效果配置。</param>
+    /// <param name="material">可选的已求值着色通道。</param>
     /// <param name="linear">是否使用线性过滤。</param>
-    public void DrawSequenceSprite(Session session, string name, int frame, double x, double y, double sx, double sy, double alpha, double time, bool filtered = false, GimmickShaderMode? localEffect = null, bool linear = false)
+    public void DrawSequenceSprite(Session session, string name, int frame, double x, double y, double sx, double sy, double alpha, double time, NativeShaderPass? material = null, bool linear = false)
     {
         Prepare(session);
         if (current == null || !current.Sprites.TryGetValue(name, out var sprite) || alpha <= 0 || sx == 0 || sy == 0 || Image(name, frame, linear: linear) is not { } texture) return;
@@ -44,10 +56,8 @@ public sealed partial class NativeGimmickRenderer
         try
         {
             Shader? program = null;
-            var mode = localEffect ?? current.Data?.PostModes.GetValueOrDefault(0);
-            if (filtered && mode != null && shaders.TryGetValue(mode.Shader, out program))
+            if (material is {} pass && shaders.TryGetValue(pass.Shader, out program))
             {
-                var pass=RoomEffectEvaluator.ToShaderPass(mode,scalar=>scalar.Value(session.Timeline,time));
                 var inputs=ResolveImages(program,pass,texture,pinned);
                 canvas.Flush();
                 program.BindMaterial(pass,inputs,texture,time);

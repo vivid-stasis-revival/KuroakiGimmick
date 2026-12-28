@@ -8,15 +8,6 @@ public sealed partial class NoteSkin
     SkinFrame?[]? legacyFrames;
     double legacyHoldOverlay;
 
-    // Keep the optional atlas separate from the original four skins.
-    SkinFrame? LegacyFrame(int type, int lane)
-    {
-        int index = Legacy200SkinLayout.Default.FrameIndex(type, lane);
-        if (index < 0) return null;
-        legacyFrames ??= LoadLegacyFrames();
-        return legacyFrames[index];
-    }
-
     SkinFrame?[] LoadLegacyFrames()
     {
         var frames = Legacy200SkinLayout.Default.Frames;
@@ -31,16 +22,5 @@ public sealed partial class NoteSkin
         canvas.Flush();
         foreach (var texture in legacyFrames.Select(frame => frame?.Texture).Distinct()) texture?.Dispose();
         legacyFrames = null;
-    }
-
-    // The real legacy hold is a solid 1+20+1 strip, not a stretched sprite. Both
-    // native note renderers pass angle 0 for holds; only the caps use the chip art.
-    void DrawLegacyBody(HoldGeometry hold, float x, int lane, double alpha)
-    {
-        if (!hold.ClipLegacyPlayfieldBody(lane, legacyHoldOverlay,
-            out float top, out float height, out Color edge, out Color fill)) return;
-        canvas.Fill(new(x - 11, top, 1, height), edge.Alpha(alpha));
-        canvas.Fill(new(x - 10, top, 20, height), fill.Alpha(alpha));
-        canvas.Fill(new(x + 10, top, 1, height), edge.Alpha(alpha));
     }
 }

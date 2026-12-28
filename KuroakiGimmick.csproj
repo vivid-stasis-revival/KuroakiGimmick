@@ -12,6 +12,14 @@
          - Preserve useful crash stack traces
        ============================================================ -->
 
+  <!-- Explicit opt-in for sibling checkouts. CI and packaged builds default to the pinned submodule. -->
+  <PropertyGroup>
+    <KenomaRoot Condition="'$(KenomaRoot)' == '' and Exists('$(MSBuildProjectDirectory)/Kenoma.workspace.user')">$(MSBuildProjectDirectory)/../KenomaGMK</KenomaRoot>
+    <KenomaRoot Condition="'$(KenomaRoot)' == ''">$(MSBuildProjectDirectory)/ThirdParty/KenomaGMK</KenomaRoot>
+  </PropertyGroup>
+  <Target Name="CheckKenomaRoot" BeforeTargets="PrepareForBuild" Condition="!Exists('$(KenomaRoot)/src/KenomaGMK.Runtime/KenomaGMK.Runtime.csproj')">
+    <Error Text="KenomaGMK not found at $(KenomaRoot). Set KenomaRoot or remove Kenoma.workspace.user to use the submodule." />
+  </Target>
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework Condition="'$(KuroakiSwitch)' != 'true' and '$(KuroakiShaderBaker)' != 'true'">net10.0</TargetFramework>
@@ -227,9 +235,9 @@
   <ItemGroup>
     <Compile Include="src/**/*.cs" />
     <InternalsVisibleTo Include="Regression" />
-    <ProjectReference Include="ThirdParty/KenomaGMK/src/KenomaGMK.Core/KenomaGMK.Core.csproj" />
-    <ProjectReference Include="ThirdParty/KenomaGMK/src/KenomaGMK.Graphics/KenomaGMK.Graphics.csproj" />
-    <ProjectReference Include="ThirdParty/KenomaGMK/src/KenomaGMK.Runtime/KenomaGMK.Runtime.csproj" />
+    <ProjectReference Include="$(KenomaRoot)/src/KenomaGMK.Core/KenomaGMK.Core.csproj" />
+    <ProjectReference Include="$(KenomaRoot)/src/KenomaGMK.Graphics/KenomaGMK.Graphics.csproj" />
+    <ProjectReference Include="$(KenomaRoot)/src/KenomaGMK.Runtime/KenomaGMK.Runtime.csproj" />
     <EmbeddedResource Include="Assets/Catalog/*.json" LogicalName="HostCatalog.%(Filename)%(Extension)"
         Condition="'$(KuroakiExternalAssets)' != 'true'" />
     <Using Include="KenomaGMK.Runtime.Mpf.MpfScriptLanguage" Alias="MpfScriptLanguage" />
@@ -271,7 +279,7 @@
     <PackageReference Include="StbImageSharp" Version="2.30.16" />
     <PackageReference Include="StbImageWriteSharp" Version="1.16.7" />
 
-    <ProjectReference Include="ThirdParty/KenomaGMK/src/KenomaGMK.SDL3/KenomaGMK.SDL3.csproj" />
+    <ProjectReference Include="$(KenomaRoot)/src/KenomaGMK.SDL3/KenomaGMK.SDL3.csproj" />
     <PackageReference Include="NVorbis" Version="0.10.5" />
     <PackageReference Include="StbTrueTypeSharp" Version="1.26.13" />
   </ItemGroup>
@@ -340,7 +348,7 @@
     <KenomaBuildNative Condition="'$(KenomaBuildNative)' == '' and '$(KuroakiSwitch)' != 'true' and '$(KuroakiShaderBaker)' != 'true' and '$(KenomaMotionLibrary)' == '' and !$(TargetFramework.Contains('-android')) and !$(TargetFramework.Contains('-ios'))">true</KenomaBuildNative>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="ThirdParty/KenomaGMK/src/KenomaGMK.Native/KenomaGMK.Native.csproj">
+    <ProjectReference Include="$(KenomaRoot)/src/KenomaGMK.Native/KenomaGMK.Native.csproj">
       <AdditionalProperties Condition="'$(KenomaBuildNative)' != ''">KenomaBuildNative=$(KenomaBuildNative)</AdditionalProperties>
     </ProjectReference>
   </ItemGroup>

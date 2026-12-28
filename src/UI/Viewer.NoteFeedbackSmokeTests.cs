@@ -103,6 +103,7 @@ public sealed partial class Viewer
         var old = (preferences.HitSoundFile, preferences.HitSoundVolume, preferences.HitSoundHoldTicks, preferences.LaneBeamOpacity);
         double prior = Current.Project.LaneBeamOpacity;
         var oldMode = (preferences.EnhanceAuto, Current.Project.EnhanceAuto);
+        var oldProxy = (preferences.Draw74Proxy, Current.Project.Draw74Proxy);
         void Click(float x, float y)
         {
             Handle(new() { Type = 0x401, Button = 1, X = x, Y = y });
@@ -141,6 +142,19 @@ public sealed partial class Viewer
             Click(1090, 382);
             if (!Current.Project.EnhanceAuto)
                 throw new Exception("Full-width EnhanceAuto control did not update the current preview.");
+            if (!new ViewerProject().Draw74Proxy || !new ViewerSettings().Draw74Proxy ||
+                !AppJson.Deserialize<ViewerSettings>("{}", ViewerProject.Json)!.Draw74Proxy ||
+                AppJson.Deserialize<ViewerSettings>("""{"Draw74Proxy":false}""", ViewerProject.Json)!.Draw74Proxy)
+                throw new Exception("Draw_74 default or saved independent setting was lost.");
+            Click(150, 585);
+            Click(520, 202);
+            if (settingsSection != "compatibility" || !preferences.Draw74Proxy || !Current.Project.Draw74Proxy ||
+                !Current.CaptureRenderFactory()().Project.Draw74Proxy)
+                throw new Exception("Draw_74 setting did not reach preview and export.");
+            Click(1080, 202);
+            if (preferences.Draw74Proxy || Current.Project.Draw74Proxy)
+                throw new Exception("Independent compositor could not be restored.");
+            Console.WriteLine("PASS compatibility settings: Draw_74 and independent compositor");
             Console.WriteLine("PASS note feedback settings: hit volume, lane opacity and EnhanceAuto");
         }
         finally
@@ -150,6 +164,7 @@ public sealed partial class Viewer
             (preferences.HitSoundFile, preferences.HitSoundVolume, preferences.HitSoundHoldTicks, preferences.LaneBeamOpacity) = old;
             Current.Project.LaneBeamOpacity = prior;
             (preferences.EnhanceAuto, Current.Project.EnhanceAuto) = oldMode;
+            (preferences.Draw74Proxy, Current.Project.Draw74Proxy) = oldProxy;
             Draw(1440, 940); // finish the close transition before forwarding editor shortcuts
         }
     }

@@ -57,9 +57,25 @@ public sealed partial class SceneRenderer
         }
     }
 
-    object? glowOwner;
-    int glowContext;
-    double lastGlowSeconds = double.NaN;
+    readonly struct GlowHistoryHost(SceneRenderer renderer, Session session, ChartPlaybackRoute? route,
+        bool notes, bool effects, int visualKey, bool interactive, bool feedbackEnabled) : IGlowHistoryHost
+    {
+        public void ResetGlow() => renderer.customEffects.ResetGlow();
+        public void ThrowIfCancellationRequested() => renderer.ExportCancellation.ThrowIfCancellationRequested();
+        public double SampleAlpha(double time) => session.Timeline.Get("ditortedBG_alp", time);
+
+        public double PresentationAt(double localSeconds, double roomSeconds) =>
+            session.ScenePresentationTime(route != null && localSeconds >= 0
+                ? route.ChartAt(localSeconds) : session.Playback.ChartAt(roomSeconds));
+
+        public void RenderPrior(double presentationTime, double roomSeconds)
+        {
+            renderer.customEffects.RoomPlayback = roomSeconds;
+            var host = new NativeFeedbackHost(renderer, session, notes, effects);
+            renderer.nativeFeedback.Render(session.FrameProxy, session, presentationTime, visualKey,
+                interactive, ref host, feedbackEnabled);
+        }
+    }
 
     void RenderWithNativeFeedback(Session session, double time, bool notes, bool effects, bool interactive = false,
         ChartPlaybackRoute? route = null, double elapsed = 0)
@@ -72,75 +88,26 @@ public sealed partial class SceneRenderer
             interactivePreview && (session.NoteIndex.HasDensePreview || session.Score.HasDensePreview) ? previewLayers : 0,
             notes, effects, width);
 
-        visualKey = HashCode.Combine(visualKey, p.GameplayGlow, p.BackgroundParticleDivisor, p.RoomFxOffsetMs, p.TimelineOffsetMs);
+        visualKey = HashCode.Combine(visualKey, p.GameplayGlow, p.BackgroundParticleDivisor, p.RoomFxOffsetMs, p.TimelineOffsetMs, session.Draw74Proxy);
         var host = new NativeFeedbackHost(this, session, notes, effects);
         var timeline = session.Timeline;
         bool temporal = effects && session.UsesGlowHistory;
         // A CGMK proxy without HOM needs exact presentation time, even within a tick.
-        bool feedbackEnabled = !timeline.IsCustomGimmick || timeline.Tracks.ContainsKey(("hom", -1)) ||
-            timeline.Get("hom", time) != 0;
+        bool feedbackEnabled = FrameBinding.UsesTemporalProxy(timeline, time);
         double seconds = route?.RoomSeconds(elapsed) ?? session.RoomPlaybackAt(time);
-        if (temporal)
+        var glow = new GlowHistoryHost(this, session, route, notes, effects, visualKey, interactive, feedbackEnabled);
+        var capture = CaptureNextFramePasses;
+        CaptureNextFramePasses = null;
+        try
         {
-            // A jump changes the song position, not the identity of the glow surfaces.
-            int context = HashCode.Combine(visualKey, interactive, route);
-            double delta = seconds - lastGlowSeconds;
-            bool reset = glowOwner != session || context != glowContext || !double.IsFinite(delta) || delta < -1e-8;
-            if (reset) customEffects.ResetGlow();
-
-            // Walk the actual playback route back to the last opaque overwrite.
-            // Before a partial export's start use the underlying chart map. Do not
-            // substitute a fixed warm-up length: RGBA8 feedback can retain a tail.
-            // Subtract in ticks so an exact event at e.g. 1s is not replayed at 0.999999999s.
-            static double Earlier(double value, long ticks)
-            {
-                double grid = value * NativeFeedbackController.TicksPerSecond;
-                if (Math.Abs(grid - Math.Round(grid)) < 1e-7) grid = Math.Round(grid);
-                return (grid - ticks) / NativeFeedbackController.TicksPerSecond;
-            }
-            double Prior(long ticks)
-            {
-                double local = Earlier(elapsed, ticks);
-                double presentation = route != null && local >= 0
-                    ? route.ChartAt(local)
-                    : session.Playback.ChartAt(Earlier(seconds, ticks));
-                return session.ScenePresentationTime(presentation);
-            }
-
-            double alpha = timeline.Get("ditortedBG_alp", time);
-            if (alpha is > 0 and < 1 && (reset || delta > 1.0/60 + 1e-8))
-            {
-                long steps = 0;
-                double available = reset ? seconds : Math.Min(seconds, delta - 0.5 / NativeFeedbackController.TicksPerSecond);
-                while (Earlier(available, steps + 1) >= 0)
-                {
-                    ExportCancellation.ThrowIfCancellationRequested();
-                    double prior = Prior(++steps);
-                    double a = timeline.Get("ditortedBG_alp", prior);
-                    if (a <= 0 || a >= 1) break;
-                }
-                var capture = CaptureNextFramePasses;
-                CaptureNextFramePasses = null;
-                try
-                {
-                    for (long i = steps; i > 0; --i)
-                    {
-                        ExportCancellation.ThrowIfCancellationRequested();
-                        customEffects.RoomPlayback = Earlier(seconds, i);
-                        nativeFeedback.Render(session.FrameProxy, session, Prior(i), visualKey, interactive, ref host, feedbackEnabled);
-                    }
-                }
-                finally
-                {
-                    CaptureNextFramePasses = capture;
-                    customEffects.RoomPlayback = null;
-                }
-            }
-            glowOwner = session;
-            glowContext = context;
-            lastGlowSeconds = seconds;
+            nativeFeedback.ReplayGlow(session, HashCode.Combine(visualKey, interactive, route), temporal,
+                time, seconds, elapsed, ref glow);
         }
-        else glowOwner = null;
+        finally
+        {
+            CaptureNextFramePasses = capture;
+            customEffects.RoomPlayback = null;
+        }
         customEffects.RoomPlayback = timeline.IsCustomGimmick ? seconds : null;
         try { nativeFeedback.Render(session.FrameProxy, session, time, visualKey, interactive, ref host, feedbackEnabled); }
         finally { customEffects.RoomPlayback = null; }

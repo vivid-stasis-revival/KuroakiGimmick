@@ -6,43 +6,10 @@ using KenomaGMK.Runtime.Behaviors;
 
 namespace KuroakiGimmick.Graphics;
 
-/// <summary>通用场景阶段，由定义组合绘制能力，无需按对象名分派。</summary>
-public enum GimmickComponentStage
-{
-    /// <summary>生成遮罩前。</summary>
-    BeforeMask,
-    /// <summary>房间背景绘制后。</summary>
-    AfterRoom,
-    /// <summary>绘制曲绘前。</summary>
-    BeforeJacket,
-    /// <summary>后方粒子层。</summary>
-    BackParticles,
-    /// <summary>前方粒子层。</summary>
-    FrontParticles,
-    /// <summary>绘制曲绘后。</summary>
-    AfterJacket,
-    /// <summary>中间斩击层。</summary>
-    NeutralSlashes,
-    /// <summary>绘制游戏区域前。</summary>
-    BeforePlayfield,
-    /// <summary>后处理开始前。</summary>
-    BeforePost,
-    /// <summary>早期 GUI 阶段。</summary>
-    EarlyGui,
-    /// <summary>常规 GUI 阶段。</summary>
-    Gui,
-    /// <summary>结尾 GUI 阶段。</summary>
-    EndingGui,
-    /// <summary>最上方遮盖层。</summary>
-    Cover
-}
-
 public sealed partial class NativeGimmickRenderer
 {
     // Scratch belongs to this renderer, not the session: parallel exporters own separate renderers.
     readonly List<NativeSpriteCommand> behaviorSprites = [];
-    readonly List<NativeTextCommand> behaviorText = [];
-    readonly List<NativeRectCommand> behaviorRects = [];
 
     // Preview metadata only. A GUI image bypasses the gameplay surface. Record the
     // submitted texture, never a declared but inactive sprite or a shader sampler.
@@ -85,7 +52,6 @@ public sealed partial class NativeGimmickRenderer
     }
 
     readonly List<SceneStageCommand> orderedStage = [];
-    static readonly IReadOnlyDictionary<string, double> emptyGlobals = new Dictionary<string, double>();
 
     // The emitter owns logical geometry and ordering. Only the host knows the selected
     // font atlas and the texture captured for a named application surface.
@@ -96,26 +62,58 @@ public sealed partial class NativeGimmickRenderer
             static (renderer,cmd) => renderer.DrawBehaviorSprite(cmd),drawText,drawSurface));
     }
 
-    void DrawTargetTrack(Session session, double time, GameUiRenderer ui)
+    // One absolute-time sample supplies all component stages. Do not share the scratch
+    // lists used by legacy emitters: they are cleared between scene and GUI passes.
+    sealed class ComponentBatch(Session session)
     {
-        behaviorSprites.Clear();
-        behaviorText.Clear();
-        int order = 0;
-        NativeBehaviorEmitter.EmitTargetTrack(session.NativeGimmick.Data, name => session.Timeline.Get(name, time),
-            behaviorSprites, behaviorText, ref order);
-        foreach (var label in behaviorText) ui.DrawBehaviorLabel(session, label);
-        DrawBehaviorSprites(session);
+        readonly NativeOfflineBehaviorState state = new(session.Timeline, session.Chart, session.Duration, stagedParticles: true);
+        public NativeOfflineBehaviorState State => state;
+        readonly NativeOfflineBehaviorState.ComponentBatch batch = new();
+
+        public SceneFrame Sample(double time)
+        {
+            var inputs = ComponentInputs(session, state);
+            if (state.Prices != null && session.GameUi.Data == null)
+                session.NativeGimmick.Fail("multigrode-font", "Original dialogue font is unavailable.");
+            return batch.Evaluate(state, time, name => session.Timeline.Get(name, time),
+                session.Project.VisualDelayMs, session.Project.NoteAlignment, session.NativeApplicationProxyEnabled,
+                inputs.Device, inputs.KeyboardLabels ?? NativeInputContext.DefaultKeys, inputs.GamepadIcons,
+                session.Project.NativeTutorialCover);
+        }
+    }
+
+    Timeline? componentTimeline;
+    ComponentBatch? componentBatch;
+    SceneFrame? componentFrame;
+
+    void DrawComponentBatch(GimmickComponentStage stage, Session session, double time, GameUiRenderer ui)
+    {
+        if (stage == GimmickComponentStage.BeforeMask) componentFrame = null;
+        var pass = KenomaGMK.Runtime.Effects.SceneComposition.ComponentPass(stage);
+        if (pass == null || SampleComponentFrame(session, time) is not { } frame) return;
+        ExecuteStage(frame, pass, label => ui.DrawBehaviorLabel(session, label));
         canvas.Flush();
     }
 
-    void DrawSpriteLyricsText(Session session, double time)
+    ComponentBatch ComponentsFor(Session session)
     {
-        if (!session.NativeGimmick.HasBehavior("lyric-sprite")) return;
-        behaviorSprites.Clear();
-        int order = 0;
-        NativeBehaviorEmitter.EmitLyricSprite(PersistentSpriteTextState.Sample(session.Timeline.Callbacks, time),
-            behaviorSprites, ref order);
-        DrawBehaviorSprites(session);
+        if (!ReferenceEquals(componentTimeline, session.Timeline))
+        {
+            Prepare(session);
+            componentTimeline = session.Timeline;
+            componentBatch = new ComponentBatch(session);
+            componentFrame = null;
+        }
+        return componentBatch!;
+    }
+
+    SceneFrame? SampleComponentFrame(Session session, double time)
+    {
+        var batch = ComponentsFor(session);
+        if (!batch.State.HasComponents) return null;
+        if (componentFrame == null || componentFrame.TimeMs != time * 1000)
+            componentFrame = batch.Sample(time);
+        return componentFrame;
     }
 
     /// <summary>依次遍历已声明组件，在当前合成阶段分派绘制。</summary>
@@ -126,71 +124,10 @@ public sealed partial class NativeGimmickRenderer
     /// <param name="ui">绘制游戏文字和 HUD 的渲染器。</param>
     public void DrawComponents(GimmickComponentStage stage, Session session, double time, Target target, GameUiRenderer ui)
     {
-        if (session.NativeGimmick.Data is not { } definition) return;
-        foreach (var component in definition.Behaviors)
-        {
-            switch ((component.Type, stage))
-            {
-                case ("masked-starfield", GimmickComponentStage.BeforeMask):
-                    DrawMaskedStarFieldBehindMask(target, session, time);
-                    DrawMaskedStarFieldLateDust(target, session, time);
-                    break;
-                case ("sprite-dialogue", GimmickComponentStage.AfterRoom):
-                    DrawSpriteDialogueBackground(session, time);
-                    break;
-                case ("jacket-particles", GimmickComponentStage.BeforeJacket):
-                    DrawLayeredParticlesSlashes(session, time, false);
-                    break;
-                case ("jacket-particles", GimmickComponentStage.BackParticles):
-                    DrawLayeredParticlesParticles(session, time, false);
-                    break;
-                case ("jacket-particles", GimmickComponentStage.FrontParticles):
-                    DrawLayeredParticlesParticles(session, time, true);
-                    break;
-                case ("side-starfield", GimmickComponentStage.AfterJacket):
-                    DrawSideStarFieldBackground(session, time);
-                    break;
-                case ("jacket-particles", GimmickComponentStage.NeutralSlashes):
-                    DrawLayeredParticlesSlashes(session, time, true);
-                    break;
-                case ("crt-console", GimmickComponentStage.BeforePlayfield):
-                    DrawOperationConsoleScene(session, time, ui);
-                    break;
-                case ("sprite-dialogue", GimmickComponentStage.BeforePost):
-                    DrawSpriteDialogueForeground(session, time);
-                    break;
-                case ("price-dialogue", GimmickComponentStage.BeforePost):
-                    DrawPriceDialogue(session, time, ui, GimmickStages.Scene);
-                    break;
-                case ("jacket-particles", GimmickComponentStage.BeforePost):
-                    DrawLayeredParticlesFinal(session, time);
-                    break;
-                case ("side-starfield", GimmickComponentStage.EarlyGui):
-                    DrawSideStarFieldStars(session, time, true);
-                    break;
-                case ("instruction-panel", GimmickComponentStage.EarlyGui):
-                    DrawInputInstructionsEndBlip(session, time);
-                    break;
-                case ("target-track", GimmickComponentStage.Gui):
-                    DrawTargetTrack(session, time, ui);
-                    break;
-                case ("instruction-panel", GimmickComponentStage.Gui):
-                    DrawInputMappings(session, time, ui);
-                    break;
-                case ("side-starfield", GimmickComponentStage.Gui):
-                    DrawSideStarFieldStars(session, time, false);
-                    DrawSideStarFieldEndBlip(session, time);
-                    break;
-                case ("price-dialogue", GimmickComponentStage.Gui):
-                    DrawPriceDialogue(session, time, ui, GimmickStages.Gui);
-                    break;
-                case ("jacket-particles", GimmickComponentStage.EndingGui):
-                    DrawLayeredParticlesEndingGui(session, time);
-                    break;
-                case ("instruction-panel", GimmickComponentStage.Cover):
-                    DrawInputInstructionsCover(session, time);
-                    break;
-            }
-        }
+        if (session.NativeGimmick.Data == null) return;
+        DrawComponentBatch(stage, session, time, ui);
+        if (ParticlesFor(session) is not { } particles) return;
+        var sink = new ParticleSink(this, target);
+        particles.Draw(stage, time, ref sink);
     }
 }

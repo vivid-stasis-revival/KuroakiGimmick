@@ -178,6 +178,12 @@ internal static class Program
                 "bottom" => 1,
                 _ => throw new ArgumentException("--note-alignment must be top or bottom.")
             });
+            Set("proxy-composition", v => p.Draw74Proxy = v.ToLowerInvariant() switch
+            {
+                "draw_74" => true,
+                "independent" => false,
+                _ => throw new ArgumentException("--proxy-composition must be draw_74 or independent.")
+            });
             Set("gimmick-definition", v => p.GimmickDefinition = Path.GetFullPath(v));
             Set("window-motion", v => p.WindowMotion = Path.GetFullPath(v));
             Set("vsm", v => p.Gimmick = Path.GetFullPath(v));
@@ -547,6 +553,7 @@ internal static class Program
             "song-artist",
             "song-level",
             "note-alignment",
+            "proxy-composition",
             "write-render-fixture",
             "render-width",
             "render-workers",
@@ -624,6 +631,7 @@ internal static class Program
                  Original font resource names are also accepted.
                   --song-name NAME --song-artist ARTIST --song-level 14+
                   --note-alignment top|bottom (same option as VS; default top)
+                  --proxy-composition draw_74|independent (CGMK only; default draw_74)
                   --render-width 320|640|1280|1920|2560|3840 --visual-delay MS --audio-delay MS
                   --room-fx-offset-ms MS (CGMK room shader clock only, default 0)
     Optional: --room auto|gameplay|plaudite|angelstar|scarletdeath|extendnova|sekaisen|starcrashers|none

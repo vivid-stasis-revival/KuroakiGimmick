@@ -1,37 +1,10 @@
 name: Rust Engine checks (Windows / macOS)
+# Called only after the release metadata has been validated.
 on:
-  push:
-    paths:
-      - 'rust/**'
-      - 'src/Bridge/**'
-      - 'src/Graphics/Scene/SceneRenderer*'
-      - 'src/Core/Parsing/**'
-      - 'src/Core/Timing/**'
-      - 'src/Core/Diagnostics/Mpf*'
-      - 'src/Core/Diagnostics/Cgmk*'
-      - 'src/Core/Export/ChartExport.cs'
-      - 'src/Core/Models/ViewerProject.cs'
-      - 'src/Core/Editing/EditorDocument.cs'
-      - 'src/Core/Projects/Session.ProjectFiles.cs'
-      - 'src/Core/Projects/Session.cs'
-      - 'src/Core/Projects/ProjectPackage*'
-      - 'src/Core/Projects/ProjectSnapshot*'
-      - 'src/Core/Projects/ProjectWorkspace.cs'
-      - 'src/Core/Diagnostics/Project*'
-      - 'src/Core/Editing/EditorDocument.*.cs'
-      - 'src/Core/Projects/ProjectXzStream.cs'
-      - 'tests/ProjectPackage/**'
-      - 'src/Core/Projects/ViewerSettings.cs'
-      - 'src/Core/Audio/**'
-      - 'src/UI/**'
-      - 'src/App/Program.cs'
-      - 'scripts/build-rustbridge*'
-      - 'scripts/publish-*'
-      - 'scripts/rust-native-*'
-      - '.github/workflows/nativeaot.yml'
-      - '.github/workflows/rustbridge.yml'
-  pull_request:
-  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
 
 jobs:
   bridge:

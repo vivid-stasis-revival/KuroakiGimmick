@@ -1,6 +1,8 @@
 // 二维几何到固定 8-float 顶点流的转换，不读取谱面身份或对象类型。
 
 using System.Numerics;
+using KenomaGMK.Graphics.Scene;
+using KenomaGMK.SDL3;
 using System.Runtime.InteropServices;
 using System.Text;
 using KuroakiGimmick.Native;
@@ -33,6 +35,19 @@ public sealed partial class Canvas : IDisposable
 #endif
     }
 
+    void AppendQuad(in ImageQuad corners, Rect uv, Color top, Color bottom)
+    {
+        SpriteStream.Append(vertices, corners, uv, top, bottom, presentationOpacity);
+#if KG_SWITCH
+        if (DebugNextVertex)
+        {
+            DebugNextVertex = false;
+            int start = vertices.Count - 44;
+            Console.Error.WriteLine($"[K/G text vertex] RGBA={vertices[start]:F6},{vertices[start + 1]:F6},{vertices[start + 2]:F6},{vertices[start + 3]:F6}");
+        }
+#endif
+    }
+
     /// <summary>两组三角形拼成矩形；角度以度为单位，绕矩形中心旋转，UV 保持输入顺序。</summary>
     /// <param name="texture">用于该操作的 GPU 纹理。</param>
     /// <param name="r">目标矩形。</param>
@@ -48,25 +63,7 @@ public sealed partial class Canvas : IDisposable
         }
         Select(texture, shader);
         var q = uv ?? new Rect(0, 0, 1, 1);
-        var a = new Vector2(r.X, r.Y);
-        var b = new Vector2(r.X + r.W, r.Y);
-        var c = new Vector2(r.X, r.Y + r.H);
-        var d = new Vector2(r.X + r.W, r.Y + r.H);
-        if (angle != 0)
-        {
-            var center = new Vector2(r.X + r.W / 2, r.Y + r.H / 2);
-            var m = Matrix3x2.CreateRotation(angle * MathF.PI / 180, center);
-            a = Vector2.Transform(a, m);
-            b = Vector2.Transform(b, m);
-            c = Vector2.Transform(c, m);
-            d = Vector2.Transform(d, m);
-        }
-        Vertex(a.X, a.Y, q.X, q.Y, color);
-        Vertex(b.X, b.Y, q.X + q.W, q.Y, color);
-        Vertex(c.X, c.Y, q.X, q.Y + q.H, color);
-        Vertex(c.X, c.Y, q.X, q.Y + q.H, color);
-        Vertex(b.X, b.Y, q.X + q.W, q.Y, color);
-        Vertex(d.X, d.Y, q.X + q.W, q.Y + q.H, color);
+        AppendQuad(SpriteStream.Corners(r, angle), q, color, color);
         if (vertices.Count >= 48 * 8192) Flush();
     }
 
@@ -83,12 +80,7 @@ public sealed partial class Canvas : IDisposable
     {
         var q = uv ?? new Rect(0, 0, 1, 1);
         Select(texture, shader);
-        Vertex(a.X, a.Y, q.X, q.Y, color);
-        Vertex(b.X, b.Y, q.X + q.W, q.Y, color);
-        Vertex(c.X, c.Y, q.X, q.Y + q.H, color);
-        Vertex(c.X, c.Y, q.X, q.Y + q.H, color);
-        Vertex(b.X, b.Y, q.X + q.W, q.Y, color);
-        Vertex(d.X, d.Y, q.X + q.W, q.Y + q.H, color);
+        AppendQuad(new(a, b, c, d), q, color, color);
         if (vertices.Count >= 48 * 8192) Flush();
     }
 
@@ -110,12 +102,7 @@ public sealed partial class Canvas : IDisposable
             return;
         }
         Select(texture, null);
-        Vertex(r.X, r.Y, uv.X, uv.Y, top);
-        Vertex(r.X + r.W, r.Y, uv.X + uv.W, uv.Y, top);
-        Vertex(r.X, r.Y + r.H, uv.X, uv.Y + uv.H, bottom);
-        Vertex(r.X, r.Y + r.H, uv.X, uv.Y + uv.H, bottom);
-        Vertex(r.X + r.W, r.Y, uv.X + uv.W, uv.Y, top);
-        Vertex(r.X + r.W, r.Y + r.H, uv.X + uv.W, uv.Y + uv.H, bottom);
+        AppendQuad(SpriteStream.Corners(r), uv, top, bottom);
         if (vertices.Count >= 48 * 8192) Flush();
     }
 

@@ -2,6 +2,7 @@
 // 宿主仅负责会话数据适配、纹理/字宽解析与 GPU 实例模板批处理。
 
 using KuroakiGimmick.Core;
+using KenomaGMK.Runtime.Particles;
 
 namespace KuroakiGimmick.Graphics;
 
@@ -31,14 +32,8 @@ public sealed partial class SceneRenderer
         judgmentHits.AddRange(session.Played.HitsBetween(t - JudgmentEffectEmitter.IndicatorLife, t,
             holdTicks, preview: interactivePreview, layers: previewLayers));
         if (judgmentHits.Count == 0) return;
-        if (session.Timeline.IsCustomGimmick && !legacy && !particlesOnly)
-        {
-            // Shared 6222 particle systems: finish all squares before drawing any dust.
-            DrawJudgmentPass(session, t, false, false, JudgmentPass.Indicators);
-            DrawJudgmentPass(session, t, false, false, JudgmentPass.Squares);
-            DrawJudgmentPass(session, t, false, false, JudgmentPass.Diamonds);
-        }
-        else DrawJudgmentPass(session, t, legacy, particlesOnly, JudgmentPass.Combined);
+        foreach (var pass in JudgmentPassSchedule.Passes(legacy, particlesOnly, session.Timeline.IsCustomGimmick))
+            DrawJudgmentPass(session, t, legacy, particlesOnly, pass);
     }
 
     void DrawJudgmentPass(Session session, double t, bool legacy, bool particlesOnly, JudgmentPass pass)
@@ -54,7 +49,7 @@ public sealed partial class SceneRenderer
         // systems instead traverse their arrays in insertion order.
         for (int i = 0; i < judgmentHits.Count; i++)
         {
-            var (h, tier) = judgmentHits[pass == JudgmentPass.Indicators ? judgmentHits.Count - 1 - i : i];
+            var (h, tier) = judgmentHits[JudgmentPassSchedule.Index(pass, i, judgmentHits.Count)];
             if (legacy || !judgmentSingleTexture || judgmentWhite == null)
             {
                 JudgmentEffectEmitter.EmitHit(map, h, tier, t, visualDelayMs, holdTicks, legacy, particlesOnly, useLegacyTransitions, ref sink, pass);

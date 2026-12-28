@@ -141,16 +141,9 @@ public sealed unsafe class Shader : IDisposable, KenomaGMK.Runtime.Effects.IUnif
             if(unit!=0)gpu.BindTexture(unit,resource.Image);
             SamplerUnits[slot]=unit;
         }
-        void WriteBlock(KenomaGMK.SDL3.PackedShader stage,byte[] block)
-        {
-            foreach(var field in stage.Uniforms)
-            {
-                var value=MaterialLayout.ResolveUniform(field.Name,pass,seconds,new(source.Width,source.Height),inputs.Extents,premultiplied);
-                if(value!=null)UniformBlock.Write<double>(block,field.Offset,value.Length,1,field.Type is "int" or "bool",value);
-            }
-        }
-        WriteBlock(vertex,VertexUniforms);
-        WriteBlock(fragment,FragmentUniforms);
+        var extent=new RenderPipeline.Extent(source.Width,source.Height);
+        KenomaGMK.SDL3.MaterialBlock.Write(vertex.Uniforms,VertexUniforms,pass,inputs,extent,seconds,premultiplied);
+        KenomaGMK.SDL3.MaterialBlock.Write(fragment.Uniforms,FragmentUniforms,pass,inputs,extent,seconds,premultiplied);
     }
 
     /// <summary>同名 sampler 写入纹理单元索引；其它整型 uniform 写入两阶段参数块。</summary>

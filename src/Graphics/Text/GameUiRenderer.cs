@@ -90,15 +90,6 @@ public sealed partial class GameUiRenderer : IDisposable
         return width * f.ScaleX;
     }
 
-    internal void DrawNativeText(Session session, double time, GimmickTextOverlay overlay)
-    {
-        Use(session.GameUi);
-        if (current?.Data == null) return;
-        string font = Font(session);
-        if (GimmickStageEmitter.EvaluateTextOverlay(overlay, name => session.Timeline.Get(name, time), font) is { } label)
-            DrawLabel(label, font);
-    }
-
     internal void DrawBehaviorLabel(Session session, NativeTextCommand command)
     {
         Use(session.GameUi);
@@ -305,7 +296,6 @@ public sealed partial class GameUiRenderer : IDisposable
         {
             return;
         }
-        var white = Color.White.Alpha(alpha);
         var p = session.Project;
         string font = current.Data.Fonts.ContainsKey(p.GameUiFont) ? p.GameUiFont : "fnt_monacovs";
 
@@ -315,24 +305,11 @@ public sealed partial class GameUiRenderer : IDisposable
             return;
         }
 
-        // sp_gameplayoverlay2024 同时包含顶部 PAUSE 与底部固定黑栏。这里只允许游玩区进入 proxy，
-        // 否则自定义 prct/prcb 把采样范围扩到底部时，歌曲信息与 footer 会被一起搬走。
-        canvas.Clip(new(0, 0, 320, GameplayFooterY));
-        Sprite("sp_gameplayoverlay2024", 0, 0, 0, white);
-        canvas.Clip(null);
-
-        // 原版这两块底框是常驻的，这里跟着各自的数字一起开关：设置项叫"分数显示"，只留一个空框没有意义。
-        if (p.GameUiScore)
-        {
-            Sprite("sp_2024cc_score", 0, 259, 2, white);
-            Text("fnt_credits", Whole(session.EnhanceAuto?.Rolling(time, false) ?? session.Score.AccScore(time)), 290, 1, white, white, true);
-        }
-        if (p.GameUiExScore)
-        {
-            Sprite("sp_2024cc_score", 2, 259, 18, white);
-            Text(font, Whole(session.EnhanceAuto?.Rolling(time, true) ?? session.Score.ExScore(time)), 295, 19, white, white, true);
-        }
-        Text(font, "Escape", 38, 4, white, white);
+        var sink = new HudSink(this, session, font, time);
+        GameplayHudRenderer.Proxy(
+            p.GameUiScore ? session.EnhanceAuto?.Rolling(time, false) ?? session.Score.AccScore(time) : null,
+            p.GameUiExScore ? session.EnhanceAuto?.Rolling(time, true) ?? session.Score.ExScore(time) : null,
+            alpha, ref sink);
     }
 
     /// <summary>
@@ -361,22 +338,15 @@ public sealed partial class GameUiRenderer : IDisposable
             return;
         }
 
-        // sp_gameplayoverlay2024 同时含顶部内容和底栏，这里只裁出固定 footer，并让它与其余 HUD 一起淡出。
-        canvas.Clip(new(0, GameplayFooterY, 320, 180 - GameplayFooterY));
-        Sprite("sp_gameplayoverlay2024", 0, 0, 0, Color.White.Alpha(alpha));
-        canvas.Clip(null);
-
-        var white = Color.White.Alpha(alpha);
         var p = session.Project;
         string font = current.Data.Fonts.ContainsKey(p.GameUiFont) ? p.GameUiFont : "fnt_monacovs";
         var info = session.Song;
-        Text(font, info.Name, 3, 168, Color.Hex(0xFF006E).Alpha(alpha), Color.Hex(0xD800FF).Alpha(alpha));
-        if (info.Artist.Length > 0)
-        {
-            Text(font, "/", 3 + Width(font, info.Name + " "), 168, white, white);
-            Text(font, info.Artist, 3 + Width(font, info.Name + " / "), 168, Color.Hex(0xB200FF).Alpha(alpha), Color.Hex(0x1F1FFF).Alpha(alpha));
-        }
-        DrawBadge(info.DifficultyFrame, info.Level, 274, 167, 1, alpha, font, time);
+        int number = DifficultyNumberFrame(info.Level);
+        if (!current.Data.Sprites.ContainsKey("sp_newdifficultyindicator") ||
+            !current.Data.Sprites.TryGetValue("sp_newdifficultynumbers", out var atlas) || number >= atlas.Frames.Count)
+            number = -1;
+        var sink = new HudSink(this, session, font, time);
+        GameplayHudRenderer.Fixed(info.DifficultyFrame, info.DifficultyFrame, number, alpha, ref sink);
     }
 
     /// <summary>
@@ -394,9 +364,16 @@ public sealed partial class GameUiRenderer : IDisposable
         }
         var p = session.Project;
         string font = current.Data.Fonts.ContainsKey(p.GameUiFont) ? p.GameUiFont : "fnt_monacovs";
+        if (session.Timeline.Get("hide_combo", time) != 0) return;
         var counter = NativeHudCounter.At(session.Timeline, time);
-        DrawCombo(session, time, font, counter);
-        DrawJudgement(session, time, font, counter);
+        int mode = p.GameUiJudgement;
+        double age = time - (session.LastJudgement(time) ?? double.NegativeInfinity);
+        var input = new HudFeedback(counter?.Text ?? StandardComboText(session, time), age, age,
+            session.EnhanceAuto?.Last(time)?.Tier ?? ScoreState.Tier, session.PlayedCombo(time),
+            mode is 1 or 2 ? mode : 0, mode > 2, LegacyHud(session, time), p.GameUiCombo > 0, counter,
+            TextY: 145, OutlineCorners: true, CenterAdvance: false);
+        var sink = new HudSink(this, session, font, time);
+        GameplayHudRenderer.Feedback(input, ComboAtlas?.Bounds, ref sink);
     }
 
     /// <summary>兼容旧调用点：按新的三阶段顺序绘制完整 HUD。</summary>
@@ -421,25 +398,6 @@ public sealed partial class GameUiRenderer : IDisposable
         legacyTextures.Clear();
         glyphs.Clear();
         current = null;
-    }
-
-    /// <summary>
-    /// 原生 sequence 的对话框。触发条件按 mod 事件在时间轴上的拍转成秒后与当前时间比较；
-    /// VisibleCharacters 是逐字机打进度，跨行连续消费，因此必须按行顺序截断。
-    /// </summary>
-    /// <param name="session">提供谱面、时间轴及已加载资源的会话。</param>
-    /// <param name="time">采样时刻，单位为秒。</param>
-    public void DrawSequenceStory(Session session, double time)
-    {
-        if (session.NativeGimmick.Data?.Sequence is not { } sequence || sequence.Story.Count == 0) return;
-        Use(session.GameUi);
-        if (current?.Data == null) return;
-        string font = Font(session);
-        var state = NativeStoryState.Sample(sequence, time,
-            trigger => sequence.AutomaticTriggers.TryGetValue(trigger, out double start) && time >= start
-                || session.Chart.Mods.Any(e => e.Name == trigger && session.Timeline.Bpm.Time(e.Beat) <= time), s => Width(font, s),
-            session.EffectiveStoryContext);
-        DrawStoryBox(state, font);
     }
 
     /// <summary>
@@ -468,15 +426,17 @@ public sealed partial class GameUiRenderer : IDisposable
         return episodeSequence;
     }
 
-    /// <summary>取当前会话的剧情序列并绘制已触发的文本框。</summary>
-    /// <param name="session">提供谱面、时间轴及已加载资源的会话。</param>
-    /// <param name="time">采样时刻，单位为秒。</param>
-    public void DrawEpisodeStory(Session session, double time)
+    internal float MeasureStory(Session session,string text)
     {
-        if (EpisodeSequence(session) is not { } sequence) return;
-        string font = Font(session);
-        // 窗口名是展开时自己造的，不是谱面里的 mod 名，所以到点即已触发，无需再查谱面。
-        DrawStoryBox(NativeStoryState.Sample(sequence, time, _ => true, s => Width(font, s)), font);
+        Use(session.GameUi);
+        return current?.Data == null ? text.Length*5 : Width(Font(session),text);
+    }
+
+    internal void DrawStorySprite(Session session, NativeSpriteCommand cmd)
+    {
+        Use(session.GameUi);
+        if (current?.Data != null)
+            Sprite(cmd.Sprite,cmd.Frame,cmd.Position.X,cmd.Position.Y,Color.GameMaker(cmd.ColorBgr).Alpha(cmd.Alpha));
     }
 
     EpisodeScript? episodeSource;
@@ -485,19 +445,4 @@ public sealed partial class GameUiRenderer : IDisposable
 
     string Font(Session session) =>
         current!.Data!.Fonts.ContainsKey(session.Project.GameUiFont) ? session.Project.GameUiFont : "fnt_monacovs";
-
-    readonly List<NativeSpriteCommand> storySprites = [];
-    readonly List<NativeTextCommand> storyLabels = [];
-
-    /// <summary>剧情布局由公共序列求值；字宽和实际图集来自当前宿主。</summary>
-    void DrawStoryBox(NativeStoryState? state, string font)
-    {
-        if (state == null) return;
-        storySprites.Clear();
-        storyLabels.Clear();
-        NativeSequenceEmitter.AppendStoryBox(state, text => Width(font, text), storySprites, storyLabels, font);
-        foreach (var cmd in storySprites)
-            Sprite(cmd.Sprite, cmd.Frame, cmd.Position.X, cmd.Position.Y, Color.GameMaker(cmd.ColorBgr).Alpha(cmd.Alpha));
-        foreach (var cmd in storyLabels) DrawLabel(cmd, font);
-    }
 }

@@ -76,7 +76,7 @@ public sealed partial class CustomGimmickRenderer : IDisposable
 
     void ClearCommands() { sprites.Clear(); rectangles.Clear(); }
 
-    void DrawSprite(Session session, NativeSpriteCommand cmd)
+    internal void DrawSprite(Session session, NativeSpriteCommand cmd)
     {
         if (Image(session, cmd.Sprite + "_" + cmd.Frame) is not { } image) return;
         if (cmd.Sprite == "sp_static" && cmd.Stage == GimmickStages.Cover &&
@@ -153,37 +153,14 @@ public sealed partial class CustomGimmickRenderer : IDisposable
         textures.Clear();
     }
 
-    /// <summary>InitMisc 回调忽略传入值，由仍存活的最近一次闪烁绘制不透明的 GUI 黑色覆盖层。</summary>
-    /// <param name="session">提供谱面、时间轴及已加载资源的会话。</param>
-    /// <param name="time">采样时刻，单位为秒。</param>
-    public void DrawEndBlip(Session session, double time)
-    {
-        if (session.Chart.ObjectName != "obj_custom_gimmick") return;
-        ClearCommands();
-        int order = 0;
-        NativeBehaviorEmitter.EmitEndBlip(CustomGimmickEmitter.EndBlipBirth(session.Timeline.Callbacks,time),
-            time, sprites, rectangles, ref order);
-        DrawStage(session,time,GimmickStages.Gui);
-    }
-
     /// <summary>Lorelei 实例只画自身侧条，不产生 Apocalypse 的拖尾；xscale 的符号决定镜像。</summary>
     /// <param name="session">提供谱面、时间轴及已加载资源的会话。</param>
     /// <param name="time">采样时刻，单位为秒。</param>
     public void DrawLoreleiSides(Session session, double time)
     {
-        if (session.Chart.ObjectName != "obj_custom_gimmick" && !session.NativeGimmick.HasBehavior("grid-sides")) return;
-        string sprite = session.NativeGimmick.Behavior("grid-sides")?.Text("sides", "sp_lorelei_sidething") ?? "sp_lorelei_sidething";
         ClearCommands();
-        int order = 0;
-        var callbacks = session.Timeline.Callbacks;
-        for (int i = SortedSearch.LowerBound(callbacks,time - LoreleiSides.Lifetime,e => e.Time);
-            i < callbacks.Count && callbacks[i].Time <= time; i++)
-        {
-            var cb = callbacks[i];
-            if (session.NativeGimmick.Data?.Callbacks.ContainsKey(cb.Name) != true)
-                NativeBehaviorEmitter.EmitLoreleiSide(sprite,cb.Name,time-cb.Time,sprites,ref order);
-        }
-        foreach (var cmd in sprites) DrawSprite(session,cmd);
+        CustomGimmickEmitter.AppendLoreleiSides(session.Timeline, time, sprites);
+        foreach (var cmd in sprites) DrawSprite(session, cmd);
     }
 
     /// <summary>DF 装饰：两条侧线、白底和可裁剪的网格。网格按 df_grid_top/bottom 同时裁几何与 UV，拉伸贴图不等价。</summary>
@@ -191,27 +168,17 @@ public sealed partial class CustomGimmickRenderer : IDisposable
     /// <param name="time">采样时刻，单位为秒。</param>
     public void DrawDf(Session session, double time)
     {
-        var behavior = session.NativeGimmick.Behavior("grid-sides");
-        if (behavior == null && !session.DfEnabled) return;
         ClearCommands();
-        int order = 0;
-        NativeBehaviorEmitter.EmitGridBase(behavior == null ? null : session.NativeGimmick.Data, behavior,
-            name => session.Timeline.Get(name,time), behavior == null, sprites, rectangles, ref order);
-        DrawStage(session,time,GimmickStages.BeforeRails);
-        if (behavior != null) DrawDfFlashes(session,time);
+        CustomGimmickEmitter.AppendGrid(session.Timeline, time, session.DfEnabled, sprites, rectangles);
+        DrawStage(session, time, GimmickStages.BeforeRails);
     }
     /// <summary>绘制 DF 效果的闪光覆盖层。</summary>
     /// <param name="session">提供谱面、时间轴及已加载资源的会话。</param>
     /// <param name="time">采样时刻，单位为秒。</param>
     public void DrawDfFlashes(Session session, double time)
     {
-        if (session.Chart.ObjectName == "obj_custom_gimmick" && !session.DfEnabled) return;
         ClearCommands();
-        int order = 0;
-        var callbacks = session.Timeline.Callbacks;
-        for (int i=SortedSearch.LowerBound(callbacks,time-.75,e=>e.Time); i<callbacks.Count && callbacks[i].Time<=time; i++)
-            if (callbacks[i].Name=="df_sideline2")
-                NativeBehaviorEmitter.EmitGridFlash(session.NativeGimmick.Data?.Sprites,time-callbacks[i].Time,sprites,ref order);
+        CustomGimmickEmitter.AppendGridFlashes(session.Timeline,time,session.DfEnabled,sprites);
         foreach (var cmd in sprites) DrawSprite(session,cmd);
     }
     /// <summary>
@@ -223,9 +190,8 @@ public sealed partial class CustomGimmickRenderer : IDisposable
     /// <param name="time">采样时刻，单位为秒。</param>
     public void DrawSides(Session session, double time)
     {
-        bool custom = session.Chart.ObjectName == "obj_custom_gimmick";
         ClearCommands();
-        GimmickStageEmitter.AppendSideCallbacks(session.NativeGimmick.Data,custom,session.Timeline.Callbacks,time,sprites);
-        foreach (var cmd in sprites) DrawSprite(session,cmd);
+        CustomGimmickEmitter.AppendSides(session.Timeline, time, sprites);
+        foreach (var cmd in sprites) DrawSprite(session, cmd);
     }
 }

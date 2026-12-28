@@ -1,6 +1,6 @@
 // 合成模拟桌面并管理其渲染目标。
 
-using KenomaGMK.Graphics.Scene;
+using static KenomaGMK.Runtime.Behaviors.NativeSurfaceBehaviors.DesktopFrame;
 using KenomaGMK.Runtime.Behaviors;
 using KuroakiGimmick.Core;
 
@@ -10,7 +10,6 @@ public sealed partial class NativeGimmickRenderer
 {
     Target? desktopTitle;
     Session? desktopTitleOwner;
-    readonly List<NativeSurfaceCommand> desktopSurfaces = [];
     /// <summary>使用对象的桌面配置将窗口内容合成到输出目标。</summary>
     /// <param name="output">接收绘制结果的目标。</param>
     /// <param name="input">作为输入画面的纹理。</param>
@@ -21,38 +20,26 @@ public sealed partial class NativeGimmickRenderer
     public bool RenderDesktopComposite(Target output, Texture input, Session session, double time, GameUiRenderer? text)
     {
         Prepare(session);
-        if (current?.Data?.Desktop is not { } spec) return false;
-        behaviorSprites.Clear();
-        behaviorRects.Clear();
-        behaviorText.Clear();
-        desktopSurfaces.Clear();
-        double beat = session.Timeline.Bpm.Beat(time);
         var clock = text?.DesktopClock(session, time) ?? ("", 0f);
-        int order = 0;
-        NativeBehaviorEmitter.EmitDesktop(current.Data, beat, session.Timeline.Difficulty, clock.Item2,
-            name => session.Timeline.Get(name, time), clock.Item1, behaviorSprites, behaviorRects, behaviorText,
-            desktopSurfaces, ref order);
-        var frame = new SceneFrame(time * 1000, beat, false, false, [], emptyGlobals, behaviorSprites, [])
-        { Text = behaviorText, Rectangles = behaviorRects, Surfaces = desktopSurfaces };
-
-        desktopTitle ??= new(canvas.Gpu, 324, 196);
-        if (!ReferenceEquals(desktopTitleOwner, session) && behaviorText.Find(t => t.Transform.HasValue) is { } title)
+        if (surfaceBehaviors.Desktop(session.Timeline, time, clock.Item1, clock.Item2) is not { } desktop)
+            return false;
+        desktopTitle ??= new(canvas.Gpu, TitleWidth, TitleHeight);
+        if (!ReferenceEquals(desktopTitleOwner, session) && desktop.Title is { } title)
         {
             desktopTitleOwner = session;
-            canvas.Begin(desktopTitle, 324, 196, 324, 196, new(0, 0, 0, 0));
-            text?.DrawDesktopTitle(session, title.Text);
+            canvas.Begin(desktopTitle, TitleWidth, TitleHeight, TitleWidth, TitleHeight, new(0, 0, 0, 0));
+            text?.DrawDesktopTitle(session, title);
             canvas.Flush();
         }
         canvas.Begin(output, output.Texture.Width, output.Texture.Height, 320, 180, Color.Hex(0));
-        ExecuteStage(frame, "desktop", label =>
+        ExecuteStage(desktop.Commands, GimmickStages.Desktop, label =>
         {
             if (label.Transform is { } matrix)
-                canvas.SceneSurface(desktopTitle.Texture, new(-2, -14, 324, 196), matrix, label.Alpha);
+                canvas.SceneSurface(desktopTitle.Texture, TitleRect, matrix, label.Alpha);
             else text?.DrawBehaviorLabel(session, label);
         }, surface =>
         {
-            if (surface.Source != "application") throw new InvalidDataException("Unknown desktop surface: " + surface.Source);
-            if (spec.WindowShader == null || !ApplyShader(output, input, session, time, spec.WindowShader, surface: surface))
+            if (desktop.WindowShader == null || !ApplyShader(output, input, session, time, desktop.WindowShader, surface: surface))
                 canvas.SceneSurface(input, surface.SourceRect, surface.Transform, surface.Alpha);
         });
         canvas.Flush();

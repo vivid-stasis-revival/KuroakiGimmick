@@ -23,6 +23,8 @@ public sealed class ViewerProject
     // Copied into the render worker snapshot, not an authored setting.
     internal double LaneBeamOpacity { get; set; }
     internal bool EnhanceAuto { get; set; }
+    // Host preference carried by preview/export snapshots, never written into chart data.
+    internal bool Draw74Proxy { get; set; } = FrameBinding.DefaultDraw74Proxy;
     /// <summary>首次创建 SGV V2 时使用的 K/G 版本，另存工程继承该值。</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? CreatedWith { get; set; }

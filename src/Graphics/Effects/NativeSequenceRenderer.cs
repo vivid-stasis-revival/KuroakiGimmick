@@ -109,28 +109,4 @@ public sealed class NativeSequenceRenderer
             native.DrawSequenceSprite(session, cmd.Sprite, cmd.Frame, cmd.Position.X, cmd.Position.Y,
                 cmd.Scale.X, cmd.Scale.Y, cmd.Alpha, time);
     }
-    /// <summary>CG 画在 GUI 阶段，位于后处理之后，因此不受公共后处理影响；filtered 为真，走 post mode 0 的 shader。</summary>
-    /// <param name="session">提供谱面、时间轴及已加载资源的会话。</param>
-    /// <param name="time">采样时刻，单位为秒。</param>
-    public void Gui(Session session, double time)
-    {
-        if (session.NativeGimmick.Data?.Sequence is not { } spec ||
-            NativeSequenceEmitter.Cg(spec, mod => session.Timeline.Get(mod, time)) is not { } cmd) return;
-        native.DrawSequenceSprite(session, cmd.Sprite, cmd.Frame, cmd.Position.X, cmd.Position.Y, cmd.Scale.X,
-            cmd.Scale.Y, cmd.Alpha, time, true, spec.CgEffect);
-    }
-    /// <summary>
-    /// 结尾白场。时间过了 EndFadeTime 还不够，必须同时存在已触发的 EndFadeTrigger mod 事件，跳到尾部预览才不会凭空全白。
-    /// 矩形按 (-1,-1,322,182) 略微外扩，避免缩放后边缘漏出一像素。
-    /// </summary>
-    /// <param name="session">提供谱面、时间轴及已加载资源的会话。</param>
-    /// <param name="time">采样时刻，单位为秒。</param>
-    public void EndFade(Session session, double time)
-    {
-        if (session.NativeGimmick.Data?.Sequence is not { } spec) return;
-        // KG must see an actual chart event; a configured automatic trigger is not evidence it was authored.
-        double TriggerMs(string? name) => session.Chart.Mods.Where(e => e.Name == name)
-            .Select(e => session.Timeline.Bpm.Time(e.Beat) * 1000).DefaultIfEmpty(double.PositiveInfinity).Min();
-        if (NativeSequenceEmitter.EndFade(spec, time * 1000, TriggerMs) is { } cmd) canvas.SceneRectangle(cmd);
-    }
 }

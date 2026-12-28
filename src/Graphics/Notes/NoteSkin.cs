@@ -1,3 +1,5 @@
+using KenomaGMK.Runtime.Notes;
+using KenomaGMK.Graphics.Notes;
 // 将音符类型和轨道映射到皮肤帧，并绘制音符及长条。
 
 using System.Numerics;
@@ -18,7 +20,8 @@ public sealed partial class NoteSkin : IDisposable
     NoteSkinProfile profile = null!;
     Dictionary<string, Rect> atlasRegions = new(StringComparer.Ordinal);
     sealed record SkinFrame(NoteSkinFrame Frame, Texture Texture, Rect Uv);
-    SkinFrame?[] noteFrames = [], holdHeads = [], holdBodies = [], holdEnds = [];
+    NoteArtwork artwork = null!;
+    readonly Dictionary<NoteSkinFrame, SkinFrame> skinFrames = [];
     float cachedRotation = float.NaN, cosine = 1, sine;
     /// <summary>当前皮肤包的格式和可选皮肤说明。</summary>
     public string Description => profile.Description;
@@ -30,8 +33,7 @@ public sealed partial class NoteSkin : IDisposable
     public int Index(string name) =>
         NoteFrameEvaluator.ResolveSkinIndex(name, 0, profile.SkinNames, Legacy200Assets.Available);
 
-    internal int FrameIndex(in NoteFrameState frame) =>
-        NoteFrameEvaluator.ResolveSkinIndex(frame.NativeSkinName, frame.CustomSkinIndex, profile.SkinNames, Legacy200Assets.Available);
+    internal IReadOnlyList<string> SkinNames => profile.SkinNames;
 
     /// <summary>加载画布绘制音符与长条所用的皮肤资源。</summary>
     /// <param name="canvas">提交绘制命令的画布。</param>
@@ -60,32 +62,10 @@ public sealed partial class NoteSkin : IDisposable
         textures = loaded;
         atlasRegions = regions;
         profile = next;
-        SkinFrame? Wrap(NoteSkinFrame? frame)
-        {
-            if (frame == null) return null;
-            var r = regions[frame.File];
-            return new(frame, loaded[frame.File], new(r.X + frame.UvX * r.W, r.Y + frame.UvY * r.H, frame.UvW * r.W, frame.UvH * r.H));
-        }
-        noteFrames = new SkinFrame?[next.SkinNames.Count * 36];
-        holdHeads = new SkinFrame?[next.SkinNames.Count * 4];
-        holdBodies = new SkinFrame?[holdHeads.Length];
-        holdEnds = new SkinFrame?[holdHeads.Length];
-        for (int skin = 0; skin < next.SkinNames.Count; skin++)
-            for (int lane = 0; lane < 4; lane++)
-            {
-                int i = skin * 36 + lane, h = skin * 4 + lane;
-                noteFrames[i] = Wrap(next.Chip(lane, skin));
-                noteFrames[i + 24] = Wrap(next.ChipMine(lane, skin));
-                if (lane < 3)
-                {
-                    noteFrames[i + 4] = Wrap(next.Bumper(lane, skin));
-                    noteFrames[i + 28] = Wrap(next.BumperMine(lane, skin));
-                    noteFrames[i + 32] = Wrap(next.JudgeBumper(lane, skin));
-                }
-                holdHeads[h] = Wrap(next.HoldHead(lane, skin));
-                holdBodies[h] = Wrap(next.HoldBody(lane, skin));
-                holdEnds[h] = Wrap(next.HoldEnd(lane, skin));
-            }
+        artwork = new(next);
+        skinFrames.Clear();
+        foreach (var frame in next.Frames)
+            skinFrames[frame] = new(frame, loaded[frame.File], OriginalFrameUv(frame));
         foreach (var texture in old.Values.Distinct())
         {
             texture.Dispose();
@@ -118,20 +98,7 @@ public sealed partial class NoteSkin : IDisposable
     /// <returns>音符左右边界，无法映射时为 null。</returns>
     public (float Left, float Right)? Span(int type, int lane)
     {
-        if (!KenomaGMK.Graphics.Notes.NoteGeometry.IsChartLane(type, lane))
-        {
-            return null;
-        }
-        // hold（2）的头尾用的就是 chip 帧，所以横向区间与 chip 相同。
-        NoteSkinFrame? frame = type switch
-        {
-            0 or 2 => profile.Chip(lane),
-            1 => profile.Bumper(lane),
-            6 => profile.ChipMine(lane),
-            7 => profile.BumperMine(lane),
-            8 => profile.JudgeBumper(lane),
-            _ => null
-        };
+        var frame = artwork.SpanFrame(type, lane);
         if (frame == null)
         {
             return null;
@@ -171,17 +138,7 @@ public sealed partial class NoteSkin : IDisposable
     /// <param name="skin">皮肤在 changeskin 表中的索引。</param>
     public void Note(int type, int lane, float x, float y, double alpha, float rotation, int skin = 0)
     {
-        bool bumper = KenomaGMK.Graphics.Notes.NoteGeometry.IsWideType(type);
-        SkinFrame? frame = CachedNote(type, lane, skin);
-        if (frame == null)
-        {
-            return;
-        }
-        // obj_note_rendering：精灵原点不对称，当旋转后的原点越过左半边/下半边时，
-        // 需要一像素的位置补正才能和原版对齐。这不是"魔数"，去掉会整体偏移一像素。
-        var anchor = KenomaGMK.Graphics.Notes.NoteGeometry.SpriteAnchor(x, y, rotation, bumper);
-        float spriteY = KenomaGMK.Graphics.Notes.NoteGeometry.ResolveSpriteY(anchor.Y, rotation, canvas.PixelScaleY);
-        Draw(frame, anchor.X, spriteY, alpha, rotation);
+        Render(new(type, lane, x, y, y, alpha, rotation, false, false), skin);
     }
 
     /// <summary>
@@ -200,43 +157,37 @@ public sealed partial class NoteSkin : IDisposable
     /// <param name="skin">皮肤在 changeskin 表中的索引。</param>
     public void Hold(int lane, float x, float startY, float endY, double alpha, bool pressed = false, int skin = 0)
     {
-        var hold = new KenomaGMK.Graphics.Notes.HoldGeometry(startY, endY, pressed);
-        if (PartialSkinBlendState.UseLegacyBody(skin == LegacyIndex, greenleftActive, greenleftDirect, lane))
-            DrawLegacyBody(hold, x, lane, alpha);
-        else if (hold.ClipPlayfieldBody(out float visibleTop, out float height, out float relY, out float relH) &&
-            CachedHold(holdBodies, lane, skin) is { } body)
-        {
-            var uv = RelativeUv(body, 0, relY, 1, relH);
-            canvas.NoteSprite(body.Texture, x + body.Frame.LocalX, visibleTop, new(0, 0, body.Frame.Width, height), Color.White.Alpha(alpha), uv);
-        }
-        // 原版 draw 事件先画 hold_start（下侧），最后画 hold_end（上侧）。按住后只剩上侧。
-        if (hold.DrawHead) Draw(CachedHold(holdHeads, lane, skin), x, hold.Lower, alpha, 0);
-        Draw(CachedHold(holdEnds, lane, skin), x, hold.Upper, alpha, 0);
+        Render(new(2, lane, x, startY, endY, alpha, 0, true, pressed), skin);
     }
 
-    SkinFrame? CachedNote(int type, int lane, int skin)
+    internal void Render(in NoteDrawCommand command, int skin)
     {
-        int slot = PartialSkinBlendState.NoteSlot(greenleftActive, type, lane);
-        if (slot >= 0) return greenleftFrames[slot];
-        if (slot == -2) return null;
-        if (type is not (0 or 1 or 6 or 7 or 8)) return null;
-        if (skin == LegacyIndex) return LegacyFrame(type, lane);
-        if (KenomaGMK.Graphics.Notes.NoteGeometry.IsChartLane(type, lane)) return noteFrames[profile.Resolve(skin) * 36 + type * 4 + lane];
-        // 保留特殊 chip 轨道的既有调用行为，bumper 仍使用原参数校验。
-        var f = type switch
-        {
-            0 => profile.Chip(lane, skin),
-            1 => profile.Bumper(lane, skin),
-            6 => profile.ChipMine(lane, skin),
-            7 => profile.BumperMine(lane, skin),
-            _ => profile.JudgeBumper(lane, skin)
-        };
-        return f == null ? null : new(f, textures[f.File], OriginalFrameUv(f));
+        var sink = new ArtSink(this);
+        artwork.Draw(command, skin, greenleftActive, greenleftDirect, legacyHoldOverlay, canvas.PixelScaleY, ref sink);
     }
-    SkinFrame? CachedHold(SkinFrame?[] frames, int lane, int skin) => PartialSkinBlendState.OverridesHold(greenleftActive, lane)
-        ? greenleftFrames[ReferenceEquals(frames, holdBodies) ? 1 : 0]
-        : skin == LegacyIndex ? LegacyFrame(0, lane)
-        : frames[profile.Resolve(skin) * 4 + Math.Clamp(lane, 0, 3)];
+
+    SkinFrame? ResolveArt(NoteArtFrame frame)
+    {
+        if (frame.PartialSlot >= 0) return greenleftFrames[frame.PartialSlot];
+        if (frame.LegacySlot >= 0) return (legacyFrames ??= LoadLegacyFrames())[frame.LegacySlot];
+        return frame.Base is { } basis ? skinFrames[basis] : null;
+    }
+
+    readonly struct ArtSink(NoteSkin owner) : INoteArtSink
+    {
+        public void Fill(Rect rect, Color color) => owner.canvas.Fill(rect, color);
+        public void Sprite(NoteArtFrame frame, float x, float y, double alpha, float angle) =>
+            owner.Draw(owner.ResolveArt(frame), x, y, alpha, angle);
+
+        public void Strip(NoteArtFrame frame, float x, float y, float height, float uvTop, float uvHeight, double alpha)
+        {
+            if (owner.ResolveArt(frame) is not { } body) return;
+            var uv = owner.RelativeUv(body, 0, uvTop, 1, uvHeight);
+            owner.canvas.NoteSprite(body.Texture, x + body.Frame.LocalX, y,
+                new(0, 0, body.Frame.Width, height), Color.White.Alpha(alpha), uv);
+        }
+    }
+
     void Draw(SkinFrame? draw, float x, float y, double alpha, float rotation)
     {
         if (draw == null || alpha <= 0)

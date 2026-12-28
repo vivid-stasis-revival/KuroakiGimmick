@@ -2,6 +2,7 @@ name: Cross-platform builds
 
 on:
   push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -10,6 +11,9 @@ permissions:
 jobs:
   detect:
     name: Detect build / release intent
+    # Ordinary pushes do not allocate a runner. The shell step validates the full marker.
+    if: >-
+      github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, 'release: v')
     runs-on: ubuntu-latest
     outputs:
       should_build: ${{ steps.meta.outputs.should_build }}
@@ -31,7 +35,7 @@ jobs:
 
           short_sha="$(git rev-parse --short=7 HEAD)"
           message="$(git log -1 --pretty=%B)"
-          release_line="$(printf '%s\n' "$message" | grep -Eom1 'release: v[0-9]+\.[0-9]+\.[0-9]+ / [0-9]+(\.[0-9]+)*' || true)"
+          release_line="$(printf '%s\n' "$message" | grep -Exm1 'release: v[0-9]+\.[0-9]+\.[0-9]+ / [0-9]+(\.[0-9]+)*' || true)"
 
           is_release=false
           build_label="Nightly / ${short_sha}"
@@ -70,6 +74,11 @@ jobs:
           echo "is_release=$is_release"
           echo "build_label=$build_label"
           echo "release_tag=$release_tag"
+
+  rustbridge:
+    needs: detect
+    if: needs.detect.outputs.is_release == 'true'
+    uses: ./.github/workflows/rustbridge.yml
 
   build:
     name: ${{ matrix.rid }}
@@ -384,8 +393,15 @@ jobs:
 
   release:
     name: Publish GitHub release
-    needs: [detect, build, mobile]
-    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && needs.detect.outputs.should_build == 'true' && needs.build.result == 'success' && needs.mobile.result == 'success'
+    needs: [detect, rustbridge, build, mobile]
+    if: >-
+      !cancelled() &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+      needs.detect.outputs.should_build == 'true' &&
+      needs.build.result == 'success' && needs.mobile.result == 'success' &&
+      (needs.rustbridge.result == 'success' ||
+       (github.event_name == 'workflow_dispatch' && needs.detect.outputs.is_release == 'false' &&
+        needs.rustbridge.result == 'skipped'))
     runs-on: ubuntu-latest
 
     permissions:
