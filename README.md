@@ -960,7 +960,7 @@ KuroakiGimmick 与《vivid/stasis》开发团队不存在官方隶属、合作�
 
 ## 特别感谢
 
-### [Dawn Hisomeru](https://github.com/MalNEW)
+### [Dawn Hisomeru](https://github.com/DawnHisom3ru/)
 
 感谢提供的大量**鬼点子**、早期测试反馈，以及关于 Editor 的各种意见和建议。
 
