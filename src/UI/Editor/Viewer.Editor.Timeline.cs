@@ -288,8 +288,8 @@ public sealed partial class Viewer
             transport.SetPlaying(false);
             // 高亮仍按原音符时间匹配；播放头、标记和随后新增的事件共用同一个吸附点。
             var map = Current.Timeline.Bpm;
-            double target = noteMagnet && SnapSteps[snapIndex] > 0 && (Sdl.SDL_GetModState() & 0x0300) == 0
-                ? TimelineSnap.NoteTarget(pickedBeat, map) : pickedBeat;
+            double target = noteMagnet && (Sdl.SDL_GetModState() & 0x0300) == 0
+                ? TimelineSnap.NoteTarget(pickedBeat) : pickedBeat;
             transport.Seek(target == pickedBeat ? picked.Time : map.Time(target));
             click = false;
             message = L.Format($"NOTE lane {picked.Lane} / beat {target:0.######}. Add a gimmick here; the note is unchanged.");
